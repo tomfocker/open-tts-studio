@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
 from tts_api.adapters.base import TtsAdapter
-from tts_api.audio import create_output_path, read_wav_metadata
+from tts_api.audio import create_output_path, probe_audio_metadata
 from tts_api.config import Settings, get_settings
 from tts_api.doubao_cookies import DoubaoCookiePool
 from tts_api.doubao_legacy_config import DoubaoDeviceIdStore, DoubaoLegacyConfig
@@ -20,6 +22,67 @@ from tts_api.schemas import SpeechRequest, SpeechResult
 
 
 DEFAULT_DOUBAO_VOICE = "zh_female_wenroutaozi_uranus_bigtts"
+_UPSTREAM_STYLE_ID_RE = re.compile(r"^(?:(?:zh|en|ja|jp|ko)_[A-Za-z0-9_]+|ICL_[A-Za-z0-9_]+|BV[A-Za-z0-9_]+)$")
+
+
+def load_doubao_voice_catalog(settings: Settings | None = None) -> list[dict]:
+    active_settings = settings or get_settings()
+    path = active_settings.doubao_voice_catalog_path
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    voices = payload.get("voices", []) if isinstance(payload, dict) else []
+    return [item for item in voices if isinstance(item, dict)] if isinstance(voices, list) else []
+
+
+def resolve_doubao_voice_id(
+    voice: str | None,
+    settings: Settings | None = None,
+    *,
+    strict: bool = True,
+) -> str:
+    """Resolve a Doubao voice identifier to its upstream ``style_id``.
+
+    Callers occasionally pass the catalog's numeric ``id`` (such as ``"104"``)
+    or display name instead of ``style_id``.  Sending an unrecognized numeric
+    value straight to Doubao causes the upstream WebSocket to silently fall
+    back to its default speaker, so map known catalog entries cleanly and fail
+    fast on unknown values when ``strict=True``.
+    """
+    if voice is None:
+        return DEFAULT_DOUBAO_VOICE
+    candidate = str(voice).strip()
+    if not candidate:
+        return DEFAULT_DOUBAO_VOICE
+
+    catalog = load_doubao_voice_catalog(settings)
+    for item in catalog:
+        style_id = str(item.get("style_id") or "").strip()
+        if style_id and candidate == style_id:
+            return style_id
+    for item in catalog:
+        style_id = str(item.get("style_id") or "").strip()
+        entry_id = str(item.get("id") or "").strip()
+        if style_id and entry_id and candidate == entry_id:
+            return style_id
+    for item in catalog:
+        style_id = str(item.get("style_id") or "").strip()
+        entry_name = str(item.get("name") or "").strip()
+        if style_id and entry_name and candidate == entry_name:
+            return style_id
+
+    if not strict:
+        return candidate
+    if candidate.isdigit():
+        raise ValueError(
+            f"未找到豆包音色 ID「{candidate}」；请传有效 style_id、目录中的数字 id 或音色名，避免静默回退默认音色。"
+        )
+    if _UPSTREAM_STYLE_ID_RE.fullmatch(candidate):
+        return candidate
+    raise ValueError(
+        f"无效的豆包音色「{candidate}」；请传入有效 style_id（例如 {DEFAULT_DOUBAO_VOICE}）、目录中的数字 id 或音色名，可调用 GET /v1/doubao/voices 查询。"
+    )
 
 
 def speed_to_speech_rate(speed: float) -> int:
@@ -152,6 +215,7 @@ class DoubaoWebAdapter(TtsAdapter):
         )
         last_error: Exception | None = None
         audio: bytes | None = None
+        resolved_voice_id = resolve_doubao_voice_id(voice_id, self.settings, strict=False)
         for _attempt in range(attempts):
             cookie = self._select_cookie(
                 interval_seconds=float(interval_delay),
@@ -162,7 +226,7 @@ class DoubaoWebAdapter(TtsAdapter):
             try:
                 audio = self.client.synthesize(
                     text=text,
-                    speaker=voice_id,
+                    speaker=resolved_voice_id,
                     cookie=cookie["value"],
                     speech_rate=max(-50, min(100, int(speech_rate))),
                     pitch=max(-12, min(12, int(pitch))),
@@ -213,7 +277,7 @@ class DoubaoWebAdapter(TtsAdapter):
         return output_path
 
     def synthesize(self, request: SpeechRequest) -> SpeechResult:
-        voice_id = request.voice or DEFAULT_DOUBAO_VOICE
+        voice_id = resolve_doubao_voice_id(request.voice, self.settings, strict=True)
 
         output_format = request.response_format.lower()
         output_path = create_output_path(self.settings.output_dir, f".{output_format}", request.input, first_sentence=True)
@@ -225,12 +289,9 @@ class DoubaoWebAdapter(TtsAdapter):
             speech_rate=speed_to_speech_rate(request.speed),
             pitch=request.pitch,
         )
-        if output_format == "wav":
-            try:
-                sample_rate, duration_seconds = read_wav_metadata(output_path)
-            except Exception:
-                sample_rate, duration_seconds = 24000, 0.0
-        else:
+        try:
+            sample_rate, duration_seconds = probe_audio_metadata(output_path, self.settings.ffmpeg_path)
+        except Exception:
             sample_rate, duration_seconds = 24000, 0.0
         return SpeechResult(
             audio_url=f"/outputs/{output_path.name}",

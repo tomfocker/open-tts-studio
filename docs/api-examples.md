@@ -333,3 +333,48 @@ Qwen3-ForcedAligner 不输出经过校准的逐 token 置信度，因此会明�
 Invoke-RestMethod -Method POST "http://127.0.0.1:8765/v1/tts/alignments/{id}/cancel?force=true"
 Invoke-RestMethod -Method POST "http://127.0.0.1:8765/v1/tts/alignments/{id}/retry"
 ```
+
+
+## Standard OpenAI Binary Audio & Streaming
+
+`/v1/audio/speech` preserves its default JSON `SpeechResult` response (for the desktop app and `asset-hub`). To receive raw binary audio bytes directly:
+
+- Use the strict OpenAI SDK base URL `http://127.0.0.1:8765/v1/openai` (`POST /v1/openai/audio/speech` and `GET /v1/openai/models`), which always returns streamed binary audio (`audio/wav` or `audio/mpeg`) plus `X-OpenTTS-Audio-URL` / `X-OpenTTS-Duration-Seconds` headers; OR
+- Call `POST /v1/audio/speech` with `stream: true`, `Accept: audio/wav` (or `audio/mpeg`), or `?raw_audio=true`.
+
+```powershell
+Invoke-WebRequest -Method Post `
+  -Uri http://127.0.0.1:8765/v1/openai/audio/speech `
+  -ContentType "application/json" `
+  -Body (@{ model = "doubao-web"; input = "你好，这是标准二进制音频流。"; voice = "104"; response_format = "mp3" } | ConvertTo-Json) `
+  -OutFile .\sample.mp3
+```
+
+Doubao `voice` accepts a `style_id`, catalog numeric `id` (e.g. `"104"`), or exact voice display name, and rejects unrecognized numeric IDs with HTTP `400` instead of silently falling back to the default voice.
+
+## Native Local MCP Server (`/mcp/`)
+
+OpenTTS Studio exposes a Streamable HTTP MCP server at `http://127.0.0.1:8765/mcp/` (respecting `OPEN_TTS_API_KEY` when set):
+
+```json
+{
+  "mcpServers": {
+    "open-tts-studio": {
+      "url": "http://127.0.0.1:8765/mcp/"
+    }
+  }
+}
+```
+
+Exposed MCP tools:
+- `check_health` — service health, GPU/VRAM, loaded local workers, Doubao & optional runtime readiness
+- `list_models` — registered TTS models, accepted parameters, and local instance health
+- `list_voices` — authorized local voice metadata (without leaking private reference paths) and Doubao presets
+- `generate_speech` — sync or `async_job=true` synthesis with server-side authorized voice routing and optional Qwen3 forced alignment
+- `get_job_status` — unified lookup for `speech`, `alignment`, `transcription`, `enhancement`, `separation`, or `recent` tasks
+- `get_alignment` — read Qwen3 character/segment forced-alignment timestamps
+- `transcribe_media` — stage a local audio/video file into SenseVoice (TXT) or Qwen3 (TXT + real token SRT)
+- `enhance_audio` — submit a local audio/video file to DeepFilterNet3 / MossFormer2_SE_48K
+- `separate_audio` — submit a local audio/video file to UVR MDX-Net two-stem separation
+
+Exposed read-only MCP resources: `opentts://status`, `opentts://models`, `opentts://voices`.

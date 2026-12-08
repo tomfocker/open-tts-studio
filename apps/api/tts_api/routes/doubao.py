@@ -8,7 +8,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from tts_api.adapters.doubao_web import DoubaoWebAdapter
+from tts_api.adapters.doubao_web import DoubaoWebAdapter, resolve_doubao_voice_id
 from tts_api.config import get_settings
 from tts_api.doubao_cookies import DoubaoCookiePool
 from tts_api.doubao_protocol import DOUBAO_TTS_WS_URL, DoubaoWebSocketClient
@@ -393,11 +393,16 @@ def set_cookie_usage_limit(cookie_id: str, request: CookieUsageLimitRequest) -> 
 @router.post("/tts/")
 @router.post("/tts/tts")
 def legacy_tts(request: LegacyTtsRequest) -> dict:
-    voice_id = request.voiceId or request.speaker
-    if not voice_id:
+    raw_voice_id = request.voiceId or request.speaker
+    if not raw_voice_id:
         raise HTTPException(status_code=400, detail="缺少必需参数：speaker 或 voiceId")
+    settings = get_settings()
+    try:
+        voice_id = resolve_doubao_voice_id(raw_voice_id, settings, strict=True)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     rate = request.rate if request.rate is not None else request.speech_rate or 0
-    adapter = DoubaoWebAdapter(settings=get_settings())
+    adapter = DoubaoWebAdapter(settings=settings)
     result = adapter.synthesize(
         SpeechRequest(
             model="doubao-web",

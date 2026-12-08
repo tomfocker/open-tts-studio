@@ -1,5 +1,6 @@
-import math
 import json
+import math
+import os
 import re
 import shutil
 import subprocess
@@ -94,6 +95,7 @@ def _probe_with_ffprobe(path: Path, ffmpeg_path: str) -> tuple[int, float]:
             text=True,
             encoding="utf-8",
             errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
         )
         payload = json.loads(completed.stdout)
         streams = payload.get("streams") if isinstance(payload, dict) else []
@@ -109,6 +111,7 @@ def _probe_with_ffprobe(path: Path, ffmpeg_path: str) -> tuple[int, float]:
         [ffmpeg_path, "-nostdin", "-v", "error", "-i", str(path), "-f", "f32le", "-ac", "1", "-ar", "16000", "-"],
         check=False,
         capture_output=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
     )
     frame_count = len(completed.stdout) // 4
     if completed.returncode != 0 or frame_count <= 0:

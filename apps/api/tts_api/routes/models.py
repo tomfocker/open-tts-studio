@@ -15,6 +15,26 @@ def list_models() -> list[ModelInfo]:
     return registry.list_models(include_internal=False)
 
 
+@router.get("/v1/openai/models")
+def list_openai_models() -> dict:
+    settings = get_settings()
+    registry = ModelRegistry(settings.model_registry_path)
+    models = registry.list_models(include_internal=False)
+    return {
+        "object": "list",
+        "data": [
+            {
+                "id": model.id,
+                "object": "model",
+                "created": 0,
+                "owned_by": "open-tts-studio",
+                "display_name": model.display_name,
+            }
+            for model in models
+        ],
+    }
+
+
 @router.get("/v1/tts/capabilities")
 def list_model_capabilities() -> dict:
     settings = get_settings()
@@ -24,6 +44,9 @@ def list_model_capabilities() -> dict:
     return {
         "response_formats": ["wav", "mp3"],
         "streaming": False,
+        "binary_audio_response": True,
+        "openai_audio_endpoint": "/v1/openai/audio/speech",
+        "mcp_endpoint": "/mcp/",
         "models": [
             {
                 "model": model.model_dump(mode="json"),

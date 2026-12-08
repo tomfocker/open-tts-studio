@@ -1,18 +1,25 @@
 from pathlib import Path
 
+from tts_api.adapters.doubao_web import resolve_doubao_voice_id
+from tts_api.config import Settings
 from tts_api.schemas import ModelInfo, SpeechRequest
 
 
-def validate_speech_request_capabilities(model: ModelInfo, request: SpeechRequest) -> None:
+def validate_speech_request_capabilities(
+    model: ModelInfo,
+    request: SpeechRequest,
+    *,
+    settings: Settings | None = None,
+) -> None:
     """Validate only the request surface exposed by this stable adapter."""
     capabilities = set(model.request_capabilities)
 
     supported_formats = {"wav", "mp3"} if model.adapter == "doubao_web" else {"wav"}
     if request.response_format.lower() not in supported_formats:
         raise ValueError(f"{model.display_name} 只支持 {', '.join(sorted(supported_formats)).upper()} 输出。")
-    if request.stream:
-        raise ValueError("当前本地后端尚未提供流式音频响应。")
     _require_capability(model, request.voice, "voice", capabilities)
+    if model.adapter == "doubao_web" and request.voice is not None and request.voice.strip():
+        resolve_doubao_voice_id(request.voice, settings=settings, strict=True)
     if model.requires_reference_audio and not request.reference_audio:
         raise ValueError(f"{model.display_name} 必须提供 reference_audio。")
 

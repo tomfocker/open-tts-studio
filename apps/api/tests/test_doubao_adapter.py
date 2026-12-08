@@ -1,6 +1,9 @@
 from pathlib import Path
 
-from tts_api.adapters.doubao_web import DoubaoWebAdapter, speed_to_speech_rate
+import pytest
+
+from tts_api.adapters import doubao_web
+from tts_api.adapters.doubao_web import DoubaoWebAdapter, resolve_doubao_voice_id, speed_to_speech_rate
 from tts_api.audio import write_sine_wav
 from tts_api.config import Settings
 from tts_api.schemas import SpeechRequest
@@ -130,3 +133,55 @@ def test_speed_mapping_matches_doubao_range():
     assert speed_to_speech_rate(1.0) == 0
     assert speed_to_speech_rate(2.0) == 50
     assert speed_to_speech_rate(4.0) == 100
+
+
+def test_doubao_voice_resolution_maps_catalog_id_and_name_and_rejects_unknown():
+    assert resolve_doubao_voice_id("104") == "zh_female_wenroutaozi_uranus_bigtts"
+    assert resolve_doubao_voice_id("92865679864322") == "zh_male_nuanxinshizhe_mars_bigtts"
+    assert resolve_doubao_voice_id("温柔桃子（升级版）") == "zh_female_wenroutaozi_uranus_bigtts"
+    assert resolve_doubao_voice_id("zh_female_custom_future_bigtts") == "zh_female_custom_future_bigtts"
+    assert resolve_doubao_voice_id("ICL_abcdef012345") == "ICL_abcdef012345"
+
+    with pytest.raises(ValueError, match="未找到豆包音色 ID"):
+        resolve_doubao_voice_id("999999999")
+
+    with pytest.raises(ValueError, match="无效的豆包音色"):
+        resolve_doubao_voice_id("unknown-random-speaker")
+
+
+def test_doubao_adapter_resolves_numeric_voice_id_and_probes_mp3_duration(tmp_path, monkeypatch):
+    settings = Settings(
+        output_dir=tmp_path / "outputs",
+        settings_file=tmp_path / "settings.json",
+        doubao_cookie_file=tmp_path / "cookies.json",
+        doubao_data_dir=tmp_path / "doubao",
+    )
+
+    class FakeMp3Converter:
+        def convert(self, audio, output_path: Path, output_format: str):
+            assert audio == b"aac-bytes"
+            assert output_format == "mp3"
+            output_path.write_bytes(b"ID3fake-mp3-payload")
+
+    monkeypatch.setattr(doubao_web, "probe_audio_metadata", lambda _path, _ffmpeg="ffmpeg": (24000, 3.42))
+    client = FakeClient()
+    adapter = DoubaoWebAdapter(
+        settings=settings,
+        cookie_pool=FakePool(),
+        client=client,
+        converter=FakeMp3Converter(),
+    )
+
+    result = adapter.synthesize(
+        SpeechRequest(
+            model="doubao-web",
+            input="你好，测试 MP3 时长探测",
+            voice="104",
+            response_format="mp3",
+        )
+    )
+
+    assert client.request["speaker"] == "zh_female_wenroutaozi_uranus_bigtts"
+    assert result.sample_rate == 24000
+    assert result.duration_seconds == 3.42
+    assert Path(result.file_path).suffix == ".mp3"

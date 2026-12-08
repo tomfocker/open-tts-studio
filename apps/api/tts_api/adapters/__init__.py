@@ -1,1 +1,1 @@
-__all__ = ["base", "mock", "voxcpm2", "f5_tts", "gptsovits", "indextts2"]
+__all__ = ["base", "mock", "voxcpm2", "gptsovits", "indextts2", "doubao_web"]

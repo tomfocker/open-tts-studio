@@ -17,7 +17,8 @@ OpenTTS Studio 是一个 Windows 桌面端本地 TTS 工作台：统一管理可
 - 豆包工作台：29 个原版音色、语速/音调、MP3/WAV、扫码登录、Cookie 加密池、账号轮换/验证/限次，以及 OpenAI 兼容语音接口。
 - 阅读集成：连接“阅读”Web 服务、生成实时/预制朗读配置、缓存整本正文、批量预制章节音频，并管理可暂停/恢复/取消/重试的持久任务。
 - 主动模型预热：手动切换模型后立即安全释放冲突显存并等待新模型就绪；IndexTTS2 提供温度、Top-P、Top-K、束搜索、重复惩罚和最大音频 Token 参数。
-- 本地 API：`/v1/audio/speech` 与 `/v1/tts/speech`；根据当前稳定适配器拒绝未实现参数，防止桌面端与外部调用不一致。
+- 本地 API：`/v1/audio/speech`、`/v1/tts/speech` 与标准 OpenAI 音频流入口 `/v1/openai/audio/speech`（以及 `/v1/audio/speech` 的 `stream: true` / `Accept: audio/*` / `?raw_audio=true`）；豆包支持自动解析 `style_id`、目录数字 ID 与音色名，并对 MP3/WAV 实测时长。
+- 原生本地 MCP Server：挂载在 `/mcp/`（Streamable HTTP JSON-RPC 2.0），直接向 Antigravity、Claude Code、Cursor 等 Agent 暴露语音合成（含后台异步任务与已授权角色服务端路由）、强制对齐、本地转写、语音增强、音频分轨与系统显存状态查询。
 - 实时语音交互：桌面端“实时”工作台通过 `/v1/realtime` WebSocket 串接 Silero VAD、VoxCPM2 ASR、OpenAI 兼容 LLM 和 VoxCPM2 语音回复；支持文字输入、麦克风、逐句播放、上下文清除和开口打断。
 
 ## 实时语音交互

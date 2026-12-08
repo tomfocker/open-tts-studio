@@ -10,7 +10,7 @@ import httpx
 import yaml
 
 from tts_api.adapters.base import TtsAdapter
-from tts_api.audio import create_output_path, read_wav_metadata
+from tts_api.audio import create_output_path, probe_audio_metadata
 from tts_api.config import Settings, get_settings
 from tts_api.schemas import SpeechRequest, SpeechResult
 from tts_api.voice_library import find_stored_voice
@@ -414,7 +414,7 @@ class GptSoVitsAdapter(TtsAdapter):
         output_path.write_bytes(response.content)
 
         try:
-            sample_rate, duration_seconds = read_wav_metadata(output_path)
+            sample_rate, duration_seconds = probe_audio_metadata(output_path, self.settings.ffmpeg_path)
         except Exception:
             sample_rate, duration_seconds = 32000, 0.0
         return SpeechResult(

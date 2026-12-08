@@ -176,3 +176,16 @@ def test_speech_endpoint_rejects_a_missing_model_package_before_starting_runtime
 
     assert response.status_code == 409
     assert "模型目录" in response.json()["detail"]
+
+
+
+def test_speech_endpoint_rejects_unknown_doubao_numeric_voice_id_before_synthesis():
+    client = TestClient(create_app())
+
+    response = client.post(
+        "/v1/audio/speech",
+        json={"model": "doubao-web", "input": "测试无效音色", "voice": "999999999"},
+    )
+
+    assert response.status_code == 400
+    assert "未找到豆包音色 ID" in response.json()["detail"]

@@ -1,19 +1,21 @@
-from typing import Callable
+from pathlib import Path
+from typing import Callable, Iterator
+from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, StreamingResponse
 
-from tts_api.adapters.f5_tts import F5TtsAdapter
+from tts_api.adapters.doubao_web import DoubaoWebAdapter
 from tts_api.adapters.gptsovits import GptSoVitsAdapter
 from tts_api.adapters.indextts2 import IndexTts2Adapter
 from tts_api.adapters.mock import MockTtsAdapter
 from tts_api.adapters.voxcpm2 import VoxCpm2Adapter
-from tts_api.adapters.doubao_web import DoubaoWebAdapter
 from tts_api.config import get_settings
 from tts_api.errors import unknown_model_error, unsupported_adapter_error
+from tts_api.jobs import run_tracked_synthesis
+from tts_api.model_capabilities import validate_speech_request_capabilities
 from tts_api.model_health import check_model_instance
 from tts_api.model_instances import get_model_instance, mark_model_instance_success
-from tts_api.model_capabilities import validate_speech_request_capabilities
-from tts_api.jobs import run_tracked_synthesis
 from tts_api.registry import ModelRegistry
 from tts_api.runtime_memory import is_realtime_runtime_reserved, local_gpu_generation_lock, release_conflicting_runtimes, resolve_runtime_settings
 from tts_api.schemas import SpeechRequest, SpeechResult
@@ -21,6 +23,17 @@ from tts_api.schemas import SpeechRequest, SpeechResult
 router = APIRouter()
 
 ProgressReporter = Callable[[str, int, str], None]
+
+AUDIO_MEDIA_TYPES = {
+    "wav": "audio/wav",
+    "mp3": "audio/mpeg",
+    "flac": "audio/flac",
+    "ogg": "audio/ogg",
+    "m4a": "audio/mp4",
+}
+STREAM_CHUNK_BYTES = 64 * 1024
+
+
 def _report_progress(reporter: ProgressReporter | None, stage: str, progress: int, message: str) -> None:
     if reporter is None:
         return
@@ -28,6 +41,54 @@ def _report_progress(reporter: ProgressReporter | None, stage: str, progress: in
         reporter(stage, progress, message)
     except Exception:
         return
+
+
+def _prefers_binary_audio(http_request: Request, speech_request: SpeechRequest, raw_audio: bool) -> bool:
+    """Return True when the caller asked for raw/streaming OpenAI audio bytes.
+
+    Existing desktop and asset-hub callers POST JSON to ``/v1/audio/speech``
+    without an audio ``Accept`` header and expect the structured ``SpeechResult``
+    payload. Keep that default unchanged while allowing standard audio clients
+    via ``stream=true``, ``?raw_audio=true``, or ``Accept: audio/*``.
+    """
+    if raw_audio or speech_request.stream:
+        return True
+    accept = (http_request.headers.get("accept") or "").lower()
+    if not accept or "*/*" in accept or "application/json" in accept:
+        return False
+    return any(token in accept for token in ("audio/", "application/octet-stream"))
+
+
+def _iter_file_chunks(path: Path, chunk_size: int = STREAM_CHUNK_BYTES) -> Iterator[bytes]:
+    with path.open("rb") as handle:
+        while chunk := handle.read(chunk_size):
+            yield chunk
+
+
+def _build_audio_stream_response(result: SpeechResult, response_format: str) -> StreamingResponse:
+    audio_path = Path(result.file_path)
+    if not audio_path.is_file():
+        raise HTTPException(status_code=500, detail="合成后的音频文件不存在，无法返回二进制流。")
+    ext = audio_path.suffix.lstrip(".").lower() or response_format.lower()
+    media_type = AUDIO_MEDIA_TYPES.get(ext, "application/octet-stream")
+    encoded_name = quote(audio_path.name)
+    headers = {
+        "Content-Length": str(audio_path.stat().st_size),
+        "Content-Disposition": f"inline; filename*=UTF-8''{encoded_name}",
+        "X-OpenTTS-Audio-URL": quote(result.audio_url, safe="/"),
+        "X-OpenTTS-Model": result.model,
+        "X-OpenTTS-Sample-Rate": str(result.sample_rate),
+        "X-OpenTTS-Duration-Seconds": f"{result.duration_seconds:.3f}",
+    }
+    if result.alignment_status is not None:
+        headers["X-OpenTTS-Alignment-Status"] = result.alignment_status.value
+    if result.alignment_url:
+        headers["X-OpenTTS-Alignment-URL"] = result.alignment_url
+    return StreamingResponse(
+        _iter_file_chunks(audio_path),
+        media_type=media_type,
+        headers=headers,
+    )
 
 
 def synthesize_with_registered_adapter(
@@ -49,7 +110,7 @@ def synthesize_with_registered_adapter(
         raise HTTPException(status_code=409, detail="实时语音模式正在独占 GPU；请先退出实时工作区再使用普通生成引擎。")
 
     try:
-        validate_speech_request_capabilities(model, request)
+        validate_speech_request_capabilities(model, request, settings=settings)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -71,8 +132,6 @@ def synthesize_with_registered_adapter(
             return MockTtsAdapter(settings=settings).synthesize(request)
         if model.adapter == "voxcpm2":
             return VoxCpm2Adapter(settings=settings).synthesize(request)
-        if model.adapter == "f5_tts":
-            return F5TtsAdapter(settings=settings).synthesize(request)
         if model.adapter == "gptsovits":
             return GptSoVitsAdapter(settings=settings).synthesize(request)
         if model.adapter == "indextts2":
@@ -114,8 +173,22 @@ def synthesize_with_registered_adapter(
 
 
 @router.post("/v1/audio/speech", response_model=SpeechResult, response_model_exclude_none=True)
-def openai_compatible_speech(request: SpeechRequest) -> SpeechResult:
-    return run_tracked_synthesis(request, synthesize_with_registered_adapter)
+def openai_compatible_speech(
+    request: SpeechRequest,
+    http_request: Request,
+    raw_audio: bool = Query(default=False, description="Set true to return raw audio bytes instead of JSON metadata."),
+):
+    result = run_tracked_synthesis(request, synthesize_with_registered_adapter)
+    if _prefers_binary_audio(http_request, request, raw_audio):
+        return _build_audio_stream_response(result, request.response_format)
+    return JSONResponse(content=result.model_dump(mode="json", exclude_none=True))
+
+
+@router.post("/v1/openai/audio/speech")
+def strict_openai_speech(request: SpeechRequest) -> StreamingResponse:
+    """Strict OpenAI Audio SDK compatible endpoint returning raw audio bytes."""
+    result = run_tracked_synthesis(request, synthesize_with_registered_adapter)
+    return _build_audio_stream_response(result, request.response_format)
 
 
 @router.post("/v1/tts/speech", response_model=SpeechResult, response_model_exclude_none=True)

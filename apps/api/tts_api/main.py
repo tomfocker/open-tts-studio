@@ -16,7 +16,7 @@ from tts_api.projects import get_project_runner
 from tts_api.transcription import get_transcription_runner
 from tts_api.enhancement import get_audio_enhancement_runner
 from tts_api.separation import get_audio_separation_runner
-from tts_api.routes import alignments, audio_assets, doubao, doubao_books, doubao_legacy, doubao_realtime, enhancements, health, jobs, legado, llm, model_directories, model_instances, model_packages, models, outputs, projects, realtime, runtime, separations, settings as settings_routes, speech, system, tasks, transcriptions, voices
+from tts_api.routes import alignments, audio_assets, doubao, doubao_books, doubao_legacy, doubao_realtime, enhancements, health, jobs, legado, llm, mcp, model_directories, model_instances, model_packages, models, outputs, projects, realtime, runtime, separations, settings as settings_routes, speech, system, tasks, transcriptions, voices
 
 
 def create_app() -> FastAPI:
@@ -44,6 +44,15 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=[
+            "Mcp-Session-Id",
+            "X-OpenTTS-Audio-URL",
+            "X-OpenTTS-Model",
+            "X-OpenTTS-Sample-Rate",
+            "X-OpenTTS-Duration-Seconds",
+            "X-OpenTTS-Alignment-Status",
+            "X-OpenTTS-Alignment-URL",
+        ],
     )
 
     @app.middleware("http")
@@ -81,6 +90,7 @@ def create_app() -> FastAPI:
     app.include_router(doubao_realtime.router)
     app.include_router(legado.router)
     app.include_router(doubao_legacy.router)
+    app.include_router(mcp.router)
     return app
 
 
