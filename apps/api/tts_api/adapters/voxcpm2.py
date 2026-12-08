@@ -104,6 +104,11 @@ class VoxCpm2ServiceManager:
         environment["OPEN_TTS_VOXCPM2_API_PORT"] = str(self.settings.voxcpm2_api_port)
         if layout.mode == "managed" and layout.weights_dir is not None:
             environment["OPEN_TTS_VOXCPM2_MODEL_DIR"] = str(layout.weights_dir)
+            # Persist TorchInductor & Triton compiled kernels alongside the managed model so
+            # restarts stay fast and survive Windows Temp cleanup.
+            cache_dir = root / ".cache"
+            environment.setdefault("TORCHINDUCTOR_CACHE_DIR", str(cache_dir / "torchinductor"))
+            environment.setdefault("TRITON_CACHE_DIR", str(cache_dir / "triton"))
         # Keep the ordinary Vox path on the same Windows-safe TorchInductor
         # launcher as the tested realtime worker. The upstream model still
         # owns its compile and warm-up sequence.

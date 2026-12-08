@@ -461,7 +461,7 @@ def test_worker_calls_pinned_runtime_in_eager_and_uses_its_sample_rate(tmp_path,
     }.items():
         monkeypatch.setitem(sys.modules, name, module)
 
-    runtime = server.BreezeTts2Runtime(tmp_path)
+    runtime = server.BreezeTts2Runtime(tmp_path, fast_mode="eager")
     runtime._load()
     with TestClient(server.create_server_app(runtime)) as client:
         health_payload = client.get("/health").json()
@@ -552,7 +552,7 @@ def test_breeze_server_preserves_whitelisted_reference_suffix(tmp_path, monkeypa
     }.items():
         monkeypatch.setitem(sys.modules, name, module)
 
-    runtime = server.BreezeTts2Runtime(tmp_path)
+    runtime = server.BreezeTts2Runtime(tmp_path, fast_mode="eager")
     runtime._load()
     with TestClient(server.create_server_app(runtime)) as client:
         response = client.post(
@@ -622,3 +622,206 @@ def test_verify_breeze_tts2_weight_digests_detects_mismatch_and_passes(tmp_path)
     assert size_errors and "大小不匹配" in size_errors[0]
     sha_errors = verify_breeze_tts2_weight_digests(tmp_path, (("tokenizer.json", len(data), "0" * 64),))
     assert sha_errors and "SHA-256" in sha_errors[0]
+
+
+def test_breeze_auto_fast_mode_uses_sdpa_pure_cudagraphs_and_ref_cache(tmp_path, monkeypatch):
+    tokenizer, model, audio_tokenizer = object(), object(), object()
+    load_runtime = Mock(return_value=(tokenizer, model, audio_tokenizer))
+    update_generation = Mock()
+    config_calls = []
+
+    def fake_config(**kwargs):
+        config_calls.append(kwargs)
+        return SimpleNamespace(**kwargs)
+
+    depth_init_kwargs = []
+
+    class FakeDepthDecoderGraph:
+        def __init__(self, *args, **kwargs):
+            depth_init_kwargs.append(dict(kwargs))
+
+    upstream = Mock(sample_rate=24000)
+    upstream.iter_audio_chunks.side_effect = [
+        iter([SimpleNamespace(audio=b"pcm1")]),
+        iter([SimpleNamespace(audio=b"pcm2")]),
+    ]
+    build_runtime = Mock(return_value=upstream)
+
+    matmul_cfg = SimpleNamespace(allow_tf32=False)
+    cudnn_cfg = SimpleNamespace(allow_tf32=False, benchmark=True)
+    precision_calls = []
+    fake_torch = SimpleNamespace(
+        cuda=SimpleNamespace(is_available=lambda: True, is_bf16_supported=Mock(return_value=True)),
+        backends=SimpleNamespace(cuda=SimpleNamespace(matmul=matmul_cfg), cudnn=cudnn_cfg),
+        set_float32_matmul_precision=lambda mode: precision_calls.append(mode),
+    )
+
+    class FakeTensor:
+        def __init__(self, tag):
+            self.tag = tag
+
+        def detach(self):
+            return self
+
+        def cpu(self):
+            return self
+
+        def contiguous(self):
+            return self
+
+        def clone(self):
+            return FakeTensor(self.tag)
+
+    encode_calls = []
+
+    def raw_encode(_audio_tok, audio_path):
+        encode_calls.append(Path(audio_path).read_bytes())
+        return FakeTensor("codes")
+
+    templates_mod = SimpleNamespace(
+        _encode_prompt_audio=raw_encode,
+        select_template_name=Mock(return_value="ref_edit_tata"),
+        get_template=Mock(return_value=object()),
+    )
+
+    def prepare(_tk, atk, _m, requests, _tpl, **_kwargs):
+        # Simulate ref_edit_tata calling _encode_prompt_audio twice (positive + negative CFG branches).
+        ref_path = requests[0]["ref_audio_path"]
+        c1 = templates_mod._encode_prompt_audio(atk, ref_path)
+        c2 = templates_mod._encode_prompt_audio(atk, ref_path)
+        assert c1.tag == c2.tag == "codes"
+        return {"ok": True}
+
+    templates_mod.prepare_inputs = prepare
+
+    expected = wav_bytes(24000, 12000)
+    wav = Mock()
+    wav.tell.return_value = 12000
+    wav_ctx = Mock()
+    wav_ctx.__enter__ = Mock(return_value=wav)
+    wav_ctx.__exit__ = Mock(return_value=False)
+
+    def open_wav(buffer, **_options):
+        wav.write.side_effect = lambda _audio: buffer.write(expected)
+        return wav_ctx
+
+    fast_streaming_mod = SimpleNamespace(
+        FastBreezeStreamingRuntime=build_runtime,
+        FastStreamingConfig=fake_config,
+        DepthDecoderGraph=FakeDepthDecoderGraph,
+    )
+    for name, module in {
+        "torch": fake_torch,
+        "soundfile": SimpleNamespace(SoundFile=open_wav),
+        "breeze_infer.runtime": SimpleNamespace(
+            load_runtime=load_runtime, update_generation_config_for_breeze=update_generation
+        ),
+        "breeze_infer.templates": templates_mod,
+        "models.fast_streaming": fast_streaming_mod,
+    }.items():
+        monkeypatch.setitem(sys.modules, name, module)
+
+    runtime = server.BreezeTts2Runtime(tmp_path)
+    runtime._load()
+
+    # Pure CUDA Graph wrapper must force fast=False on DepthDecoderGraph without Triton.
+    fast_streaming_mod.DepthDecoderGraph(fast=True)
+    assert depth_init_kwargs == [{"fast": False}]
+    assert matmul_cfg.allow_tf32 is True
+    assert cudnn_cfg.allow_tf32 is True
+    assert cudnn_cfg.benchmark is False
+    assert precision_calls == ["high"]
+    load_runtime.assert_called_once_with(tmp_path, device="cuda:0", attn_implementation="sdpa")
+    assert config_calls[-1]["fast_all"] is None
+    assert config_calls[-1]["fast_backbone_decode"] is True
+    assert config_calls[-1]["fast_depth_decoder"] is True
+    assert config_calls[-1]["fast_codec"] is False
+
+    with TestClient(server.create_server_app(runtime)) as client:
+        r1 = client.post(
+            "/tts",
+            data={"text": "第一句", "instruction": "轻声", "ref_text": "原文"},
+            files={"ref_audio": ("ref.wav", b"same-audio-bytes")},
+        )
+        r2 = client.post(
+            "/tts",
+            data={"text": "第二句", "instruction": "轻声", "ref_text": "原文"},
+            files={"ref_audio": ("ref.wav", b"same-audio-bytes")},
+        )
+        health_payload = client.get("/health").json()
+
+    assert r1.status_code == 200 and r2.status_code == 200
+    # 2 requests x 2 CFG branches = 4 lookups, but only 1 actual audio_tokenizer encode call.
+    assert len(encode_calls) == 1
+    assert health_payload["fast_mode"] is True
+    assert health_payload["attn_implementation"] == "sdpa"
+    assert health_payload["cuda_graphs"] == ["backbone_decode", "depth_decoder"]
+    assert health_payload["ref_cache_size"] == 1
+    assert health_payload["ref_cache_misses"] == 1
+    assert health_payload["ref_cache_hits"] == 3
+
+
+def test_breeze_falls_back_to_eager_on_sdpa_and_cudagraph_errors(tmp_path, monkeypatch):
+    tokenizer, model, audio_tokenizer = object(), object(), object()
+    load_runtime = Mock(
+        side_effect=[RuntimeError("sdpa unsupported"), (tokenizer, model, audio_tokenizer)]
+    )
+    update_generation = Mock()
+
+    fast_upstream = Mock(sample_rate=24000)
+    fast_upstream.iter_audio_chunks.side_effect = RuntimeError("CUDA out of memory during capture")
+    eager_upstream = Mock(sample_rate=24000)
+    eager_upstream.iter_audio_chunks.return_value = iter([SimpleNamespace(audio=b"ok")])
+    build_runtime = Mock(side_effect=[fast_upstream, eager_upstream])
+
+    fake_torch = SimpleNamespace(
+        cuda=SimpleNamespace(
+            is_available=lambda: True,
+            is_bf16_supported=Mock(return_value=True),
+            empty_cache=Mock(),
+        )
+    )
+    expected = wav_bytes(24000, 12000)
+    wav = Mock()
+    wav.tell.return_value = 12000
+    wav_ctx = Mock()
+    wav_ctx.__enter__ = Mock(return_value=wav)
+    wav_ctx.__exit__ = Mock(return_value=False)
+
+    def open_wav(buffer, **_options):
+        wav.write.side_effect = lambda _audio: buffer.write(expected)
+        return wav_ctx
+
+    for name, module in {
+        "torch": fake_torch,
+        "soundfile": SimpleNamespace(SoundFile=open_wav),
+        "breeze_infer.runtime": SimpleNamespace(
+            load_runtime=load_runtime, update_generation_config_for_breeze=update_generation
+        ),
+        "breeze_infer.templates": SimpleNamespace(
+            prepare_inputs=Mock(return_value={"ok": True}),
+            select_template_name=Mock(return_value="tts_plain"),
+            get_template=Mock(return_value=object()),
+        ),
+        "models.fast_streaming": SimpleNamespace(
+            FastBreezeStreamingRuntime=build_runtime,
+            FastStreamingConfig=lambda **kwargs: SimpleNamespace(**kwargs),
+        ),
+    }.items():
+        monkeypatch.setitem(sys.modules, name, module)
+
+    runtime = server.BreezeTts2Runtime(tmp_path)
+    runtime._load()
+    assert load_runtime.call_count == 2
+    assert runtime.health()["attn_implementation"] == "eager"
+    assert runtime.health()["fast_mode"] is True
+
+    with TestClient(server.create_server_app(runtime)) as client:
+        resp = client.post("/tts", data={"text": "测试自动回退"})
+        health_after = client.get("/health").json()
+
+    assert resp.status_code == 200
+    assert resp.content == expected
+    assert build_runtime.call_count == 2
+    assert health_after["fast_mode"] is False
+    assert health_after["cuda_graphs"] == []

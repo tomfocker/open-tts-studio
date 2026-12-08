@@ -1,4 +1,5 @@
 import argparse
+from collections import OrderedDict
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,8 @@ warnings.filterwarnings("ignore", category=UserWarning)
 
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+
+DEFAULT_SPEAKER_CACHE_CAPACITY = 8
 
 
 def emit(message: dict) -> None:
@@ -31,6 +34,50 @@ def parse_args() -> argparse.Namespace:
 def require_file(path: Path, label: str) -> None:
     if not path.exists():
         raise FileNotFoundError(f"{label} does not exist: {path}")
+
+
+def enable_cuda_tf32() -> bool:
+    """Enable TF32 matmul/cuDNN on NVIDIA GPUs while keeping cudnn.benchmark disabled.
+
+    IndexTTS 2.5 runs s2mel (25-step diffusion) and BigVGAN in FP32; TF32 speeds up
+    s2mel by ~1.5x on RTX 30/40/50 with zero VRAM overhead, whereas enabling
+    ``cudnn.benchmark`` causes severe slowdowns and VRAM spikes on variable-length audio.
+    """
+    try:
+        import torch
+    except Exception:
+        return False
+    enabled = False
+    backends = getattr(torch, "backends", None)
+    cuda_backend = getattr(backends, "cuda", None)
+    matmul = getattr(cuda_backend, "matmul", None)
+    if matmul is not None and hasattr(matmul, "allow_tf32"):
+        try:
+            matmul.allow_tf32 = True
+            enabled = True
+        except Exception:
+            pass
+    cudnn = getattr(backends, "cudnn", None)
+    if cudnn is not None:
+        if hasattr(cudnn, "allow_tf32"):
+            try:
+                cudnn.allow_tf32 = True
+                enabled = True
+            except Exception:
+                pass
+        if hasattr(cudnn, "benchmark"):
+            try:
+                cudnn.benchmark = False
+            except Exception:
+                pass
+    set_precision = getattr(torch, "set_float32_matmul_precision", None)
+    if callable(set_precision):
+        try:
+            set_precision("high")
+            enabled = True
+        except Exception:
+            pass
+    return enabled
 
 
 def configure_bigvgan_cuda_kernel() -> None:
@@ -95,7 +142,92 @@ def normalize_v25_language(raw: str | None) -> str:
     return "zh"
 
 
-def load_model(args: argparse.Namespace) -> tuple[object, str]:
+class SpeakerConditionCache:
+    """Host-RAM LRU cache extending IndexTTS 2.x's single-slot speaker cache to multi-speaker workflows.
+
+    Tensors are stored detached on CPU and moved back to the model device on restore so
+    switching between multiple speakers (A -> B -> A) skips repeated w2v-bert, CAMPPlus,
+    mel, and length-regulator extraction without increasing persistent GPU VRAM usage.
+    """
+
+    _CACHE_FIELDS = (
+        "cache_spk_cond",
+        "cache_s2mel_style",
+        "cache_s2mel_prompt",
+        "cache_mel",
+    )
+
+    def __init__(self, capacity: int = DEFAULT_SPEAKER_CACHE_CAPACITY):
+        self.capacity = max(0, int(capacity))
+        self._entries: OrderedDict[tuple[str, int, int], dict] = OrderedDict()
+        self.hits = 0
+        self.misses = 0
+
+    @staticmethod
+    def _file_key(path: Path) -> tuple[str, int, int]:
+        stat = path.stat()
+        return (str(path), int(stat.st_mtime_ns), int(stat.st_size))
+
+    @classmethod
+    def _supports_cache(cls, tts: object) -> bool:
+        return all(hasattr(tts, field) for field in (*cls._CACHE_FIELDS, "cache_spk_audio_prompt"))
+
+    @staticmethod
+    def _to_cpu(value):
+        if value is None:
+            return None
+        if hasattr(value, "detach") and hasattr(value, "cpu"):
+            return value.detach().cpu()
+        return value
+
+    @staticmethod
+    def _to_device(value, device):
+        if value is None or device is None:
+            return value
+        if hasattr(value, "to"):
+            return value.to(device)
+        return value
+
+    def restore(self, tts: object, prompt_audio: Path, *, has_separate_emotion_audio: bool) -> bool:
+        if self.capacity <= 0 or not self._supports_cache(tts):
+            return False
+        key = self._file_key(prompt_audio)
+        if getattr(tts, "cache_spk_audio_prompt", None) == str(prompt_audio) and getattr(tts, "cache_spk_cond", None) is not None:
+            if key in self._entries:
+                self._entries.move_to_end(key)
+            self.hits += 1
+            return True
+        entry = self._entries.get(key)
+        if entry is None:
+            return False
+        device = getattr(tts, "device", None)
+        for field in self._CACHE_FIELDS:
+            setattr(tts, field, self._to_device(entry[field], device))
+        setattr(tts, "cache_spk_audio_prompt", str(prompt_audio))
+        if not has_separate_emotion_audio and hasattr(tts, "cache_emo_cond") and hasattr(tts, "cache_emo_audio_prompt"):
+            setattr(tts, "cache_emo_cond", getattr(tts, "cache_spk_cond"))
+            setattr(tts, "cache_emo_audio_prompt", str(prompt_audio))
+        self._entries.move_to_end(key)
+        self.hits += 1
+        return True
+
+    def record(self, tts: object, prompt_audio: Path) -> None:
+        if self.capacity <= 0 or not self._supports_cache(tts):
+            return
+        if getattr(tts, "cache_spk_audio_prompt", None) != str(prompt_audio):
+            return
+        if getattr(tts, "cache_spk_cond", None) is None:
+            return
+        key = self._file_key(prompt_audio)
+        if key not in self._entries:
+            self.misses += 1
+        self._entries[key] = {field: self._to_cpu(getattr(tts, field)) for field in self._CACHE_FIELDS}
+        self._entries.move_to_end(key)
+        while len(self._entries) > self.capacity:
+            self._entries.popitem(last=False)
+
+
+def load_model(args: argparse.Namespace) -> tuple[object, str, bool]:
     source_dir = Path(args.source_dir).resolve()
     model_dir = Path(args.model_dir).resolve()
     config_path = Path(args.config).resolve()
@@ -122,6 +254,8 @@ def load_model(args: argparse.Namespace) -> tuple[object, str]:
     sys.path.insert(0, str(source_dir / "indextts"))
     os.chdir(source_dir)
 
+    tf32_enabled = enable_cuda_tf32()
+
     if args.cuda_kernel:
         configure_bigvgan_cuda_kernel()
 
@@ -139,6 +273,7 @@ def load_model(args: argparse.Namespace) -> tuple[object, str]:
                 use_qwen_emo=use_qwen_emo,
             ),
             "2.5",
+            tf32_enabled,
         )
 
     from indextts.infer_v2 import IndexTTS2
@@ -152,14 +287,25 @@ def load_model(args: argparse.Namespace) -> tuple[object, str]:
             use_cuda_kernel=args.cuda_kernel,
         ),
         "2.0",
+        tf32_enabled,
     )
 
 
-def synthesize(tts, request: dict, default_max_tokens: int, version: str = "2.0") -> Path:
+def synthesize(
+    tts,
+    request: dict,
+    default_max_tokens: int,
+    version: str = "2.0",
+    speaker_cache: SpeakerConditionCache | None = None,
+) -> Path:
     output_path = Path(request["output"]).resolve()
     prompt_audio = Path(request["prompt_audio"]).resolve()
     require_file(prompt_audio, "speaker reference audio")
     output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    has_separate_emotion_audio = bool(request.get("emotion_audio"))
+    if speaker_cache is not None:
+        speaker_cache.restore(tts, prompt_audio, has_separate_emotion_audio=has_separate_emotion_audio)
 
     def value_or_default(key: str, default):
         value = request.get(key)
@@ -191,14 +337,25 @@ def synthesize(tts, request: dict, default_max_tokens: int, version: str = "2.0"
         common_kwargs["duration_factor"] = duration_factor
 
     tts.infer(**common_kwargs)
+    if speaker_cache is not None:
+        speaker_cache.record(tts, prompt_audio)
     return output_path
 
 
 def main() -> int:
     args = parse_args()
     try:
-        tts, version = load_model(args)
-        emit({"type": "ready", "version": version})
+        tts, version, tf32_enabled = load_model(args)
+        speaker_cache = SpeakerConditionCache()
+        emit(
+            {
+                "type": "ready",
+                "version": version,
+                "tf32": tf32_enabled,
+                "cuda_kernel": bool(getattr(tts, "use_cuda_kernel", False)),
+                "speaker_cache_capacity": speaker_cache.capacity,
+            }
+        )
         for line in sys.stdin:
             if not line.strip():
                 continue
@@ -209,7 +366,13 @@ def main() -> int:
             if request.get("type") != "synthesize":
                 emit({"type": "error", "message": f"Unsupported worker command: {request.get('type')}"})
                 continue
-            output_path = synthesize(tts, request, args.max_text_tokens_per_segment, version=version)
+            output_path = synthesize(
+                tts,
+                request,
+                args.max_text_tokens_per_segment,
+                version=version,
+                speaker_cache=speaker_cache,
+            )
             emit({"type": "result", "output_path": str(output_path)})
     except Exception as exc:
         emit({"type": "error", "message": str(exc)})

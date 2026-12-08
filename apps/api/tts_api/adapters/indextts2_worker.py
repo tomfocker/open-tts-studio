@@ -105,12 +105,22 @@ class IndexTts2WorkerClient:
     @staticmethod
     def _find_cuda_toolkit(environment: dict[str, str]) -> Path | None:
         """Return a CUDA toolkit suitable for compiling the BigVGAN extension."""
-        candidates = [
+        candidates: list[str | Path | None] = [
+            environment.get("CUDA_PATH_V12_4"),
             environment.get("CUDA_PATH_V12_1"),
             environment.get("CUDA_PATH"),
             environment.get("CUDA_HOME"),
-            r"C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v12.1",
+            r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.4",
+            r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.1",
         ]
+        cuda_root = Path(r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA")
+        if cuda_root.is_dir():
+            discovered = sorted(
+                (p for p in cuda_root.iterdir() if p.is_dir() and p.name.lower().startswith(("v12.", "v13."))),
+                key=lambda p: p.name,
+                reverse=True,
+            )
+            candidates.extend(discovered)
         for candidate in candidates:
             if not candidate:
                 continue
@@ -119,21 +129,33 @@ class IndexTts2WorkerClient:
                 return path
         return None
 
+    @staticmethod
+    def _find_msvc_vcvars() -> Path | None:
+        base_dirs = (
+            Path(r"C:\Program Files (x86)\Microsoft Visual Studio\2022"),
+            Path(r"C:\Program Files\Microsoft Visual Studio\2022"),
+        )
+        editions = ("BuildTools", "Community", "Professional", "Enterprise")
+        for base in base_dirs:
+            for edition in editions:
+                candidate = base / edition / "VC" / "Auxiliary" / "Build" / "vcvars64.bat"
+                if candidate.is_file():
+                    return candidate
+        return None
+
     def cuda_kernel_available(self) -> bool:
         """Only request fusion when its complete local build chain is present."""
         return (
             self._find_cuda_toolkit(os.environ) is not None
             and (self.python_dir / "Scripts" / "ninja.exe").is_file()
-            and Path(
-                r"C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Auxiliary\\Build\\vcvars64.bat"
-            ).is_file()
+            and self._find_msvc_vcvars() is not None
         )
 
-    @staticmethod
-    def _with_msvc_build_environment(environment: dict[str, str]) -> dict[str, str]:
+    @classmethod
+    def _with_msvc_build_environment(cls, environment: dict[str, str]) -> dict[str, str]:
         """Load MSVC's complete build environment without changing the API process."""
-        vcvars = Path(r"C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Auxiliary\\Build\\vcvars64.bat")
-        if not vcvars.is_file():
+        vcvars = cls._find_msvc_vcvars()
+        if vcvars is None:
             return environment
         try:
             completed = subprocess.run(

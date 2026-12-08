@@ -208,3 +208,77 @@ def test_indextts2_worker_script_supports_v25_language_and_speed_and_v20_compat(
     )
     assert "lang" not in captured[-1]
     assert "duration_factor" not in captured[-1]
+
+
+def test_indextts2_worker_multi_speaker_cache_and_invalidation(tmp_path: Path):
+    import importlib.util
+
+    script_path = Path(__file__).resolve().parents[1] / "tools" / "indextts2_worker.py"
+    spec = importlib.util.spec_from_file_location("opentts_indextts2_worker_cache_test", script_path)
+    assert spec is not None and spec.loader is not None
+    worker_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(worker_mod)
+
+    class FakeTensor:
+        def __init__(self, tag: str, device: str = "cuda:0"):
+            self.tag = tag
+            self.device = device
+
+        def detach(self):
+            return self
+
+        def cpu(self):
+            return FakeTensor(self.tag, device="cpu")
+
+        def to(self, device):
+            return FakeTensor(self.tag, device=str(device))
+
+    spk_a = tmp_path / "a.wav"
+    spk_b = tmp_path / "b.wav"
+    spk_a.write_bytes(b"WAV_A")
+    spk_b.write_bytes(b"WAV_B")
+    out = tmp_path / "out.wav"
+
+    extract_calls: list[str] = []
+
+    class FakeCachingTts:
+        device = "cuda:0"
+        cache_spk_cond = None
+        cache_s2mel_style = None
+        cache_s2mel_prompt = None
+        cache_spk_audio_prompt = None
+        cache_mel = None
+        cache_emo_cond = None
+        cache_emo_audio_prompt = None
+
+        def infer(self, **kwargs):
+            spk = kwargs["spk_audio_prompt"]
+            if self.cache_spk_audio_prompt != spk or self.cache_spk_cond is None:
+                extract_calls.append(spk)
+                self.cache_spk_cond = FakeTensor(f"cond:{spk}")
+                self.cache_s2mel_style = FakeTensor(f"style:{spk}")
+                self.cache_s2mel_prompt = FakeTensor(f"prompt:{spk}")
+                self.cache_mel = FakeTensor(f"mel:{spk}")
+                self.cache_spk_audio_prompt = spk
+                self.cache_emo_cond = self.cache_spk_cond
+                self.cache_emo_audio_prompt = spk
+
+    tts = FakeCachingTts()
+    cache = worker_mod.SpeakerConditionCache(capacity=2)
+
+    # A -> B -> A: switching back to A must restore from host-RAM cache with 0 re-extraction.
+    worker_mod.synthesize(tts, {"text": "1", "prompt_audio": str(spk_a), "output": str(out)}, 120, version="2.5", speaker_cache=cache)
+    worker_mod.synthesize(tts, {"text": "2", "prompt_audio": str(spk_b), "output": str(out)}, 120, version="2.5", speaker_cache=cache)
+    worker_mod.synthesize(tts, {"text": "3", "prompt_audio": str(spk_a), "output": str(out)}, 120, version="2.5", speaker_cache=cache)
+
+    assert extract_calls == [str(spk_a.resolve()), str(spk_b.resolve())]
+    assert cache.misses == 2
+    assert cache.hits == 1
+    assert tts.cache_spk_cond.device == "cuda:0"
+    assert tts.cache_emo_audio_prompt == str(spk_a.resolve())
+
+    # Updating file contents/size invalidates the cached speaker entry cleanly.
+    spk_a.write_bytes(b"WAV_A_UPDATED_LONGER")
+    tts.cache_spk_audio_prompt = None
+    worker_mod.synthesize(tts, {"text": "4", "prompt_audio": str(spk_a), "output": str(out)}, 120, version="2.5", speaker_cache=cache)
+    assert len(extract_calls) == 3

@@ -193,14 +193,17 @@ def test_provision_runner_end_to_end_install_activate_and_smoke_test(tmp_path: P
     assert finished.smoke_test_audio_url == "/outputs/smoke.wav"
     assert finished.smoke_test_duration_seconds == pytest.approx(0.6, abs=0.05)
 
-    # Verify commands: venv + torch cu124 (China mirror first) + deps (tuna + extra-index cu124) + download script.
-    assert len(recorded_commands) == 4
+    # Verify commands: venv + torch cu124 (China mirror first) + deps + optional Windows Triton + download script.
+    expected_cmd_count = 5 if sys.platform == "win32" else 4
+    assert len(recorded_commands) == expected_cmd_count
     assert "venv" in recorded_commands[0]
     assert "https://mirrors.nju.edu.cn/pytorch/whl/cu124" in recorded_commands[1]
     assert "--default-index" in recorded_commands[2]
     assert "--extra-index-url" in recorded_commands[2]
     assert "https://mirrors.nju.edu.cn/pytorch/whl/cu124" in recorded_commands[2]
-    assert recorded_commands[3][1] == "-c"
+    if sys.platform == "win32":
+        assert any("triton-windows" in item for item in recorded_commands[3])
+    assert recorded_commands[-1][1] == "-c"
 
     # Verify manifest written.
     target_dir = Path(finished.target_dir)
@@ -618,3 +621,44 @@ def test_breeze_tts2_provisioning_flow_and_cuda_guards(tmp_path: Path, monkeypat
     instance = get_model_instance("breeze_tts2", settings=get_settings())
     assert instance.status == ModelInstanceStatus.ready
     assert instance.root_path is not None and instance.root_path.resolve() == target_dir.resolve()
+
+
+def test_provision_recipes_include_accel_packages_and_tolerate_optional_triton_failure(tmp_path: Path, monkeypatch):
+    assert any(pkg.startswith("ninja") for pkg in PROVISION_RECIPES["indextts2"].pip_packages)
+    assert any(pkg.startswith("triton-windows") for pkg in PROVISION_RECIPES["voxcpm2"].windows_cuda_optional_packages)
+
+    monkeypatch.setenv("OPEN_TTS_SETTINGS_FILE", str(tmp_path / "config" / "settings.json"))
+    monkeypatch.setenv("OPEN_TTS_MODEL_PACKAGES_FILE", str(tmp_path / "config" / "model-packages.json"))
+    monkeypatch.setenv("OPEN_TTS_MODEL_STORE_ROOT", str(tmp_path / "models"))
+    monkeypatch.setenv("OPEN_TTS_OUTPUT_DIR", str(tmp_path / "outputs"))
+    get_settings.cache_clear()
+    settings = _make_settings(tmp_path)
+    store = ModelProvisionJobStore(tmp_path / "config" / "model-provisions.json")
+
+    def fake_command_runner(cmd: list[str], cwd: Path, _env: dict[str, str], _log_file: Path, _job_id: str) -> None:
+        if any("triton-windows" in item for item in cmd):
+            raise ProvisionError("triton wheel mirror offline")
+        if len(cmd) >= 2 and cmd[1] == "venv":
+            venv_python = cwd / ".venv" / "Scripts" / "python.exe"
+            venv_python.parent.mkdir(parents=True, exist_ok=True)
+            venv_python.write_text("", encoding="utf-8")
+        elif len(cmd) >= 2 and cmd[1] == "-c":
+            weights_dir = cwd / "weights" / "openbmb__VoxCPM2"
+            weights_dir.mkdir(parents=True, exist_ok=True)
+            (weights_dir / "config.json").write_text('{"model_type": "voxcpm2"}', encoding="utf-8")
+            (weights_dir / "model.safetensors").write_bytes(b"fake-weights")
+
+    runner = ModelProvisionRunner(
+        store,
+        settings_provider=lambda: settings,
+        env_detector=_fake_cuda_env,
+        command_runner=fake_command_runner,
+        start_worker=False,
+    )
+    queued = runner.enqueue(
+        ProvisionJobRequest(model_id="voxcpm2", activate=False, run_smoke_test=False)
+    )
+    finished = runner.run_job(queued.id)
+    assert finished.status == ProvisionJobStatus.completed
+    if sys.platform == "win32":
+        assert any("可选加速依赖" in line for line in finished.recent_logs)

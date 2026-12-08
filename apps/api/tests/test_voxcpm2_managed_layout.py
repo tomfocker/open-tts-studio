@@ -273,6 +273,8 @@ def test_voxcpm2_service_manager_launches_managed_server_without_legacy_patches(
         assert str(weights_dir) in captured["cmd"]
         assert captured["kwargs"]["env"]["OPEN_TTS_VOXCPM2_MODEL_DIR"] == str(weights_dir)
         assert captured["kwargs"]["env"]["HF_HOME"] == str(managed_root / "weights")
+        assert captured["kwargs"]["env"]["TORCHINDUCTOR_CACHE_DIR"] == str(managed_root / ".cache" / "torchinductor")
+        assert captured["kwargs"]["env"]["TRITON_CACHE_DIR"] == str(managed_root / ".cache" / "triton")
         assert manager.status()["layout_mode"] == "managed"
     finally:
         manager.shutdown()
@@ -423,3 +425,118 @@ def test_managed_voxcpm2_server_contract_and_modes():
 
         # 4) Empty text -> 400
         assert client.post("/tts", data={"text": "   "}).status_code == 400
+
+
+def test_managed_voxcpm2_server_prompt_cache_lru_and_safe_compile(monkeypatch):
+    server_mod = _load_voxcpm2_server_module()
+    build_calls: list[dict] = []
+    gen_calls: list[dict] = []
+
+    class FakeWav:
+        def __init__(self, arr):
+            self._arr = arr
+
+        def squeeze(self, _dim):
+            return self
+
+        def cpu(self):
+            return self
+
+        def numpy(self):
+            return self._arr
+
+    class FakeTtsModel:
+        sample_rate = 48000
+        device = "cuda:0"
+
+        def __init__(self):
+            self.base_lm = type("LM", (), {"forward_step": lambda _self: "base"})()
+            self.residual_lm = type("LM", (), {"forward_step": lambda _self: "res"})()
+            self.feat_decoder = type("Dec", (), {"estimator": lambda: "est"})()
+            self.feat_encoder = lambda: "enc"
+            self.warmups = 0
+
+        def generate(self, **_kwargs):
+            self.warmups += 1
+            return FakeWav(np.zeros(480, dtype=np.float32))
+
+        def build_prompt_cache(self, **kwargs):
+            build_calls.append(dict(kwargs))
+            return {"tag": len(build_calls), "prompt_text": kwargs.get("prompt_text")}
+
+        def generate_with_prompt_cache(self, **kwargs):
+            gen_calls.append(dict(kwargs))
+            return FakeWav(np.zeros(4800, dtype=np.float32)), None, None
+
+    class FakeVoxCpm:
+        def __init__(self):
+            self.tts_model = FakeTtsModel()
+            self.text_normalizer = type("Norm", (), {"normalize": lambda _self, s: s})()
+
+    runtime = server_mod._ManagedVoxCpm2Runtime(
+        model_dir="unused",
+        device="cuda",
+        optimize="auto",
+        prompt_cache_capacity=2,
+    )
+    runtime.load = lambda: None  # type: ignore[method-assign]
+    runtime.model = FakeVoxCpm()
+    runtime.sample_rate = 48000
+    runtime.ready = True
+
+    # Test selective safe compile: compiles only the 3 fixed-shape hot loops, never feat_encoder.
+    compiled_targets: list[tuple[object, dict]] = []
+    orig_encoder = runtime.model.tts_model.feat_encoder
+
+    def fake_compile(fn, **kwargs):
+        compiled_targets.append((fn, kwargs))
+        return lambda *a, **kw: fn(*a, **kw)
+
+    fake_torch = type(
+        "FakeTorch",
+        (),
+        {
+            "cuda": type("FakeCuda", (), {"is_available": staticmethod(lambda: True)})(),
+            "compile": staticmethod(fake_compile),
+        },
+    )()
+    monkeypatch.setattr(server_mod.importlib.util, "find_spec", lambda name: object() if name == "triton" else None)
+    mode = runtime._maybe_apply_safe_compile(fake_torch)
+    assert mode == "triton_reduce_overhead"
+    assert len(compiled_targets) == 3
+    assert all(kw == {"mode": "reduce-overhead", "fullgraph": True} for _, kw in compiled_targets)
+    assert runtime.model.tts_model.feat_encoder is orig_encoder
+    assert runtime.model.tts_model.warmups == 1
+
+    # Test Prompt Cache LRU hits/misses across repeated requests and eviction.
+    app = server_mod.create_server_app(runtime)
+    with TestClient(app) as client:
+        for txt in ("第一句", "第二句"):
+            resp = client.post(
+                "/tts",
+                data={"text": txt, "prompt_text": "参考文本"},
+                files={"prompt_audio": ("a.wav", b"AUDIO_A", "audio/wav")},
+            )
+            assert resp.status_code == 200
+        # Same audio, controllable clone (no prompt_text) is a distinct cache key.
+        resp_ref = client.post(
+            "/tts",
+            data={"text": "第三句", "control_instruction": "温柔"},
+            files={"prompt_audio": ("a.wav", b"AUDIO_A", "audio/wav")},
+        )
+        assert resp_ref.status_code == 200
+        # Third distinct audio evicts the oldest entry (capacity=2).
+        resp_b = client.post(
+            "/tts",
+            data={"text": "第四句"},
+            files={"prompt_audio": ("b.wav", b"AUDIO_B", "audio/wav")},
+        )
+        assert resp_b.status_code == 200
+        health = client.get("/health").json()
+
+    assert len(build_calls) == 3
+    assert len(gen_calls) == 4
+    assert gen_calls[0]["prompt_cache"] is gen_calls[1]["prompt_cache"]
+    assert health["prompt_cache_size"] == 2
+    assert health["prompt_cache_hits"] == 1
+    assert health["prompt_cache_misses"] == 3

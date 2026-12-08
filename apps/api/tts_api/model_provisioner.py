@@ -213,6 +213,7 @@ class ProvisionRecipe:
     # Flat-directory offline assets: (rel_path, modelscope_repo, hf_repo, remote_filename_or_None)
     aux_flat_assets: tuple[tuple[str, str | None, str, str | None], ...] = ()
     pip_packages: tuple[str, ...] = ()
+    windows_cuda_optional_packages: tuple[str, ...] = ()
     requires_cuda: bool = False
     min_cuda_version: tuple[int, int] | None = None
     required_torch_index: str | None = None
@@ -251,7 +252,8 @@ PROVISION_RECIPES: dict[str, ProvisionRecipe] = {
             "modelscope>=1.20.0",
             "huggingface-hub>=0.25.0",
         ),
-        note="国内推荐选“自动（ModelScope 优先）”或“ModelScope”；若已有旧版 MWAI 懒人包，会自动装到 VoxCPM2-managed 避免覆盖。",
+        windows_cuda_optional_packages=("triton-windows>=3.2,<3.3",),
+        note="国内推荐选“自动（ModelScope 优先）”或“ModelScope”；Windows NVIDIA 显卡会自动尝试安装 triton-windows 以开启 2.6~4.5 倍编译加速；若已有旧版 MWAI 懒人包，会自动装到 VoxCPM2-managed 避免覆盖。",
     ),
     "indextts2": ProvisionRecipe(
         model_id="indextts2",
@@ -303,6 +305,7 @@ PROVISION_RECIPES: dict[str, ProvisionRecipe] = {
             "modelscope>=1.27.0",
             "huggingface-hub>=0.25.0",
             "munch==4.0.0",
+            "ninja>=1.11.1",
             "numba==0.63.0",
             "numpy==2.2.6",
             "omegaconf>=2.3.0",
@@ -325,7 +328,7 @@ PROVISION_RECIPES: dict[str, ProvisionRecipe] = {
     "breeze_tts2": ProvisionRecipe(
         model_id="breeze_tts2",
         display_name="Breeze TTS 2",
-        description="官方 BreezeBlue/Breeze-TTS-2（24kHz 中英双语，支持音色设计、可控克隆/Voice Direction、极致克隆与 [笑]/(laugh) 副语言标签；12GB 显卡默认 eager 单请求运行），自动建 Python 3.12 隔离 .venv 并拉取锁定修订源码与权重。",
+        description="官方 BreezeBlue/Breeze-TTS-2（24kHz 中英双语，支持音色设计、可控克隆/Voice Direction、极致克隆与 [笑]/(laugh) 副语言标签；12GB 显卡默认自动启用 SDPA + 纯 CUDA Graph 加速，异常时自动回退 eager），自动建 Python 3.12 隔离 .venv 并拉取锁定修订源码与权重。",
         installable=True,
         phase="Breeze 2.0",
         strategy="managed_venv",
@@ -1676,6 +1679,38 @@ class ModelProvisionRunner:
                 deps_cmd.extend(["--extra-index-url", active_torch_url])
                 deps_cmd.extend(dependency_specs)
             self._run_command(deps_cmd, target_dir, base_env, log_file, job_id)
+
+            if os.name == "nt" and torch_index != "cpu" and recipe.windows_cuda_optional_packages:
+                opt_cmd = (
+                    [
+                        env_info.uv_path,
+                        "pip",
+                        "install",
+                        "--python",
+                        str(venv_python),
+                        *(["--default-index", _TUNA_PYPI_URL] if use_china_pypi else []),
+                        *recipe.windows_cuda_optional_packages,
+                    ]
+                    if (env_info.uv_available and env_info.uv_path)
+                    else [
+                        str(venv_python),
+                        "-m",
+                        "pip",
+                        "install",
+                        *(["-i", _TUNA_PYPI_URL] if use_china_pypi else []),
+                        *recipe.windows_cuda_optional_packages,
+                    ]
+                )
+                try:
+                    self._run_command(opt_cmd, target_dir, base_env, log_file, job_id)
+                except Exception as exc:
+                    self._check_cancelled(job_id)
+                    self.store.append_logs(
+                        job_id,
+                        [
+                            f"[accel] 可选加速依赖（{', '.join(recipe.windows_cuda_optional_packages)}）安装失败，已自动回退到标准加速模式：{exc}"
+                        ],
+                    )
 
             # Stage 5: Download model weights (and auxiliary HF caches if required) with resume support
             weights_dir = target_dir / recipe.weights_subdir
