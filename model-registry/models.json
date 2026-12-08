@@ -70,5 +70,20 @@
     "request_capabilities": ["reference_audio", "control_prompt", "temperature", "top_p", "top_k", "num_beams", "repetition_penalty", "max_mel_tokens"],
     "native_sample_rate": 22050,
     "adapter": "indextts2"
+  },
+  {
+    "id": "breeze_tts2",
+    "display_name": "Breeze TTS 2",
+    "priority": "P1",
+    "source_url": "https://github.com/breezeblue-ai/breeze-tts",
+    "code_license": "Apache-2.0",
+    "weights_license": "BreezeBlue Research and Non-Commercial License",
+    "commercial_use": "restricted",
+    "recommended_vram_gb": 12,
+    "features": ["plain_tts", "voice_clone", "voice_design", "controllable_clone", "extreme_clone"],
+    "request_capabilities": ["reference_audio", "reference_text", "voice_prompt", "control_prompt", "cfg"],
+    "requires_reference_audio": false,
+    "native_sample_rate": 24000,
+    "adapter": "breeze_tts2"
   }
 ]

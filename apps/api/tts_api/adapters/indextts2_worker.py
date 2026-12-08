@@ -222,6 +222,8 @@ class IndexTts2WorkerClient:
                 "prompt_audio": prompt_audio,
                 "output": str(output_path),
                 "emotion_text": request.emotion,
+                "language": request.language,
+                "speed": request.speed,
                 "max_text_tokens_per_segment": 120,
                 "temperature": request.temperature,
                 "top_p": request.top_p,

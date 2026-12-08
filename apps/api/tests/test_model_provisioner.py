@@ -13,7 +13,7 @@ from tts_api.audio import write_sine_wav
 from tts_api.config import Settings, get_settings
 from tts_api.main import create_app
 from tts_api.model_instances import ModelInstanceStatus, get_model_instance
-from tts_api.model_layouts import INDEXTTS2_REQUIRED_CHECKPOINTS
+from tts_api.model_layouts import INDEXTTS2_V25_CHECKPOINTS
 from tts_api.model_packages import ModelPackageState, get_model_package_store
 from tts_api.model_provisioner import (
     PROVISION_RECIPES,
@@ -239,15 +239,19 @@ def test_provision_runner_indextts2_end_to_end_source_checkpoints_hf_cache_and_s
         elif len(cmd) >= 3 and cmd[1] == "-c" and "archive_urls" in cmd[2]:
             source_dir = cwd / "Index-TTS"
             (source_dir / "indextts").mkdir(parents=True, exist_ok=True)
-            (source_dir / "indextts" / "infer_v2.py").write_text("# stub\n", encoding="utf-8")
-        elif len(cmd) >= 3 and cmd[1] == "-c" and "aux_hf_files" in cmd[2]:
+            (source_dir / "indextts" / "infer_v2_5.py").write_text("# stub\n", encoding="utf-8")
+        elif len(cmd) >= 3 and cmd[1] == "-c" and "aux_flat_assets" in cmd[2]:
             checkpoints = cwd / "Index-TTS" / "checkpoints"
             checkpoints.mkdir(parents=True, exist_ok=True)
-            for filename in INDEXTTS2_REQUIRED_CHECKPOINTS:
+            for filename in INDEXTTS2_V25_CHECKPOINTS:
                 (checkpoints / filename).write_text("stub", encoding="utf-8")
             hf_cache = checkpoints / "hf_cache"
-            for repo_id, _fn in PROVISION_RECIPES["indextts2"].aux_hf_files:
-                (hf_cache / _hf_repo_cache_dirname(repo_id) / "snapshots" / "main").mkdir(parents=True, exist_ok=True)
+            (hf_cache / "w2v-bert-2.0").mkdir(parents=True, exist_ok=True)
+            (hf_cache / "w2v-bert-2.0" / "config.json").write_text("{}", encoding="utf-8")
+            (hf_cache / "campplus_cn_common.bin").write_bytes(b"campplus")
+            (hf_cache / "bigvgan").mkdir(parents=True, exist_ok=True)
+            (hf_cache / "bigvgan" / "config.json").write_text("{}", encoding="utf-8")
+            (hf_cache / "bigvgan" / "bigvgan_generator.pt").write_bytes(b"bigvgan")
 
     def fake_smoke_tester(recipe, target_dir: Path, active_settings: Settings) -> SpeechResult:
         wav_path = active_settings.output_dir / "indextts2-smoke.wav"
@@ -288,13 +292,14 @@ def test_provision_runner_indextts2_end_to_end_source_checkpoints_hf_cache_and_s
     assert finished.torch_index == "cu124"
     assert finished.smoke_test_audio_url == "/outputs/indextts2-smoke.wav"
 
-    # 5 commands: venv (3.10) + source archive + torch cu124 + inference deps + weights+aux_hf_cache
+    # 5 commands: venv (3.10) + source archive + torch cu124 + 2.5 inference deps + weights+aux_flat_assets
     assert len(recorded_commands) == 5
     assert "3.10" in recorded_commands[0]
     assert "archive_urls" in recorded_commands[1][2]
     assert "https://mirrors.nju.edu.cn/pytorch/whl/cu124" in recorded_commands[2]
     assert "transformers==4.52.1" in recorded_commands[3]
-    assert "facebook/w2v-bert-2.0" in recorded_commands[4][2]
+    assert "AI-ModelScope/w2v-bert-2.0" in recorded_commands[4][2]
+    assert "IndexTeam/IndexTTS-2.5" in recorded_commands[4][2]
 
     target_dir = Path(finished.target_dir)
     manifest = json.loads((target_dir / "opentts-managed.json").read_text(encoding="utf-8"))
@@ -416,6 +421,8 @@ def test_provisioning_rest_and_mcp_endpoints(tmp_path: Path, monkeypatch):
         by_id = {item["model_id"]: item for item in cat_resp.json()}
         assert by_id["voxcpm2"]["installable"] is True
         assert by_id["indextts2"]["installable"] is True
+        assert by_id["breeze_tts2"]["installable"] is True
+        assert by_id["breeze_tts2"]["requires_cuda"] is True
         assert by_id["gptsovits"]["installable"] is False
 
         # REST create -> get -> cancel -> retry
@@ -477,3 +484,137 @@ def test_provisioning_rest_and_mcp_endpoints(tmp_path: Path, monkeypatch):
         assert status_res["isError"] is False
         assert status_res["structuredContent"]["id"] == mcp_job_id
         assert status_res["structuredContent"]["model_id"] == "voxcpm2"
+
+
+def test_breeze_tts2_provisioning_flow_and_cuda_guards(tmp_path: Path, monkeypatch):
+    settings = _make_settings(tmp_path)
+    monkeypatch.setenv("OPEN_TTS_SETTINGS_FILE", str(settings.settings_file))
+    monkeypatch.setenv("OPEN_TTS_MODEL_PACKAGES_FILE", str(settings.model_packages_file))
+    monkeypatch.setenv("OPEN_TTS_MODEL_STORE_ROOT", str(tmp_path / "models"))
+    monkeypatch.setenv("OPEN_TTS_BREEZE_TTS2_ROOT", str(tmp_path / "models" / "Breeze-TTS-2"))
+    get_settings.cache_clear()
+
+    store = ModelProvisionJobStore(tmp_path / "config" / "model-provisions.json")
+
+    # 1. CPU mode is rejected for Breeze TTS 2.
+    def cuda133_env(active_settings: Settings) -> ProvisionEnvironment:
+        return _fake_cuda_env(active_settings).model_copy(
+            update={"cuda_version": "13.3", "recommended_torch_index": "cu124"}
+        )
+
+    cpu_runner = ModelProvisionRunner(
+        store,
+        settings_provider=lambda: settings,
+        env_detector=cuda133_env,
+        start_worker=False,
+    )
+    cpu_job = cpu_runner.enqueue(
+        ProvisionJobRequest(model_id="breeze_tts2", device=ProvisionDevice.cpu, run_smoke_test=False)
+    )
+    cpu_failed = cpu_runner.run_job(cpu_job.id)
+    assert cpu_failed.status == ProvisionJobStatus.failed
+    assert "不支持 CPU" in (cpu_failed.error or "")
+
+    # 2. Driver CUDA < 12.8 is rejected.
+    old_cuda_runner = ModelProvisionRunner(
+        store,
+        settings_provider=lambda: settings,
+        env_detector=_fake_cuda_env,  # reports CUDA 12.6
+        start_worker=False,
+    )
+    old_job = old_cuda_runner.enqueue(
+        ProvisionJobRequest(model_id="breeze_tts2", device=ProvisionDevice.auto, run_smoke_test=False)
+    )
+    old_failed = old_cuda_runner.run_job(old_job.id)
+    assert old_failed.status == ProvisionJobStatus.failed
+    assert "12.8" in (old_failed.error or "")
+
+    # 3. Full end-to-end cu128 provisioning, activation and smoke test.
+    recorded_commands: list[list[str]] = []
+
+    def fake_command_runner(cmd: list[str], cwd: Path, env: dict[str, str], log_file: Path, job_id: str) -> None:
+        recorded_commands.append(cmd)
+        if "venv" in cmd:
+            py = cwd / ".venv" / "Scripts" / "python.exe"
+            py.parent.mkdir(parents=True, exist_ok=True)
+            py.write_text("fake python", encoding="utf-8")
+        elif len(cmd) >= 3 and cmd[1] == "-c" and "archive_urls" in cmd[2]:
+            for rel in ("repo/breeze_infer/runtime.py", "repo/models/fast_streaming.py"):
+                p = cwd / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text("# breeze\n", encoding="utf-8")
+        elif len(cmd) >= 3 and cmd[1] == "-c" and "snapshot_download" in cmd[2]:
+            weights = cwd / "weights"
+            for rel in (
+                "config.json",
+                "generation_config.json",
+                "tokenizer.json",
+                "tokenizer_config.json",
+                "special_tokens_map.json",
+                "audio_tokenizer/config.json",
+                "audio_tokenizer/preprocessor_config.json",
+                "audio_tokenizer/model.safetensors",
+                "model-00001-of-00002.safetensors",
+                "model-00002-of-00002.safetensors",
+            ):
+                p = weights / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(b"ok")
+            (weights / "model.safetensors.index.json").write_text(
+                '{"weight_map":{"w1":"model-00001-of-00002.safetensors","w2":"model-00002-of-00002.safetensors"}}',
+                encoding="utf-8",
+            )
+
+    def fake_smoke_tester(recipe, target_dir: Path, active_settings: Settings) -> SpeechResult:
+        wav_path = active_settings.output_dir / "breeze-smoke.wav"
+        wav_path.parent.mkdir(parents=True, exist_ok=True)
+        write_sine_wav(wav_path, duration_seconds=0.9)
+        return SpeechResult(
+            audio_url="/outputs/breeze-smoke.wav",
+            file_path=str(wav_path),
+            model=recipe.model_id,
+            sample_rate=24000,
+            duration_seconds=0.9,
+        )
+
+    runner = ModelProvisionRunner(
+        store,
+        settings_provider=lambda: settings,
+        env_detector=cuda133_env,
+        command_runner=fake_command_runner,
+        smoke_tester=fake_smoke_tester,
+        weight_verifier=lambda _recipe, _weights_dir: [],
+        start_worker=False,
+    )
+    queued = runner.enqueue(
+        ProvisionJobRequest(
+            model_id="breeze_tts2",
+            mirror=ProvisionMirror.auto,
+            device=ProvisionDevice.auto,
+            activate=True,
+            run_smoke_test=True,
+        )
+    )
+    finished = runner.run_job(queued.id)
+    assert finished.status == ProvisionJobStatus.completed, f"failed: {finished.error}"
+    assert finished.torch_index == "cu128"
+    assert finished.smoke_test_audio_url == "/outputs/breeze-smoke.wav"
+
+    assert len(recorded_commands) == 5
+    assert "3.12" in recorded_commands[0]
+    assert "a43d19e718b322e1cb3b2aa66f6d37d7945f4b21.zip" in recorded_commands[1][2]
+    assert "torch==2.9.1+cu128" in recorded_commands[2]
+    assert "torch==2.9.1+cu128" in recorded_commands[3]
+    assert "qwen-tts==0.1.1" in recorded_commands[3]
+    assert "BreezeBlue/Breeze-TTS-2" in recorded_commands[4][2]
+
+    target_dir = Path(finished.target_dir)
+    manifest = json.loads((target_dir / "opentts-managed.json").read_text(encoding="utf-8"))
+    assert manifest["model_id"] == "breeze_tts2"
+    assert manifest["torch_index"] == "cu128"
+    assert manifest["source_revision"] == "a43d19e718b322e1cb3b2aa66f6d37d7945f4b21"
+    assert manifest["weights_revision"] == "3e28c5151381a722f1d8661b4118c298caa77aa4"
+
+    instance = get_model_instance("breeze_tts2", settings=get_settings())
+    assert instance.status == ModelInstanceStatus.ready
+    assert instance.root_path is not None and instance.root_path.resolve() == target_dir.resolve()

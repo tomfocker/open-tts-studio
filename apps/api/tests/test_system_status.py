@@ -68,11 +68,16 @@ def test_system_monitor_skips_optional_model_probes(monkeypatch):
     )
     monkeypatch.setattr(
         runtime_memory,
+        "get_breeze_tts2_status",
+        lambda _settings: calls.append("breeze_tts2") or {"model": "breeze_tts2"},
+    )
+    monkeypatch.setattr(
+        runtime_memory,
         "get_sensevoice_status",
         lambda _settings: calls.append("sensevoice") or {"model": "sensevoice"},
     )
 
     workers = runtime_memory.runtime_workers(Settings())
 
-    assert set(workers) == {"indextts2", "voxcpm2", "gptsovits", "sensevoice"}
-    assert calls == ["voxcpm2", "gptsovits", "sensevoice"]
+    assert set(workers) == {"indextts2", "voxcpm2", "gptsovits", "breeze_tts2", "sensevoice"}
+    assert calls == ["voxcpm2", "gptsovits", "breeze_tts2", "sensevoice"]

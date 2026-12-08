@@ -103,6 +103,10 @@ export const voxcpm2ParameterHints = {
   denoise: "对参考音频做轻度降噪。推荐关闭；仅在底噪明显时开启，可能损失部分音色细节。"
 } as const;
 
+export const breezeTts2ParameterHints = {
+  cfg: "Breeze TTS 2 带风格指令时的引导强度。推荐 4.0（范围 1.0–6.0）；纯文本与纯克隆固定为 1.0。"
+} as const;
+
 export const indexTts2ParameterHints = {
   temperature: "控制采样随机性。推荐 0.8；降低会更稳定，提高会更有变化，但过高可能出现错字或异常韵律。",
   topP: "只从累计概率最高的一组候选中采样。推荐 0.8；降低更保守，提高会增加表达变化。",
@@ -152,6 +156,23 @@ export const VOXCPM2_CLONE_STYLE_PRESETS: ControlPromptPreset[] = [
   { label: "悲伤克制", prompt: "用悲伤但克制的语气表达，语速稍慢，保留自然停顿。" },
   { label: "轻声耳语", prompt: "用轻柔的耳语感表达，音量较低，语速缓慢，保持自然。" },
   { label: "激昂有力", prompt: "用激昂、有力量的语气表达，节奏明快，重音清晰。" }
+];
+
+export const BREEZE_TTS2_VOICE_DESIGN_PRESETS: ControlPromptPreset[] = [
+  { label: "清亮女声", prompt: "一位声音清亮温暖的年轻女性，普通话标准，表达自然真诚，语速适中。" },
+  { label: "磁性男声", prompt: "一位沉稳有磁性的成年男性，吐字清晰，语速从容，适合播客与知识讲解。" },
+  { label: "双语主播", prompt: "A warm, articulate bilingual narrator with calm pacing and crisp pronunciation in English and Mandarin." },
+  { label: "温柔故事", prompt: "温柔轻缓的女声，带着淡淡笑意，像在夜晚轻声讲述故事，停顿自然。" },
+  { label: "活泼解说", prompt: "年轻有活力的解说音色，情绪明亮有感染力，节奏轻快。" }
+];
+
+export const BREEZE_TTS2_DIRECTION_PRESETS: ControlPromptPreset[] = [
+  { label: "自然复刻", prompt: "" },
+  { label: "温柔放慢", prompt: "放慢语速，用温柔克制的语气表达，保留自然呼吸与停顿。" },
+  { label: "明快笑意", prompt: "语气更明快轻松，带一点自然的笑意，节奏稍快。" },
+  { label: "沉稳认真", prompt: "语气沉稳笃定，吐字清晰有力，适合正式播报与总结。" },
+  { label: "轻声耳语", prompt: "压低音量轻声细语，语速舒缓，亲密克制。" },
+  { label: "情绪饱满", prompt: "增强情绪起伏与重音表现力，更有现场感染力。" }
 ];
 
 export const featureLabels: Record<string, string> = {

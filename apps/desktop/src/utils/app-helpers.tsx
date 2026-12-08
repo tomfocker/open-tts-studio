@@ -33,6 +33,8 @@ import type {
   WorkerStatus
 } from "../types";
 import {
+  BREEZE_TTS2_DIRECTION_PRESETS,
+  BREEZE_TTS2_VOICE_DESIGN_PRESETS,
   INDEXTTS2_EMOTION_PRESETS,
   VOXCPM2_CLONE_STYLE_PRESETS,
   VOXCPM2_VOICE_DESIGN_PRESETS,
@@ -283,6 +285,9 @@ export function createSettingsDraft(settings: AppSettings | null): SettingsDraft
     gptsovits_root: settings?.gptsovits_root ?? `${modelStoreRoot}\\GPT-SoVITS`,
     gptsovits_api_host: settings?.gptsovits_api_host ?? "127.0.0.1",
     gptsovits_api_port: settings?.gptsovits_api_port ?? 9880,
+    breeze_tts2_root: settings?.breeze_tts2_root ?? `${modelStoreRoot}\\Breeze-TTS-2`,
+    breeze_tts2_api_host: settings?.breeze_tts2_api_host ?? "127.0.0.1",
+    breeze_tts2_api_port: settings?.breeze_tts2_api_port ?? 8006,
     default_model_id: localDefaultModelId(settings?.default_model_id),
     prewarm_default_model_on_startup: settings?.prewarm_default_model_on_startup ?? false
   };
@@ -328,6 +333,9 @@ export function referenceAudioRecommendation(modelId: string) {
   }
   if (modelId === "voxcpm2") {
     return "VoxCPM2 建议 5～15 秒：极致克隆时，参考文字必须与该片段逐字一致。";
+  }
+  if (modelId === "breeze_tts2") {
+    return "Breeze TTS 2 建议 5～15 秒清晰单人语音，且必须配合准确逐字参考文本（克隆与可控克隆均需要）。";
   }
   return "IndexTTS2 建议 5～15 秒：保留清晰、无背景音乐的单人语音，效果更稳定。";
 }
@@ -473,7 +481,7 @@ export function formatUptime(seconds: number | null | undefined) {
 }
 
 export function isLocalApiModel(modelId: string) {
-  return modelId === "voxcpm2" || modelId === "gptsovits";
+  return modelId === "voxcpm2" || modelId === "gptsovits" || modelId === "breeze_tts2";
 }
 
 export function isLocalSynthesisModel(model: ModelInfo) {
@@ -489,7 +497,7 @@ export function isRuntimeControllable(modelId: string) {
 }
 
 export function isRealtimeExclusiveTtsModel(modelId: string) {
-  return modelId === "indextts2" || modelId === "voxcpm2" || modelId === "gptsovits";
+  return modelId === "indextts2" || modelId === "voxcpm2" || modelId === "gptsovits" || modelId === "breeze_tts2";
 }
 
 export function getWorkerStatusForModel(systemStatus: SystemStatus | null, modelId: string) {
@@ -498,6 +506,9 @@ export function getWorkerStatusForModel(systemStatus: SystemStatus | null, model
   }
   if (modelId === "gptsovits") {
     return systemStatus?.workers.gptsovits;
+  }
+  if (modelId === "breeze_tts2") {
+    return systemStatus?.workers.breeze_tts2;
   }
   if (modelId === "indextts2") {
     return systemStatus?.workers.indextts2;
@@ -566,6 +577,11 @@ export function workerDetailText(worker: WorkerStatus | undefined, modelId: stri
       ? "GPT-SoVITS 由本软件管理，空闲后会自动停止并释放显存。"
       : "GPT-SoVITS 会在第一次生成时自动启动本地 API。";
   }
+  if (modelId === "breeze_tts2") {
+    return worker?.loaded
+      ? "Breeze TTS 2 由本软件管理（eager 模式，约占 7.7 GB 显存），空闲后会自动停止并释放显存。"
+      : "Breeze TTS 2 会在第一次生成时自动启动本地 API。";
+  }
   return worker?.loaded
     ? "IndexTTS2 运行在本软件托管的 worker 中，空闲后会自动退出。"
     : "下一次生成会重新加载模型。";
@@ -575,7 +591,7 @@ export function modelBadge(model: ModelInfo | undefined) {
   if (!model) {
     return "等待模型";
   }
-  if (model.id === "indextts2" || model.id === "voxcpm2" || model.id === "gptsovits") {
+  if (model.id === "indextts2" || model.id === "voxcpm2" || model.id === "gptsovits" || model.id === "breeze_tts2") {
     return "已接入";
   }
   if (model.id === "doubao-web") {
@@ -597,6 +613,8 @@ export function modelIdentifierLabel(modelId: string | null | undefined) {
       return "VoxCPM2";
     case "gptsovits":
       return "GPT-SoVITS";
+    case "breeze_tts2":
+      return "Breeze TTS 2";
     case "sensevoice-small":
       return "SenseVoice Small";
     case "qwen3-asr":
@@ -1152,6 +1170,9 @@ export function getSupportedCloneModes(model: ModelInfo | undefined): CloneMode[
   if (!model) {
     return ["可控克隆"];
   }
+  if (model.id === "breeze_tts2") {
+    return ["文本生成", "音色设计", "可控克隆", "极致克隆"];
+  }
   const modes: CloneMode[] = [];
   if (hasFeature(model, "voice_design")) {
     modes.push("音色设计");
@@ -1169,8 +1190,14 @@ export function cloneModeNeedsVoice(mode: CloneMode) {
   return mode === "可控克隆" || mode === "极致克隆";
 }
 
-export function cloneModeNeedsReferenceText(mode: CloneMode) {
-  return mode === "极致克隆";
+export function cloneModeNeedsReferenceText(mode: CloneMode, model?: ModelInfo) {
+  if (mode === "极致克隆") {
+    return true;
+  }
+  if (model?.id === "breeze_tts2" && mode === "可控克隆") {
+    return true;
+  }
+  return false;
 }
 
 export function supportsControlPrompt(model: ModelInfo | undefined, mode: CloneMode) {
@@ -1207,6 +1234,18 @@ export function capabilityHint(model: ModelInfo | undefined, mode: CloneMode) {
   if (model.id === "voxcpm2" && mode === "极致克隆") {
     return "极致克隆使用参考音频及其原文进行无缝续写，音色设计文字会自动关闭。可在音色库中一键识别并校对参考原文。";
   }
+  if (model.id === "breeze_tts2" && mode === "文本生成") {
+    return "Breeze TTS 2 纯文本模式（tts_plain），无需参考音色，支持正文内联 [笑]、[叹气]、(laugh) 等副语言标签，CFG 固定 1.0。";
+  }
+  if (model.id === "breeze_tts2" && mode === "音色设计") {
+    return "Breeze TTS 2 音色设计（Voice Design），用自然语言描述目标音色与风格（推荐 CFG 4.0），正文支持 [笑]/(laugh) 标签。";
+  }
+  if (model.id === "breeze_tts2" && mode === "可控克隆") {
+    return "Breeze TTS 2 可控克隆（Voice Direction），需同时提供参考音频与逐字原文，并用风格指令引导语气和节奏（带指令推荐 CFG 4.0）。";
+  }
+  if (model.id === "breeze_tts2" && mode === "极致克隆") {
+    return "Breeze TTS 2 极致克隆（Voice Clone），需同时提供参考音频与准确逐字原文，CFG 固定 1.0。";
+  }
   if (model.id === "doubao-web") {
     return "从豆包预设音色中选择一个声音后，直接在主工作台生成；账号、阅读预制与缓存仍在豆包管理中心维护。";
   }
@@ -1229,6 +1268,12 @@ export function controlPromptPlaceholder(model: ModelInfo | undefined, mode: Clo
   if (model?.id === "voxcpm2" && mode === "音色设计") {
     return "音色设计：如成熟御姐、低沉男声、清亮少女音";
   }
+  if (model?.id === "breeze_tts2" && mode === "音色设计") {
+    return "音色设计：用自然语言描述性别、年龄、音色与语气（中英文皆可）";
+  }
+  if (model?.id === "breeze_tts2" && mode === "可控克隆") {
+    return "Voice Direction 风格引导：如“放慢语速、带自然笑意”（留空则退回纯克隆 CFG 1.0）";
+  }
   return "控制指令";
 }
 
@@ -1242,6 +1287,12 @@ export function getControlPromptPresets(model: ModelInfo | undefined, mode: Clon
   if (model?.id === "voxcpm2" && mode === "可控克隆") {
     return VOXCPM2_CLONE_STYLE_PRESETS;
   }
+  if (model?.id === "breeze_tts2" && mode === "音色设计") {
+    return BREEZE_TTS2_VOICE_DESIGN_PRESETS;
+  }
+  if (model?.id === "breeze_tts2" && mode === "可控克隆") {
+    return BREEZE_TTS2_DIRECTION_PRESETS;
+  }
   return [];
 }
 
@@ -1251,6 +1302,12 @@ export function controlPromptGuide(model: ModelInfo | undefined, mode: CloneMode
   }
   if (model?.id === "voxcpm2" && mode === "音色设计") {
     return "推荐结构：年龄与性别 + 音色 + 情绪 + 语速 + 使用场景。";
+  }
+  if (model?.id === "breeze_tts2" && mode === "音色设计") {
+    return "用自然语言描述音色、情绪和节奏（中英文均可）；正文可直接插入 [笑]、[叹气]、(laugh) 等内联事件标签。";
+  }
+  if (model?.id === "breeze_tts2" && mode === "可控克隆") {
+    return "参考音频决定说话人音色，风格指令引导语气、语速与情绪；填写指令后 CFG（推荐 4.0）生效，留空则按纯克隆 CFG 1.0 生成。";
   }
   return "推荐结构：情绪 + 强度 + 语速或停顿；参考音频仍决定说话人音色。";
 }
@@ -1286,6 +1343,43 @@ export function getGenerationProgress(modelId: string, elapsedSeconds: number): 
   const isIndexTts2 = modelId === "indextts2";
   const isVoxCpm2 = modelId === "voxcpm2";
   const isGptSoVits = modelId === "gptsovits";
+  const isBreezeTts2 = modelId === "breeze_tts2";
+  if (isBreezeTts2) {
+    if (elapsedSeconds < 6) {
+      return {
+        percent: Math.max(8, 12 + elapsedSeconds * 3),
+        phaseIndex: 0,
+        phaseTitle: "启动 Breeze TTS 2 本地 API",
+        detail: "正在检查独立 .venv、CUDA/BF16 环境与本地服务端口。",
+        estimate: "首次冷启动会加载 2 个分片权重"
+      };
+    }
+    if (elapsedSeconds < 32) {
+      return {
+        percent: 30 + (elapsedSeconds - 6) * 1.8,
+        phaseIndex: 1,
+        phaseTitle: "加载 Breeze TTS 2 模型",
+        detail: "首次调用会以 eager 模式加载模型权重与 12Hz 音频编解码器（约 7.7 GB 显存）。",
+        estimate: "通常 25-70 秒"
+      };
+    }
+    if (elapsedSeconds < 68) {
+      return {
+        percent: 62 + (elapsedSeconds - 32) * 0.75,
+        phaseIndex: 2,
+        phaseTitle: "合成 24kHz 语音",
+        detail: "正在根据文本、内联事件标签与参考音色/风格指令生成音频。",
+        estimate: "长文本会更慢"
+      };
+    }
+    return {
+      percent: Math.min(94, 88 + (elapsedSeconds - 68) * 0.2),
+      phaseIndex: 3,
+      phaseTitle: "写入并返回音频",
+      detail: "正在等待 Breeze TTS 2 本地服务返回 WAV 文件。",
+      estimate: "超过 2 分钟建议查看模型日志"
+    };
+  }
   if (isGptSoVits) {
     if (elapsedSeconds < 6) {
       return {

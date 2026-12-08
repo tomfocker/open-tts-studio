@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException
 
+from tts_api.adapters.breeze_tts2 import get_breeze_tts2_service_manager, get_breeze_tts2_status, release_breeze_tts2_service
 from tts_api.adapters.gptsovits import get_gptsovits_service_manager, get_gptsovits_status, release_gptsovits_service
 from tts_api.adapters.indextts2_worker import get_indextts2_worker_client, get_indextts2_worker_status, release_indextts2_worker
 from tts_api.adapters.sensevoice import get_sensevoice_service_manager, get_sensevoice_status, release_sensevoice_service
@@ -36,6 +37,8 @@ def _worker_status(model_id: str, settings: Settings) -> dict:
         return get_voxcpm2_status(settings)
     if model_id == "gptsovits":
         return get_gptsovits_status(settings)
+    if model_id == "breeze_tts2":
+        return get_breeze_tts2_status(settings)
     if model_id == "sensevoice":
         return get_sensevoice_status(settings)
     raise HTTPException(status_code=404, detail=f"Runtime controls are not available for: {model_id}")
@@ -70,6 +73,9 @@ def start_model_runtime(model_id: str) -> dict:
                 manager.ensure_started()
             elif model_id == "gptsovits":
                 manager = get_gptsovits_service_manager(settings)
+                manager.ensure_started()
+            elif model_id == "breeze_tts2":
+                manager = get_breeze_tts2_service_manager(settings)
                 manager.ensure_started()
             elif model_id == "sensevoice":
                 manager = get_sensevoice_service_manager(settings)
@@ -106,6 +112,8 @@ def stop_model_runtime(model_id: str) -> dict:
         released = release_voxcpm2_service(settings)
     elif model_id == "gptsovits":
         released = release_gptsovits_service(settings)
+    elif model_id == "breeze_tts2":
+        released = release_breeze_tts2_service(settings)
     elif model_id == "sensevoice":
         released = release_sensevoice_service(settings)
     else:

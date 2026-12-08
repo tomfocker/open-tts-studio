@@ -14,6 +14,7 @@ def make_model_package_client(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("OPEN_TTS_INDEXTTS2_ROOT", str(tmp_path / "IndexTTS2"))
     monkeypatch.setenv("OPEN_TTS_VOXCPM2_ROOT", str(tmp_path / "VoxCPM2"))
     monkeypatch.setenv("OPEN_TTS_GPTSOVITS_ROOT", str(tmp_path / "GPT-SoVITS"))
+    monkeypatch.setenv("OPEN_TTS_BREEZE_TTS2_ROOT", str(tmp_path / "Breeze-TTS-2"))
     get_settings.cache_clear()
     return TestClient(create_app()), packages_file
 
@@ -33,7 +34,7 @@ def test_model_packages_seed_current_model_profiles(tmp_path: Path, monkeypatch)
 
     assert response.status_code == 200
     packages = response.json()["packages"]
-    assert {package["model_id"] for package in packages} == {"indextts2", "voxcpm2", "gptsovits"}
+    assert {package["model_id"] for package in packages} == {"indextts2", "voxcpm2", "gptsovits", "breeze_tts2"}
     assert all(package["state"] == "stable" for package in packages)
     assert packages_file.exists()
 

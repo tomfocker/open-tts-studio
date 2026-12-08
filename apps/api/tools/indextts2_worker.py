@@ -17,7 +17,7 @@ def emit(message: dict) -> None:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Persistent IndexTTS2 JSONL worker.")
+    parser = argparse.ArgumentParser(description="Persistent IndexTTS2 (2.0 / 2.5) JSONL worker.")
     parser.add_argument("--source-dir", required=True)
     parser.add_argument("--model-dir", required=True)
     parser.add_argument("--config", required=True)
@@ -81,15 +81,42 @@ def configure_bigvgan_cuda_kernel() -> None:
     upstream_loader.load = load_for_active_gpu
 
 
-def load_model(args: argparse.Namespace):
+def normalize_v25_language(raw: str | None) -> str:
+    if not raw:
+        return "zh"
+    lowered = raw.strip().lower().replace("_", "-")
+    if lowered in {"", "auto", "default", "zh", "zh-cn", "zh-hans", "zh-tw", "zh-hant", "chinese"}:
+        return "zh"
+    if lowered in {"yue", "cantonese", "zh-hk"}:
+        return "yue"
+    primary = lowered.split("-")[0]
+    if primary in {"zh", "en", "ja", "es", "ar", "yue"}:
+        return primary
+    return "zh"
+
+
+def load_model(args: argparse.Namespace) -> tuple[object, str]:
     source_dir = Path(args.source_dir).resolve()
     model_dir = Path(args.model_dir).resolve()
     config_path = Path(args.config).resolve()
 
-    require_file(source_dir / "indextts" / "infer_v2.py", "IndexTTS2 source")
     require_file(config_path, "IndexTTS2 config")
-    for filename in ["bpe.model", "gpt.pth", "s2mel.pth", "wav2vec2bert_stats.pt"]:
-        require_file(model_dir / filename, f"IndexTTS2 checkpoint {filename}")
+    is_v25 = (model_dir / "codec.pth").is_file() and (source_dir / "indextts" / "infer_v2_5.py").is_file()
+
+    if is_v25:
+        require_file(source_dir / "indextts" / "infer_v2_5.py", "IndexTTS2.5 source")
+        for filename in [
+            "codec.pth",
+            "gpt.pth",
+            "s2mel.pth",
+            "wav2vec2bert_stats.pt",
+            "multilingual_zh_ja_yue_char_del.tiktoken",
+        ]:
+            require_file(model_dir / filename, f"IndexTTS2.5 checkpoint {filename}")
+    else:
+        require_file(source_dir / "indextts" / "infer_v2.py", "IndexTTS2 source")
+        for filename in ["bpe.model", "gpt.pth", "s2mel.pth", "wav2vec2bert_stats.pt"]:
+            require_file(model_dir / filename, f"IndexTTS2 checkpoint {filename}")
 
     sys.path.insert(0, str(source_dir))
     sys.path.insert(0, str(source_dir / "indextts"))
@@ -98,18 +125,37 @@ def load_model(args: argparse.Namespace):
     if args.cuda_kernel:
         configure_bigvgan_cuda_kernel()
 
+    if is_v25:
+        from indextts.infer_v2_5 import IndexTTS2
+
+        use_qwen_emo = (model_dir / "qwen0.6bemo4-merge").is_dir()
+        return (
+            IndexTTS2(
+                model_dir=str(model_dir),
+                cfg_path=str(config_path),
+                use_bf16=args.fp16,
+                use_deepspeed=args.deepspeed,
+                use_cuda_kernel=args.cuda_kernel,
+                use_qwen_emo=use_qwen_emo,
+            ),
+            "2.5",
+        )
+
     from indextts.infer_v2 import IndexTTS2
 
-    return IndexTTS2(
-        model_dir=str(model_dir),
-        cfg_path=str(config_path),
-        use_fp16=args.fp16,
-        use_deepspeed=args.deepspeed,
-        use_cuda_kernel=args.cuda_kernel,
+    return (
+        IndexTTS2(
+            model_dir=str(model_dir),
+            cfg_path=str(config_path),
+            use_fp16=args.fp16,
+            use_deepspeed=args.deepspeed,
+            use_cuda_kernel=args.cuda_kernel,
+        ),
+        "2.0",
     )
 
 
-def synthesize(tts, request: dict, default_max_tokens: int) -> Path:
+def synthesize(tts, request: dict, default_max_tokens: int, version: str = "2.0") -> Path:
     output_path = Path(request["output"]).resolve()
     prompt_audio = Path(request["prompt_audio"]).resolve()
     require_file(prompt_audio, "speaker reference audio")
@@ -120,32 +166,39 @@ def synthesize(tts, request: dict, default_max_tokens: int) -> Path:
         return default if value is None else value
 
     top_k = int(value_or_default("top_k", 30))
-    tts.infer(
-        spk_audio_prompt=str(prompt_audio),
-        text=request["text"],
-        output_path=str(output_path),
-        emo_audio_prompt=request.get("emotion_audio"),
-        emo_alpha=float(request.get("emotion_alpha", 1.0)),
-        use_emo_text=bool(request.get("emotion_text")),
-        emo_text=request.get("emotion_text"),
-        use_random=bool(request.get("emotion_random", False)),
-        verbose=bool(request.get("verbose", False)),
-        max_text_tokens_per_segment=int(request.get("max_text_tokens_per_segment") or default_max_tokens),
-        temperature=float(value_or_default("temperature", 0.8)),
-        top_p=float(value_or_default("top_p", 0.8)),
-        top_k=top_k if top_k > 0 else None,
-        num_beams=int(value_or_default("num_beams", 3)),
-        repetition_penalty=float(value_or_default("repetition_penalty", 10.0)),
-        max_mel_tokens=int(value_or_default("max_mel_tokens", 1500)),
-    )
+    common_kwargs = {
+        "spk_audio_prompt": str(prompt_audio),
+        "text": request["text"],
+        "output_path": str(output_path),
+        "emo_audio_prompt": request.get("emotion_audio"),
+        "emo_alpha": float(request.get("emotion_alpha", 1.0)),
+        "use_emo_text": bool(request.get("emotion_text")),
+        "emo_text": request.get("emotion_text"),
+        "use_random": bool(request.get("emotion_random", False)),
+        "verbose": bool(request.get("verbose", False)),
+        "max_text_tokens_per_segment": int(request.get("max_text_tokens_per_segment") or default_max_tokens),
+        "temperature": float(value_or_default("temperature", 0.8)),
+        "top_p": float(value_or_default("top_p", 0.8)),
+        "top_k": top_k if top_k > 0 else None,
+        "num_beams": int(value_or_default("num_beams", 3)),
+        "repetition_penalty": float(value_or_default("repetition_penalty", 10.0)),
+        "max_mel_tokens": int(value_or_default("max_mel_tokens", 1500)),
+    }
+    if version == "2.5":
+        speed = float(value_or_default("speed", 1.0))
+        duration_factor = max(0.5, min(2.0, round(1.0 / speed, 4))) if speed > 0 else 1.0
+        common_kwargs["lang"] = normalize_v25_language(request.get("language"))
+        common_kwargs["duration_factor"] = duration_factor
+
+    tts.infer(**common_kwargs)
     return output_path
 
 
 def main() -> int:
     args = parse_args()
     try:
-        tts = load_model(args)
-        emit({"type": "ready"})
+        tts, version = load_model(args)
+        emit({"type": "ready", "version": version})
         for line in sys.stdin:
             if not line.strip():
                 continue
@@ -156,7 +209,7 @@ def main() -> int:
             if request.get("type") != "synthesize":
                 emit({"type": "error", "message": f"Unsupported worker command: {request.get('type')}"})
                 continue
-            output_path = synthesize(tts, request, args.max_text_tokens_per_segment)
+            output_path = synthesize(tts, request, args.max_text_tokens_per_segment, version=version)
             emit({"type": "result", "output_path": str(output_path)})
     except Exception as exc:
         emit({"type": "error", "message": str(exc)})

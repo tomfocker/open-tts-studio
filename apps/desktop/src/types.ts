@@ -751,6 +751,7 @@ export type SystemStatus = {
     indextts2: WorkerStatus;
     voxcpm2: WorkerStatus;
     gptsovits: WorkerStatus;
+    breeze_tts2?: WorkerStatus;
   };
   model_instances?: Record<
     string,
@@ -806,7 +807,10 @@ export type AppSettings = {
   gptsovits_root: string;
   gptsovits_api_host: string;
   gptsovits_api_port: number;
-  default_model_id: "indextts2" | "voxcpm2" | "gptsovits" | "doubao-web";
+  breeze_tts2_root?: string;
+  breeze_tts2_api_host?: string;
+  breeze_tts2_api_port?: number;
+  default_model_id: "indextts2" | "voxcpm2" | "gptsovits" | "breeze_tts2" | "doubao-web";
   prewarm_default_model_on_startup: boolean;
   settings_file: string;
   restart_required_fields: string[];
@@ -868,6 +872,9 @@ export type AppSettingsUpdate = Partial<
     | "gptsovits_root"
     | "gptsovits_api_host"
     | "gptsovits_api_port"
+    | "breeze_tts2_root"
+    | "breeze_tts2_api_host"
+    | "breeze_tts2_api_port"
     | "default_model_id"
     | "prewarm_default_model_on_startup"
   >
@@ -1314,6 +1321,7 @@ export type ProvisionCatalogItem = {
   current_layout_mode: string;
   instance_status: string;
   legacy_pack_protected: boolean;
+  requires_cuda?: boolean;
   note?: string | null;
 };
 

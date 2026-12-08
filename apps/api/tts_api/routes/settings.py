@@ -20,6 +20,9 @@ MODEL_INSTANCE_SETTING_FIELDS = {
     "gptsovits_root": ("gptsovits", "root_path"),
     "gptsovits_api_host": ("gptsovits", "api_host"),
     "gptsovits_api_port": ("gptsovits", "api_port"),
+    "breeze_tts2_root": ("breeze_tts2", "root_path"),
+    "breeze_tts2_api_host": ("breeze_tts2", "api_host"),
+    "breeze_tts2_api_port": ("breeze_tts2", "api_port"),
 }
 
 SETTINGS_BACKUP_SCHEMA = "open-tts-studio-settings"
@@ -44,7 +47,7 @@ class SettingsBackupValues(BaseModel):
     audio_separation_python: Path | None = None
     audio_separation_root: Path | None = None
     audio_separation_device: Literal["auto", "cuda", "cpu"] = "auto"
-    default_model_id: Literal["indextts2", "voxcpm2", "gptsovits", "doubao-web"] = "indextts2"
+    default_model_id: Literal["indextts2", "voxcpm2", "gptsovits", "breeze_tts2", "doubao-web"] = "indextts2"
     prewarm_default_model_on_startup: bool = False
 
 
@@ -100,6 +103,9 @@ class SettingsUpdate(BaseModel):
     gptsovits_root: Path | None = None
     gptsovits_api_host: str | None = None
     gptsovits_api_port: int | None = Field(default=None, ge=1024, le=65535)
+    breeze_tts2_root: Path | None = None
+    breeze_tts2_api_host: str | None = None
+    breeze_tts2_api_port: int | None = Field(default=None, ge=1024, le=65535)
     doubao_timeout_seconds: float | None = Field(default=None, ge=3, le=120)
     doubao_retry_count: int | None = Field(default=None, ge=0, le=5)
     doubao_request_interval_delay_seconds: float | None = Field(default=None, ge=0, le=60)
@@ -107,7 +113,7 @@ class SettingsUpdate(BaseModel):
     book_cache_concurrency: int | None = Field(default=None, ge=1, le=50)
     doubao_data_dir: Path | None = None
     ffmpeg_path: str | None = Field(default=None, min_length=1, max_length=2000)
-    default_model_id: Literal["indextts2", "voxcpm2", "gptsovits", "doubao-web"] | None = None
+    default_model_id: Literal["indextts2", "voxcpm2", "gptsovits", "breeze_tts2", "doubao-web"] | None = None
     prewarm_default_model_on_startup: bool | None = None
 
 

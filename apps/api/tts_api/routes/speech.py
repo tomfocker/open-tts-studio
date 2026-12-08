@@ -5,6 +5,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from tts_api.adapters.breeze_tts2 import BreezeTts2Adapter
 from tts_api.adapters.doubao_web import DoubaoWebAdapter
 from tts_api.adapters.gptsovits import GptSoVitsAdapter
 from tts_api.adapters.indextts2 import IndexTts2Adapter
@@ -136,6 +137,8 @@ def synthesize_with_registered_adapter(
             return GptSoVitsAdapter(settings=settings).synthesize(request)
         if model.adapter == "indextts2":
             return IndexTts2Adapter(settings=settings).synthesize(request)
+        if model.adapter == "breeze_tts2":
+            return BreezeTts2Adapter(settings=settings).synthesize(request)
         if model.adapter == "doubao_web":
             return DoubaoWebAdapter(settings=settings).synthesize(request)
         raise unsupported_adapter_error(model.adapter)

@@ -63,7 +63,7 @@ function layoutBadge(item: ProvisionCatalogItem): { label: string; tone: string 
     return { label: "已就绪", tone: "ready" };
   }
   if (!item.installable) {
-    return { label: `${item.phase} 规划中`, tone: "planned" };
+    return { label: "暂需手动登记", tone: "planned" };
   }
   return { label: "未安装", tone: "missing" };
 }
@@ -146,7 +146,7 @@ export function ModelProvisionPanel({ onProvisionCompleted }: ModelProvisionPane
       await startModelProvision({
         model_id: item.model_id,
         mirror,
-        device,
+        device: item.requires_cuda && device === "cpu" ? "cuda" : device,
         activate: true,
         run_smoke_test: runSmokeTest
       });
@@ -288,6 +288,7 @@ export function ModelProvisionPanel({ onProvisionCompleted }: ModelProvisionPane
                   <span className="provisionCardMeta">
                     预计磁盘 {item.estimated_disk_gb} GB · 建议显存 {item.recommended_vram_gb} GB
                     {item.python_version ? ` · Python ${item.python_version}` : ""}
+                    {item.requires_cuda ? " · 仅 NVIDIA CUDA" : ""}
                   </span>
                 </div>
                 <span className={`provisionBadge ${badge.tone}`}>{badge.label}</span>

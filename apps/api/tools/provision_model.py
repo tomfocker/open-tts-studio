@@ -14,6 +14,7 @@ API_DIR = Path(__file__).resolve().parents[1]
 if str(API_DIR) not in sys.path:
     sys.path.insert(0, str(API_DIR))
 
+from tts_api.adapters.breeze_tts2 import shutdown_breeze_tts2_services
 from tts_api.adapters.indextts2_worker import shutdown_indextts2_workers
 from tts_api.adapters.voxcpm2 import shutdown_voxcpm2_services
 from tts_api.config import get_settings
@@ -31,7 +32,7 @@ from tts_api.model_provisioner import (
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="One-click provisioner for OpenTTS Studio local models.")
-    parser.add_argument("model_id", nargs="?", default="voxcpm2", help="Target model id (e.g. voxcpm2).")
+    parser.add_argument("model_id", nargs="?", default="voxcpm2", help="Target model id (e.g. voxcpm2, indextts2, breeze_tts2).")
     parser.add_argument("--probe", action="store_true", help="Only print detected GPU/CUDA/uv environment and catalog.")
     parser.add_argument("--mirror", choices=[m.value for m in ProvisionMirror], default="auto")
     parser.add_argument("--device", choices=[d.value for d in ProvisionDevice], default="auto")
@@ -72,6 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         shutdown_voxcpm2_services()
         shutdown_indextts2_workers()
+        shutdown_breeze_tts2_services()
     if finished.status == ProvisionJobStatus.completed:
         print(f"[OpenTTS Provision] SUCCESS: {finished.events[-1].message if finished.events else 'completed'}")
         if finished.smoke_test_audio_url:

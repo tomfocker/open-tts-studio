@@ -470,7 +470,11 @@ def _ensure_runtime_released(model_id: str, settings: Settings) -> None:
         from tts_api.adapters.gptsovits import get_gptsovits_status
 
         status = get_gptsovits_status(settings)
+    elif model_id == "breeze_tts2":
+        from tts_api.adapters.breeze_tts2 import get_breeze_tts2_status
+
+        status = get_breeze_tts2_status(settings, probe_timeout_seconds=0.25)
     else:
         return
-    if status.get("loaded", False):
+    if status.get("loaded", False) or (model_id == "breeze_tts2" and status.get("managed", False)):
         raise RuntimeError("模型运行时仍在加载或服务中，请先停止服务/释放显存后再切换稳定包。")

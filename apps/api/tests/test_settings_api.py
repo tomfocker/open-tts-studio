@@ -261,7 +261,7 @@ def test_settings_export_contains_only_safe_versioned_migration_data(tmp_path: P
     assert body["settings"]["indextts2_idle_timeout_seconds"] == 600
     assert body["settings"]["default_model_id"] == "indextts2"
     assert body["settings"]["prewarm_default_model_on_startup"] is False
-    assert {package["model_id"] for package in body["model_packages"]} == {"indextts2", "voxcpm2", "gptsovits"}
+    assert {package["model_id"] for package in body["model_packages"]} == {"indextts2", "voxcpm2", "gptsovits", "breeze_tts2"}
     assert body["model_instances"]["indextts2"] == {
         "enabled": True,
         "root_path": str(stable_root),

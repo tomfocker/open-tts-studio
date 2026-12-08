@@ -116,6 +116,7 @@ export function normalizeLegadoServiceBase(value: string): string | null {
 
 export type GenerateSpeechOptions = {
   voice?: string;
+  voicePrompt?: string;
   referenceAudio?: string;
   referenceText?: string;
   emotion?: string;
@@ -139,6 +140,7 @@ function buildSpeechPayload(model: string, input: string, options: GenerateSpeec
     model,
     input,
     voice: options.voice,
+    voice_prompt: options.voicePrompt,
     reference_audio: options.referenceAudio,
     reference_text: options.referenceText,
     emotion: options.emotion,

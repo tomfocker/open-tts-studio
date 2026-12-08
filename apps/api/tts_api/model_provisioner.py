@@ -39,6 +39,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
+from tts_api.adapters.breeze_tts2 import BreezeTts2Adapter
 from tts_api.adapters.indextts2 import IndexTts2Adapter
 from tts_api.adapters.voxcpm2 import VoxCpm2Adapter
 from tts_api.audio import write_sine_wav
@@ -51,10 +52,15 @@ from tts_api.model_instances import (
     persist_model_instance,
 )
 from tts_api.model_layouts import (
-    INDEXTTS2_REQUIRED_CHECKPOINTS,
-    has_indextts2_checkpoints,
+    BREEZE_TTS2_SOURCE_REVISION,
+    BREEZE_TTS2_VERIFIED_WEIGHT_DIGESTS,
+    BREEZE_TTS2_WEIGHTS_REVISION,
+    INDEXTTS2_V25_CHECKPOINTS,
+    has_breeze_tts2_source,
+    resolve_breeze_tts2_layout,
     resolve_indextts2_layout,
     resolve_voxcpm2_layout,
+    verify_breeze_tts2_weight_digests,
 )
 from tts_api.model_packages import ModelPackageCreate, get_model_package_store
 from tts_api.runtime_memory import (
@@ -142,6 +148,7 @@ class ProvisionCatalogItem(BaseModel):
     current_layout_mode: str = "missing"
     instance_status: str = "missing"
     legacy_pack_protected: bool = False
+    requires_cuda: bool = False
     note: str | None = None
 
 
@@ -197,11 +204,23 @@ class ProvisionRecipe:
     source_subdir: str | None = None
     source_marker: str | None = None
     source_archive_urls: tuple[str, ...] = ()
+    default_prompt_relpath: str | None = None
+    default_prompt_urls: tuple[str, ...] = ()
     weights_subdir: str = "weights"
     required_checkpoint_files: tuple[str, ...] = ()
     aux_hf_cache_subdir: str | None = None
     aux_hf_files: tuple[tuple[str, str | None], ...] = ()
+    # Flat-directory offline assets: (rel_path, modelscope_repo, hf_repo, remote_filename_or_None)
+    aux_flat_assets: tuple[tuple[str, str | None, str, str | None], ...] = ()
     pip_packages: tuple[str, ...] = ()
+    requires_cuda: bool = False
+    min_cuda_version: tuple[int, int] | None = None
+    required_torch_index: str | None = None
+    torch_packages: tuple[str, ...] = ("torch", "torchaudio")
+    pin_torch_in_dependencies: bool = False
+    source_revision: str | None = None
+    weights_revision: str | None = None
+    verified_weight_digests: tuple[tuple[str, int, str], ...] = ()
     smoke_test_text: str = "你好，这是 OpenTTS Studio 本地语音合成自检。"
     smoke_test_voice_prompt: str = "年轻女性，声音清晰自然，语速适中。"
     note: str | None = None
@@ -236,8 +255,8 @@ PROVISION_RECIPES: dict[str, ProvisionRecipe] = {
     ),
     "indextts2": ProvisionRecipe(
         model_id="indextts2",
-        display_name="IndexTTS2",
-        description="官方 Bilibili IndexTTS2（零样本声音克隆与情绪文本控制），自动建 Python 3.10 隔离 .venv、拉取官方源码与主权重，并预置 4 组离线辅助权重缓存，无需第三方懒人包。",
+        display_name="IndexTTS2 (2.5)",
+        description="官方 Bilibili IndexTTS-2.5（支持中/英/日/西/阿 5 语种、多音字发音标注、原生语速与情绪文本控制，同时向下兼容旧版 2.0 懒人包），自动建 Python 3.10 隔离 .venv 并配齐 3 组离线辅助权重。",
         installable=True,
         phase="Phase B",
         strategy="managed_venv",
@@ -246,23 +265,28 @@ PROVISION_RECIPES: dict[str, ProvisionRecipe] = {
         estimated_disk_gb=11.0,
         default_folder_name="IndexTTS2",
         managed_fallback_folder_name="IndexTTS2-managed",
-        modelscope_repo="IndexTeam/IndexTTS-2",
-        huggingface_repo="IndexTeam/IndexTTS-2",
+        modelscope_repo="IndexTeam/IndexTTS-2.5",
+        huggingface_repo="IndexTeam/IndexTTS-2.5",
         source_subdir="Index-TTS",
-        source_marker="indextts/infer_v2.py",
+        source_marker="indextts/infer_v2_5.py",
         source_archive_urls=(
             "https://ghfast.top/https://github.com/index-tts/index-tts/archive/refs/heads/main.zip",
             "https://gh-proxy.com/https://github.com/index-tts/index-tts/archive/refs/heads/main.zip",
             "https://github.com/index-tts/index-tts/archive/refs/heads/main.zip",
         ),
+        default_prompt_relpath="Index-TTS/examples/voice_01.wav",
+        default_prompt_urls=(
+            "https://hf-mirror.com/spaces/IndexTeam/IndexTTS-2-Demo/resolve/main/examples/voice_01.wav",
+            "https://huggingface.co/spaces/IndexTeam/IndexTTS-2-Demo/resolve/main/examples/voice_01.wav",
+        ),
         weights_subdir="Index-TTS/checkpoints",
-        required_checkpoint_files=INDEXTTS2_REQUIRED_CHECKPOINTS,
+        required_checkpoint_files=INDEXTTS2_V25_CHECKPOINTS,
         aux_hf_cache_subdir="Index-TTS/checkpoints/hf_cache",
-        aux_hf_files=(
-            ("facebook/w2v-bert-2.0", None),
-            ("amphion/MaskGCT", "semantic_codec/model.safetensors"),
-            ("funasr/campplus", "campplus_cn_common.bin"),
-            ("nvidia/bigvgan_v2_22khz_80band_256x", None),
+        aux_flat_assets=(
+            ("w2v-bert-2.0", "AI-ModelScope/w2v-bert-2.0", "facebook/w2v-bert-2.0", None),
+            ("campplus_cn_common.bin", "iic/speech_campplus_sv_zh-cn_16k-common", "funasr/campplus", "campplus_cn_common.bin"),
+            ("bigvgan/config.json", None, "nvidia/bigvgan_v2_22khz_80band_256x", "config.json"),
+            ("bigvgan/bigvgan_generator.pt", None, "nvidia/bigvgan_v2_22khz_80band_256x", "bigvgan_generator.pt"),
         ),
         pip_packages=(
             "accelerate==1.8.1",
@@ -270,34 +294,83 @@ PROVISION_RECIPES: dict[str, ProvisionRecipe] = {
             "descript-audiotools==0.7.2",
             "einops>=0.8.1",
             "ffmpeg-python==0.2.0",
+            "fugashi[unidic-lite]>=1.2.0",
             "g2p-en==2.1.0",
             "jieba==0.42.1",
             "json5==0.10.0",
             "librosa==0.10.2.post1",
-            "matplotlib==3.8.2",
+            "matplotlib==3.10.0",
             "modelscope>=1.27.0",
             "huggingface-hub>=0.25.0",
             "munch==4.0.0",
-            "numba==0.58.1",
-            "numpy==1.26.2",
+            "numba==0.63.0",
+            "numpy==2.2.6",
             "omegaconf>=2.3.0",
-            "opencv-python==4.9.0.80",
-            "pandas>=2.2.0",
+            "openai-whisper>=20231117",
+            "opencv-python>=4.10.0.84",
+            "pandas==2.3.2",
+            "requests>=2.28",
             "safetensors>=0.5.2",
             "sentencepiece>=0.2.1",
             "soundfile>=0.12.1",
             "textstat>=0.7.10",
+            "tiktoken>=0.7.0",
             "tokenizers==0.21.0",
             "tqdm>=4.67.1",
             "transformers==4.52.1",
             "wetext>=0.0.9",
         ),
-        note="国内推荐选“自动”；若已有旧版 WPy64-310110 懒人包，会自动装到 IndexTTS2-managed 避免覆盖。",
+        note="国内推荐选“自动”（主权重与 w2v-bert/campplus 优先走 ModelScope）；若已有旧版 2.0 WPy64-310110 懒人包，会自动装到 IndexTTS2-managed 避免覆盖。",
+    ),
+    "breeze_tts2": ProvisionRecipe(
+        model_id="breeze_tts2",
+        display_name="Breeze TTS 2",
+        description="官方 BreezeBlue/Breeze-TTS-2（24kHz 中英双语，支持音色设计、可控克隆/Voice Direction、极致克隆与 [笑]/(laugh) 副语言标签；12GB 显卡默认 eager 单请求运行），自动建 Python 3.12 隔离 .venv 并拉取锁定修订源码与权重。",
+        installable=True,
+        phase="Breeze 2.0",
+        strategy="managed_venv",
+        python_version="3.12",
+        recommended_vram_gb=12,
+        estimated_disk_gb=16.0,
+        default_folder_name="Breeze-TTS-2",
+        managed_fallback_folder_name="Breeze-TTS-2-managed",
+        modelscope_repo="BreezeBlue/Breeze-TTS-2",
+        huggingface_repo="BreezeBlue/Breeze-TTS-2",
+        source_subdir="repo",
+        source_marker="breeze_infer/runtime.py",
+        source_archive_urls=(
+            f"https://ghfast.top/https://github.com/breezeblue-ai/breeze-tts/archive/{BREEZE_TTS2_SOURCE_REVISION}.zip",
+            f"https://gh-proxy.com/https://github.com/breezeblue-ai/breeze-tts/archive/{BREEZE_TTS2_SOURCE_REVISION}.zip",
+            f"https://github.com/breezeblue-ai/breeze-tts/archive/{BREEZE_TTS2_SOURCE_REVISION}.zip",
+        ),
+        weights_subdir="weights",
+        requires_cuda=True,
+        min_cuda_version=(12, 8),
+        required_torch_index="cu128",
+        torch_packages=("torch==2.9.1+cu128", "torchaudio==2.9.1+cu128"),
+        pin_torch_in_dependencies=True,
+        source_revision=BREEZE_TTS2_SOURCE_REVISION,
+        weights_revision=BREEZE_TTS2_WEIGHTS_REVISION,
+        verified_weight_digests=BREEZE_TTS2_VERIFIED_WEIGHT_DIGESTS,
+        pip_packages=(
+            "qwen-tts==0.1.1",
+            "transformers==4.57.3",
+            "huggingface-hub>=0.34",
+            "numpy>=2.0",
+            "soundfile>=0.13",
+            "fastapi>=0.115.0",
+            "uvicorn>=0.30.0",
+            "python-multipart>=0.0.20",
+            "modelscope>=1.20.0",
+        ),
+        smoke_test_text="你好，[笑] 这是 OpenTTS Studio 的 Breeze 语音合成自检。",
+        smoke_test_voice_prompt="年轻女性，声音清亮温柔，普通话自然清晰，语速适中。",
+        note="需要支持 CUDA 12.8+ 与原生 BF16 的 NVIDIA 显卡（建议 ≥12 GB 显存，不支持 CPU）；权重遵循 BreezeBlue 非商用研究许可。",
     ),
     "gptsovits": ProvisionRecipe(
         model_id="gptsovits",
         display_name="GPT-SoVITS",
-        description="支持角色专属微调权重对热切换。因 Windows 原生依赖复杂，规划在 Phase C 支持官方整合包一键下载解包与校验。",
+        description="支持角色专属微调权重对热切换。本版本暂不接入一键自动安装，请继续通过下方模型中心登记已有目录包。",
         installable=False,
         phase="Phase C",
         strategy="planned_archive_bundle",
@@ -306,7 +379,7 @@ PROVISION_RECIPES: dict[str, ProvisionRecipe] = {
         estimated_disk_gb=14.0,
         default_folder_name="GPT-SoVITS",
         managed_fallback_folder_name="GPT-SoVITS-managed",
-        note="Phase C 规划为整合包自动下载解包；当前可直接在下方模型中心登记已有目录包。",
+        note="当前版本暂不提供 GPT-SoVITS 一键安装；已有本地目录包可直接在下方模型中心登记并启用。",
     ),
 }
 
@@ -515,6 +588,14 @@ def list_provision_catalog(settings: Settings | None = None) -> list[ProvisionCa
                 layout_mode = resolve_voxcpm2_layout(instance.root_path).mode
             elif recipe.model_id == "indextts2" and instance.root_path is not None:
                 layout_mode = resolve_indextts2_layout(instance.root_path).mode
+            elif recipe.model_id == "breeze_tts2" and instance.root_path is not None:
+                breeze_layout = resolve_breeze_tts2_layout(instance.root_path)
+                if breeze_layout.mode == "managed" and breeze_layout.source_dir is not None:
+                    layout_mode = "managed"
+                elif instance.root_path.exists():
+                    layout_mode = "incomplete"
+                else:
+                    layout_mode = "missing"
             elif health.status == ModelInstanceStatus.ready:
                 layout_mode = "ready"
         except KeyError:
@@ -536,13 +617,17 @@ def list_provision_catalog(settings: Settings | None = None) -> list[ProvisionCa
                 current_layout_mode=layout_mode,
                 instance_status=instance_status,
                 legacy_pack_protected=legacy_protected,
+                requires_cuda=recipe.requires_cuda,
                 note=recipe.note,
             )
         )
     return items
 
 
-def _has_weight_files(weights_dir: Path, recipe: ProvisionRecipe | None = None) -> bool:
+def _has_weight_files(weights_dir: Path, recipe: ProvisionRecipe | None = None, *, target_dir: Path | None = None) -> bool:
+    if recipe is not None and recipe.model_id == "breeze_tts2":
+        root = target_dir if target_dir is not None else weights_dir.parent
+        return resolve_breeze_tts2_layout(root).weights_dir is not None
     if recipe is not None and recipe.required_checkpoint_files:
         return all((weights_dir / name).is_file() for name in recipe.required_checkpoint_files)
     if not (weights_dir / "config.json").is_file():
@@ -553,12 +638,24 @@ def _has_weight_files(weights_dir: Path, recipe: ProvisionRecipe | None = None) 
     return False
 
 
+def _parse_cuda_version_tuple(cuda_version: str | None) -> tuple[int, int] | None:
+    if not cuda_version:
+        return None
+    parts = cuda_version.strip().split(".")
+    try:
+        major = int(parts[0])
+        minor = int(parts[1]) if len(parts) > 1 else 0
+        return (major, minor)
+    except ValueError:
+        return None
+
+
 def _hf_repo_cache_dirname(repo_id: str) -> str:
     return "models--" + repo_id.replace("/", "--")
 
 
 def _has_aux_hf_cache(target_dir: Path, recipe: ProvisionRecipe) -> bool:
-    if not recipe.aux_hf_cache_subdir or not recipe.aux_hf_files:
+    if not recipe.aux_hf_cache_subdir or (not recipe.aux_hf_files and not recipe.aux_flat_assets):
         return True
     cache_dir = target_dir / recipe.aux_hf_cache_subdir
     if not cache_dir.is_dir():
@@ -567,6 +664,14 @@ def _has_aux_hf_cache(target_dir: Path, recipe: ProvisionRecipe) -> bool:
         repo_dir = cache_dir / _hf_repo_cache_dirname(repo_id)
         if not repo_dir.is_dir():
             return False
+    for rel_path, _ms_repo, _hf_repo, remote_filename in recipe.aux_flat_assets:
+        target = cache_dir / rel_path
+        if remote_filename is None:
+            if not target.is_dir() or not any(target.iterdir()):
+                return False
+        else:
+            if not target.is_file():
+                return False
     return True
 
 
@@ -575,11 +680,15 @@ def _build_source_download_script(
     archive_urls: list[str],
     source_dir: Path,
     source_marker: str,
+    default_prompt_path: Path | None = None,
+    default_prompt_urls: list[str] | None = None,
 ) -> str:
     payload = {
         "archive_urls": archive_urls,
         "source_dir": str(source_dir),
         "source_marker": source_marker,
+        "default_prompt_path": str(default_prompt_path) if default_prompt_path is not None else None,
+        "default_prompt_urls": list(default_prompt_urls or []),
     }
     encoded = json.dumps(payload, ensure_ascii=False)
     return f"""
@@ -589,54 +698,71 @@ from pathlib import Path
 cfg = json.loads({encoded!r})
 source_dir = Path(cfg["source_dir"]).resolve()
 marker = source_dir / cfg["source_marker"]
-if marker.is_file():
-    print(f"[source] Already present: {{marker}}", flush=True)
-    raise SystemExit(0)
+if not marker.is_file():
+    source_dir.mkdir(parents=True, exist_ok=True)
+    errors = []
+    with tempfile.TemporaryDirectory() as tmp:
+        archive_path = Path(tmp) / "source.zip"
+        downloaded = False
+        for url in cfg["archive_urls"]:
+            try:
+                print(f"[source] Downloading archive: {{url}}", flush=True)
+                req = urllib.request.Request(url, headers={{"User-Agent": "OpenTTS-Studio/1.0"}})
+                with urllib.request.urlopen(req, timeout=120) as resp, archive_path.open("wb") as out:
+                    shutil.copyfileobj(resp, out, length=1024 * 1024)
+                downloaded = True
+                print(f"[source] Downloaded {{archive_path.stat().st_size}} bytes.", flush=True)
+                break
+            except Exception as exc:
+                errors.append(f"{{url}}: {{exc}}")
+                print(f"[source] Mirror failed, trying next: {{exc}}", flush=True)
+        if not downloaded:
+            raise SystemExit("All source archive mirrors failed: " + " | ".join(errors))
 
-source_dir.mkdir(parents=True, exist_ok=True)
-errors = []
-with tempfile.TemporaryDirectory() as tmp:
-    archive_path = Path(tmp) / "source.zip"
-    downloaded = False
-    for url in cfg["archive_urls"]:
-        try:
-            print(f"[source] Downloading archive: {{url}}", flush=True)
-            req = urllib.request.Request(url, headers={{"User-Agent": "OpenTTS-Studio/1.0"}})
-            with urllib.request.urlopen(req, timeout=120) as resp, archive_path.open("wb") as out:
-                shutil.copyfileobj(resp, out, length=1024 * 1024)
-            downloaded = True
-            print(f"[source] Downloaded {{archive_path.stat().st_size}} bytes.", flush=True)
-            break
-        except Exception as exc:
-            errors.append(f"{{url}}: {{exc}}")
-            print(f"[source] Mirror failed, trying next: {{exc}}", flush=True)
-    if not downloaded:
-        raise SystemExit("All source archive mirrors failed: " + " | ".join(errors))
-
-    with zipfile.ZipFile(archive_path, "r") as zf:
-        names = [info.filename for info in zf.infolist() if info.filename and not info.filename.startswith("__MACOSX")]
-        top_dirs = {{Path(name).parts[0] for name in names if Path(name).parts}}
-        strip_prefix = next(iter(top_dirs)) if len(top_dirs) == 1 else None
-        for info in zf.infolist():
-            rel_parts = Path(info.filename).parts
-            if not rel_parts or rel_parts[0] == "__MACOSX":
-                continue
-            if strip_prefix and rel_parts[0] == strip_prefix:
-                rel_parts = rel_parts[1:]
-            if not rel_parts:
-                continue
-            dest = (source_dir.joinpath(*rel_parts)).resolve()
-            if not dest.is_relative_to(source_dir):
-                raise RuntimeError(f"Unsafe zip member path: {{info.filename}}")
-            if info.is_dir():
-                dest.mkdir(parents=True, exist_ok=True)
-            else:
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                with zf.open(info, "r") as src, dest.open("wb") as dst:
-                    shutil.copyfileobj(src, dst)
+        with zipfile.ZipFile(archive_path, "r") as zf:
+            names = [info.filename for info in zf.infolist() if info.filename and not info.filename.startswith("__MACOSX")]
+            top_dirs = {{Path(name).parts[0] for name in names if Path(name).parts}}
+            strip_prefix = next(iter(top_dirs)) if len(top_dirs) == 1 else None
+            for info in zf.infolist():
+                rel_parts = Path(info.filename).parts
+                if not rel_parts or rel_parts[0] == "__MACOSX":
+                    continue
+                if strip_prefix and rel_parts[0] == strip_prefix:
+                    rel_parts = rel_parts[1:]
+                if not rel_parts:
+                    continue
+                dest = (source_dir.joinpath(*rel_parts)).resolve()
+                if not dest.is_relative_to(source_dir):
+                    raise RuntimeError(f"Unsafe zip member path: {{info.filename}}")
+                if info.is_dir():
+                    dest.mkdir(parents=True, exist_ok=True)
+                else:
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    with zf.open(info, "r") as src, dest.open("wb") as dst:
+                        shutil.copyfileobj(src, dst)
 
 if not marker.is_file():
     raise SystemExit(f"Source archive extracted but marker missing: {{marker}}")
+
+prompt_raw = cfg.get("default_prompt_path")
+prompt_urls = cfg.get("default_prompt_urls") or []
+if prompt_raw and prompt_urls:
+    prompt_path = Path(prompt_raw)
+    if not prompt_path.is_file():
+        prompt_path.parent.mkdir(parents=True, exist_ok=True)
+        for url in prompt_urls:
+            try:
+                print(f"[source] Downloading default reference voice: {{url}}", flush=True)
+                req = urllib.request.Request(url, headers={{"User-Agent": "IndexTTS/2.5"}})
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    data = resp.read()
+                if len(data) >= 1024 and data[:4] == b"RIFF":
+                    prompt_path.write_bytes(data)
+                    print(f"[source] Default reference voice ready ({{len(data)}} bytes).", flush=True)
+                    break
+            except Exception as exc:
+                print(f"[source] Default reference mirror failed: {{exc}}", flush=True)
+
 print(f"[source] Ready: {{source_dir}}", flush=True)
 """.strip()
 
@@ -647,23 +773,30 @@ def _build_download_script(
     modelscope_repo: str | None,
     huggingface_repo: str | None,
     weights_dir: Path,
+    huggingface_revision: str | None = None,
     download_main_weights: bool = True,
     aux_hf_cache_dir: Path | None = None,
     aux_hf_files: tuple[tuple[str, str | None], ...] = (),
+    aux_flat_assets: tuple[tuple[str, str | None, str, str | None], ...] = (),
 ) -> str:
     payload = {
         "mirror": mirror.value,
         "modelscope_repo": modelscope_repo,
         "huggingface_repo": huggingface_repo,
+        "huggingface_revision": huggingface_revision,
         "weights_dir": str(weights_dir),
         "download_main_weights": bool(download_main_weights),
         "aux_hf_cache_dir": str(aux_hf_cache_dir) if aux_hf_cache_dir is not None else None,
         "aux_hf_files": [[repo, filename] for repo, filename in aux_hf_files],
+        "aux_flat_assets": [
+            [rel_path, ms_repo, hf_repo, remote_filename]
+            for rel_path, ms_repo, hf_repo, remote_filename in aux_flat_assets
+        ],
         "hf_mirror_url": _HF_MIRROR_URL,
     }
     encoded = json.dumps(payload, ensure_ascii=False)
     return f"""
-import json, os, sys
+import json, os, shutil, sys
 from pathlib import Path
 
 cfg = json.loads({encoded!r})
@@ -672,49 +805,86 @@ target.mkdir(parents=True, exist_ok=True)
 mirror = cfg["mirror"]
 ms_repo = cfg["modelscope_repo"]
 hf_repo = cfg["huggingface_repo"]
+hf_revision = cfg.get("huggingface_revision")
 hf_mirror = cfg["hf_mirror_url"]
 
-def download_modelscope():
-    if not ms_repo:
-        raise RuntimeError("Recipe has no ModelScope repo configured.")
-    print(f"[download] Trying ModelScope: {{ms_repo}} -> {{target}}", flush=True)
+def download_modelscope_snapshot(repo_id, local_dir):
+    print(f"[download] Trying ModelScope: {{repo_id}} -> {{local_dir}}", flush=True)
     from modelscope.hub.snapshot_download import snapshot_download
-    snapshot_download(model_id=ms_repo, local_dir=str(target))
-    print("[download] ModelScope snapshot completed.", flush=True)
+    snapshot_download(model_id=repo_id, local_dir=str(local_dir))
+    print(f"[download] ModelScope snapshot completed: {{repo_id}}", flush=True)
 
-def download_hf_main(endpoint):
-    if not hf_repo:
-        raise RuntimeError("Recipe has no HuggingFace repo configured.")
+def download_modelscope_file(repo_id, filename, dest_path):
+    dest = Path(dest_path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    print(f"[download] Trying ModelScope file: {{repo_id}}/{{filename}} -> {{dest}}", flush=True)
+    from modelscope.hub.file_download import model_file_download
+    downloaded = model_file_download(model_id=repo_id, file_path=filename, local_dir=str(dest.parent))
+    src = Path(downloaded) if downloaded and Path(downloaded).is_file() else (dest.parent / filename)
+    if src.resolve() != dest.resolve():
+        shutil.copy2(src, dest)
+    if not dest.is_file():
+        raise RuntimeError(f"ModelScope file missing after download: {{dest}}")
+    print(f"[download] ModelScope file completed: {{dest.name}}", flush=True)
+
+def download_hf_snapshot(repo_id, local_dir, endpoint, revision=None):
     if endpoint:
         os.environ["HF_ENDPOINT"] = endpoint
     else:
         os.environ.pop("HF_ENDPOINT", None)
-    print(f"[download] Trying HuggingFace ({{endpoint or 'official'}}): {{hf_repo}} -> {{target}}", flush=True)
+    print(f"[download] Trying HuggingFace ({{endpoint or 'official'}}): {{repo_id}} -> {{local_dir}}", flush=True)
     from huggingface_hub import snapshot_download
-    snapshot_download(repo_id=hf_repo, local_dir=str(target), endpoint=endpoint or "https://huggingface.co")
-    print("[download] HuggingFace snapshot completed.", flush=True)
+    kwargs = {{"repo_id": repo_id, "local_dir": str(local_dir), "endpoint": endpoint or "https://huggingface.co"}}
+    if revision:
+        kwargs["revision"] = revision
+    snapshot_download(**kwargs)
+    print(f"[download] HuggingFace snapshot completed: {{repo_id}}", flush=True)
+
+def download_hf_file(repo_id, filename, dest_path, endpoint):
+    dest = Path(dest_path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if endpoint:
+        os.environ["HF_ENDPOINT"] = endpoint
+    else:
+        os.environ.pop("HF_ENDPOINT", None)
+    print(f"[download] Trying HuggingFace file ({{endpoint or 'official'}}): {{repo_id}}/{{filename}} -> {{dest}}", flush=True)
+    from huggingface_hub import hf_hub_download
+    downloaded = hf_hub_download(
+        repo_id=repo_id,
+        filename=filename,
+        local_dir=str(dest.parent),
+        endpoint=endpoint or "https://huggingface.co",
+    )
+    src = Path(downloaded) if downloaded and Path(downloaded).is_file() else (dest.parent / filename)
+    if src.resolve() != dest.resolve():
+        shutil.copy2(src, dest)
+    if not dest.is_file():
+        raise RuntimeError(f"HuggingFace file missing after download: {{dest}}")
+    print(f"[download] HuggingFace file completed: {{dest.name}}", flush=True)
 
 if cfg["download_main_weights"]:
     if mirror == "modelscope":
-        download_modelscope()
+        if not ms_repo:
+            raise RuntimeError("Recipe has no ModelScope repo configured.")
+        download_modelscope_snapshot(ms_repo, target)
     elif mirror == "hf_mirror":
-        download_hf_main(hf_mirror)
+        download_hf_snapshot(hf_repo, target, hf_mirror, revision=hf_revision)
     elif mirror == "huggingface":
-        download_hf_main(None)
+        download_hf_snapshot(hf_repo, target, None, revision=hf_revision)
     else:
         errors = []
         done = False
         if ms_repo:
             try:
-                download_modelscope()
+                download_modelscope_snapshot(ms_repo, target)
                 done = True
             except Exception as exc:
                 errors.append(f"ModelScope: {{exc}}")
                 print(f"[download] ModelScope failed, falling back to HF-Mirror: {{exc}}", flush=True)
-        if not done:
+        if not done and hf_repo:
             for endpoint in (hf_mirror, None):
                 try:
-                    download_hf_main(endpoint)
+                    download_hf_snapshot(hf_repo, target, endpoint, revision=hf_revision)
                     done = True
                     break
                 except Exception as exc:
@@ -724,6 +894,51 @@ if cfg["download_main_weights"]:
             raise SystemExit("All main weight mirrors failed: " + " | ".join(errors))
 
 aux_cache_raw = cfg.get("aux_hf_cache_dir")
+aux_flat = cfg.get("aux_flat_assets") or []
+if aux_cache_raw and aux_flat:
+    aux_cache = Path(aux_cache_raw)
+    aux_cache.mkdir(parents=True, exist_ok=True)
+    hf_endpoints = [None] if mirror == "huggingface" else [hf_mirror, None]
+    for rel_path, aux_ms_repo, aux_hf_repo, remote_filename in aux_flat:
+        dest = aux_cache / rel_path
+        if remote_filename is None:
+            if dest.is_dir() and any(dest.iterdir()):
+                print(f"[aux] Already present: {{dest}}", flush=True)
+                continue
+        else:
+            if dest.is_file():
+                print(f"[aux] Already present: {{dest}}", flush=True)
+                continue
+
+        aux_errors = []
+        aux_done = False
+        if aux_ms_repo and mirror in ("auto", "modelscope"):
+            try:
+                if remote_filename:
+                    download_modelscope_file(aux_ms_repo, remote_filename, dest)
+                else:
+                    dest.mkdir(parents=True, exist_ok=True)
+                    download_modelscope_snapshot(aux_ms_repo, dest)
+                aux_done = True
+            except Exception as exc:
+                aux_errors.append(f"ModelScope: {{exc}}")
+                print(f"[aux] ModelScope failed for {{rel_path}}, trying HF fallback: {{exc}}", flush=True)
+        if not aux_done:
+            for endpoint in hf_endpoints:
+                try:
+                    if remote_filename:
+                        download_hf_file(aux_hf_repo, remote_filename, dest, endpoint)
+                    else:
+                        dest.mkdir(parents=True, exist_ok=True)
+                        download_hf_snapshot(aux_hf_repo, dest, endpoint)
+                    aux_done = True
+                    break
+                except Exception as exc:
+                    aux_errors.append(f"{{endpoint or 'official HF'}}: {{exc}}")
+                    print(f"[aux] Failed on {{endpoint or 'official HF'}} for {{rel_path}}: {{exc}}", flush=True)
+        if not aux_done:
+            raise SystemExit(f"Failed to download auxiliary asset {{rel_path}}: " + " | ".join(aux_errors))
+
 aux_files = cfg.get("aux_hf_files") or []
 if aux_cache_raw and aux_files:
     aux_cache = Path(aux_cache_raw)
@@ -733,7 +948,6 @@ if aux_cache_raw and aux_files:
     endpoints = [None] if mirror == "huggingface" else [hf_mirror, None]
     for repo_id, filename in aux_files:
         label = f"{{repo_id}}/{{filename}}" if filename else repo_id
-        # Skip if already cached locally.
         try:
             if filename:
                 hf_hub_download(repo_id=repo_id, filename=filename, cache_dir=str(aux_cache), local_files_only=True)
@@ -984,6 +1198,7 @@ class ModelProvisionJobStore:
 
 CommandRunner = Callable[[list[str], Path, dict[str, str], Path, str], None]
 SmokeTester = Callable[[ProvisionRecipe, Path, Settings], SpeechResult]
+WeightVerifier = Callable[[ProvisionRecipe, Path], list[str]]
 
 
 class ModelProvisionRunner:
@@ -995,6 +1210,7 @@ class ModelProvisionRunner:
         env_detector: Callable[[Settings], ProvisionEnvironment] = detect_provision_environment,
         command_runner: CommandRunner | None = None,
         smoke_tester: SmokeTester | None = None,
+        weight_verifier: WeightVerifier | None = None,
         start_worker: bool = True,
     ):
         self.store = store
@@ -1002,6 +1218,7 @@ class ModelProvisionRunner:
         self.env_detector = env_detector
         self._custom_command_runner = command_runner
         self._custom_smoke_tester = smoke_tester
+        self._custom_weight_verifier = weight_verifier
         self._start_worker = start_worker
         self._queue: queue.Queue[str] = queue.Queue()
         self._cancel_lock = threading.Lock()
@@ -1221,6 +1438,18 @@ class ModelProvisionRunner:
                         response_format="wav",
                     )
                 )
+            elif recipe.model_id == "breeze_tts2":
+                resolved = resolved.model_copy(update={"breeze_tts2_root": target_dir})
+                release_conflicting_runtimes(recipe.model_id, resolved)
+                adapter = BreezeTts2Adapter(settings=resolved)
+                result = adapter.synthesize(
+                    SpeechRequest(
+                        model=recipe.model_id,
+                        input=recipe.smoke_test_text,
+                        voice_prompt=recipe.smoke_test_voice_prompt,
+                        response_format="wav",
+                    )
+                )
             else:
                 raise ProvisionError(f"{recipe.display_name} 暂未实现默认冒烟验证器。")
             if not Path(result.file_path).is_file() or result.duration_seconds <= 0:
@@ -1249,7 +1478,22 @@ class ModelProvisionRunner:
                     f"目标磁盘剩余空间不足（仅剩 {env_info.free_disk_gb:.1f} GB，{recipe.display_name} 预计需要约 {recipe.estimated_disk_gb:.1f} GB）。"
                 )
 
-            if job.device == ProvisionDevice.cpu:
+            if recipe.requires_cuda:
+                if job.device == ProvisionDevice.cpu:
+                    raise ProvisionError(f"{recipe.display_name} 仅支持 NVIDIA CUDA（需原生 BF16），不支持 CPU 模式。")
+                if not env_info.nvidia_gpu_detected:
+                    raise ProvisionError(f"{recipe.display_name} 需要可用的 NVIDIA CUDA 显卡，当前环境未检测到 NVIDIA GPU。")
+                if recipe.min_cuda_version is not None:
+                    detected_cuda = _parse_cuda_version_tuple(env_info.cuda_version)
+                    if detected_cuda is not None and detected_cuda < recipe.min_cuda_version:
+                        min_label = f"{recipe.min_cuda_version[0]}.{recipe.min_cuda_version[1]}"
+                        raise ProvisionError(
+                            f"{recipe.display_name} 需要支持 CUDA {min_label}+ 的 NVIDIA 驱动（当前检测到 CUDA {env_info.cuda_version}）。"
+                        )
+                torch_index = recipe.required_torch_index or (
+                    env_info.recommended_torch_index if env_info.recommended_torch_index != "cpu" else "cu124"
+                )
+            elif job.device == ProvisionDevice.cpu:
                 torch_index = "cpu"
             elif job.device == ProvisionDevice.cuda:
                 if not env_info.nvidia_gpu_detected:
@@ -1298,20 +1542,38 @@ class ModelProvisionRunner:
             # Stage 2.5: Download upstream inference source checkout when required (e.g. IndexTTS2)
             if recipe.source_subdir and recipe.source_marker and recipe.source_archive_urls:
                 source_dir = target_dir / recipe.source_subdir
+                default_prompt_path = (target_dir / recipe.default_prompt_relpath) if recipe.default_prompt_relpath else None
+                if (
+                    recipe.model_id == "breeze_tts2"
+                    and source_dir.is_dir()
+                    and any(source_dir.iterdir())
+                    and not has_breeze_tts2_source(source_dir)
+                ):
+                    raise ProvisionError(f"目标目录已存在不完整或异源的 {recipe.source_subdir} 目录；为避免误覆盖，请先清理或更换目标目录。")
+                need_source = not (
+                    has_breeze_tts2_source(source_dir)
+                    if recipe.model_id == "breeze_tts2"
+                    else (source_dir / recipe.source_marker).is_file()
+                )
+                need_prompt = bool(default_prompt_path and recipe.default_prompt_urls and not default_prompt_path.is_file())
                 self.store.report_stage(
                     job_id,
                     "downloading_source",
                     24,
                     f"正在拉取 {recipe.display_name} 官方推理源码（{recipe.source_subdir}）。",
                 )
-                if not (source_dir / recipe.source_marker).is_file():
+                if need_source or need_prompt:
                     archive_urls = list(recipe.source_archive_urls)
+                    prompt_urls = list(recipe.default_prompt_urls)
                     if not use_china_pypi:
                         archive_urls.reverse()
+                        prompt_urls.reverse()
                     source_script = _build_source_download_script(
                         archive_urls=archive_urls,
                         source_dir=source_dir,
                         source_marker=recipe.source_marker,
+                        default_prompt_path=default_prompt_path,
+                        default_prompt_urls=prompt_urls,
                     )
                     self._run_command(
                         [str(venv_python), "-c", source_script],
@@ -1320,7 +1582,12 @@ class ModelProvisionRunner:
                         log_file,
                         job_id,
                     )
-                if not (source_dir / recipe.source_marker).is_file():
+                source_ok = (
+                    has_breeze_tts2_source(source_dir)
+                    if recipe.model_id == "breeze_tts2"
+                    else (source_dir / recipe.source_marker).is_file()
+                )
+                if not source_ok:
                     raise ProvisionError(f"源码目录校验未通过：未找到 {source_dir / recipe.source_marker}。")
 
             torch_candidates = _torch_wheel_candidates(torch_index, use_china_pypi)
@@ -1349,7 +1616,7 @@ class ModelProvisionRunner:
                     ]
                     if use_china_pypi:
                         torch_cmd.extend(["--default-index", _TUNA_PYPI_URL])
-                    torch_cmd.extend(["torch", "torchaudio"])
+                    torch_cmd.extend(recipe.torch_packages)
                 else:
                     torch_cmd = [
                         str(venv_python),
@@ -1361,7 +1628,7 @@ class ModelProvisionRunner:
                     ]
                     if use_china_pypi:
                         torch_cmd.extend(["--extra-index-url", _TUNA_PYPI_URL])
-                    torch_cmd.extend(["torch", "torchaudio"])
+                    torch_cmd.extend(recipe.torch_packages)
                 try:
                     self._run_command(torch_cmd, target_dir, base_env, log_file, job_id)
                     active_torch_url = candidate_url
@@ -1382,6 +1649,11 @@ class ModelProvisionRunner:
                 54,
                 f"正在安装 {recipe.display_name} 推理引擎与本地服务依赖。",
             )
+            dependency_specs = (
+                (*recipe.torch_packages, *recipe.pip_packages)
+                if recipe.pin_torch_in_dependencies
+                else recipe.pip_packages
+            )
             if env_info.uv_available and env_info.uv_path:
                 deps_cmd = [
                     env_info.uv_path,
@@ -1396,35 +1668,37 @@ class ModelProvisionRunner:
                 ]
                 if use_china_pypi:
                     deps_cmd.extend(["--default-index", _TUNA_PYPI_URL])
-                deps_cmd.extend(recipe.pip_packages)
+                deps_cmd.extend(dependency_specs)
             else:
                 deps_cmd = [str(venv_python), "-m", "pip", "install"]
                 if use_china_pypi:
                     deps_cmd.extend(["-i", _TUNA_PYPI_URL])
                 deps_cmd.extend(["--extra-index-url", active_torch_url])
-                deps_cmd.extend(recipe.pip_packages)
+                deps_cmd.extend(dependency_specs)
             self._run_command(deps_cmd, target_dir, base_env, log_file, job_id)
 
             # Stage 5: Download model weights (and auxiliary HF caches if required) with resume support
             weights_dir = target_dir / recipe.weights_subdir
             aux_hf_cache_dir = (target_dir / recipe.aux_hf_cache_subdir) if recipe.aux_hf_cache_subdir else None
-            need_main_weights = not _has_weight_files(weights_dir, recipe)
+            need_main_weights = not _has_weight_files(weights_dir, recipe, target_dir=target_dir)
             need_aux_cache = not _has_aux_hf_cache(target_dir, recipe)
             self.store.report_stage(
                 job_id,
                 "downloading_weights",
                 72,
-                f"正在从 {job.mirror.value} 下载 {recipe.display_name} 权重{'与离线辅助缓存' if recipe.aux_hf_files else ''}（支持断点续传）。",
+                f"正在从 {job.mirror.value} 下载 {recipe.display_name} 权重{'与离线辅助缓存' if (recipe.aux_hf_files or recipe.aux_flat_assets) else ''}（支持断点续传）。",
             )
             if need_main_weights or need_aux_cache:
                 download_script = _build_download_script(
                     mirror=job.mirror,
                     modelscope_repo=recipe.modelscope_repo,
                     huggingface_repo=recipe.huggingface_repo,
+                    huggingface_revision=recipe.weights_revision,
                     weights_dir=weights_dir,
                     download_main_weights=need_main_weights,
                     aux_hf_cache_dir=aux_hf_cache_dir,
                     aux_hf_files=recipe.aux_hf_files,
+                    aux_flat_assets=recipe.aux_flat_assets,
                 )
                 download_env = dict(base_env)
                 download_env.pop("HF_HUB_OFFLINE", None)
@@ -1436,8 +1710,21 @@ class ModelProvisionRunner:
                     log_file,
                     job_id,
                 )
-            if not _has_weight_files(weights_dir, recipe):
+            if not _has_weight_files(weights_dir, recipe, target_dir=target_dir):
                 raise ProvisionError(f"权重目录校验未通过：{weights_dir} 中缺少必需的配置文件或核心权重文件。")
+            resolved_weights_dir = (
+                resolve_breeze_tts2_layout(target_dir).weights_dir or weights_dir
+                if recipe.model_id == "breeze_tts2"
+                else weights_dir
+            )
+            if self._custom_weight_verifier is not None:
+                digest_errors = self._custom_weight_verifier(recipe, resolved_weights_dir)
+            elif recipe.verified_weight_digests and self._custom_command_runner is None:
+                digest_errors = verify_breeze_tts2_weight_digests(resolved_weights_dir, recipe.verified_weight_digests)
+            else:
+                digest_errors = []
+            if digest_errors:
+                raise ProvisionError("权重完整性校验未通过：" + "；".join(digest_errors))
             if not _has_aux_hf_cache(target_dir, recipe):
                 raise ProvisionError(f"离线辅助权重缓存校验未通过：{aux_hf_cache_dir} 未包含完整的辅助模型。")
 
@@ -1453,10 +1740,14 @@ class ModelProvisionRunner:
                 "device": job.device.value,
                 "torch_index": torch_index,
                 "python_executable": str(venv_python),
-                "weights_dir": str(weights_dir),
+                "weights_dir": str(resolved_weights_dir),
             }
             if recipe.source_subdir:
                 manifest["source_dir"] = str(target_dir / recipe.source_subdir)
+            if recipe.source_revision:
+                manifest["source_revision"] = recipe.source_revision
+            if recipe.weights_revision:
+                manifest["weights_revision"] = recipe.weights_revision
             if aux_hf_cache_dir is not None:
                 manifest["aux_hf_cache_dir"] = str(aux_hf_cache_dir)
             (target_dir / "opentts-managed.json").write_text(

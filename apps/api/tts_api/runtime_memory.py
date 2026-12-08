@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import threading
 
+from tts_api.adapters.breeze_tts2 import get_breeze_tts2_service_manager, get_breeze_tts2_status, release_breeze_tts2_service
 from tts_api.adapters.gptsovits import get_gptsovits_service_manager, get_gptsovits_status, release_gptsovits_service
 from tts_api.adapters.indextts2_worker import get_indextts2_worker_client, get_indextts2_worker_status, release_indextts2_worker
 from tts_api.adapters.sensevoice import get_sensevoice_service_manager, get_sensevoice_status, release_sensevoice_service
@@ -11,7 +12,7 @@ from tts_api.config import Settings
 from tts_api.model_instances import apply_model_instance_to_settings, list_model_instances
 
 
-RUNTIME_MODEL_IDS = ("indextts2", "voxcpm2", "voxcpm2_streaming", "gptsovits", "sensevoice", "qwen3-asr", "audio_enhancement", "audio_separation")
+RUNTIME_MODEL_IDS = ("indextts2", "voxcpm2", "voxcpm2_streaming", "gptsovits", "breeze_tts2", "sensevoice", "qwen3-asr", "audio_enhancement", "audio_separation")
 
 # Every local model service ultimately competes for the same GPU.  The regular
 # speech API and the realtime websocket intentionally share this lock so a
@@ -141,12 +142,14 @@ def runtime_workers(settings: Settings, detect_external: bool = False) -> dict[s
             # can be busy or stuck while the desktop still needs CPU/VRAM data.
             "voxcpm2": get_voxcpm2_status(resolved),
             "gptsovits": get_gptsovits_status(resolved),
+            "breeze_tts2": get_breeze_tts2_status(resolved),
             "sensevoice": get_sensevoice_status(sensevoice_settings),
         }
     return {
         "indextts2": get_indextts2_worker_client(resolved).status(),
         "voxcpm2": get_voxcpm2_service_manager(resolved).status(probe_timeout_seconds=0.25),
         "gptsovits": get_gptsovits_service_manager(resolved).status(probe_timeout_seconds=0.25),
+        "breeze_tts2": get_breeze_tts2_service_manager(resolved).status(probe_timeout_seconds=0.25),
         "sensevoice": get_sensevoice_service_manager(sensevoice_settings).status(probe_timeout_seconds=0.25),
     }
 
@@ -227,6 +230,8 @@ def release_conflicting_runtimes(
             did_release = release_whispera_streaming_service(resolved)
         elif model_id == "gptsovits":
             did_release = release_gptsovits_service(resolved)
+        elif model_id == "breeze_tts2":
+            did_release = release_breeze_tts2_service(resolved)
         elif model_id == "sensevoice":
             did_release = release_sensevoice_service(get_realtime_asr_settings(resolved))
         else:
@@ -268,6 +273,8 @@ def release_idle_runtimes_for_alignment(settings: Settings) -> list[str]:
             did_release = release_whispera_streaming_service(resolved)
         elif model_id == "gptsovits":
             did_release = release_gptsovits_service(resolved)
+        elif model_id == "breeze_tts2":
+            did_release = release_breeze_tts2_service(resolved)
         elif model_id == "sensevoice":
             did_release = release_sensevoice_service(resolved)
         else:
@@ -288,6 +295,8 @@ def force_release_runtime(model_id: str, settings: Settings) -> bool:
         return release_whispera_streaming_service(resolved, force=True)
     if model_id == "gptsovits":
         return release_gptsovits_service(resolved, force=True)
+    if model_id == "breeze_tts2":
+        return release_breeze_tts2_service(resolved, force=True)
     if model_id == "sensevoice":
         return release_sensevoice_service(resolved, force=True)
     return False

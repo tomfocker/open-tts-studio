@@ -139,7 +139,7 @@ class SpeechRequest(BaseModel):
     response_format: str = "wav"
     speed: float = Field(default=1.0, ge=0.25, le=4.0)
     pitch: int = Field(default=0, ge=-12, le=12)
-    cfg: float | None = Field(default=None, ge=1.0, le=3.0)
+    cfg: float | None = Field(default=None, ge=1.0, le=6.0)
     inference_steps: int | None = Field(default=None, ge=1, le=50)
     temperature: float | None = Field(default=None, ge=0.1, le=2.0)
     top_p: float | None = Field(default=None, ge=0.0, le=1.0)
@@ -625,7 +625,7 @@ class BatchProjectCreate(BaseModel):
     pitch: int = Field(default=0, ge=-12, le=12)
     response_format: str = "wav"
     speed: float = Field(default=1.0, ge=0.25, le=4.0)
-    cfg: float | None = Field(default=None, ge=1.0, le=3.0)
+    cfg: float | None = Field(default=None, ge=1.0, le=6.0)
     inference_steps: int | None = Field(default=None, ge=1, le=50)
     temperature: float | None = Field(default=None, ge=0.1, le=2.0)
     top_p: float | None = Field(default=None, ge=0.0, le=1.0)
@@ -648,7 +648,7 @@ class BatchProjectUpdate(BaseModel):
     pitch: int | None = Field(default=None, ge=-12, le=12)
     response_format: str | None = None
     speed: float | None = Field(default=None, ge=0.25, le=4.0)
-    cfg: float | None = Field(default=None, ge=1.0, le=3.0)
+    cfg: float | None = Field(default=None, ge=1.0, le=6.0)
     inference_steps: int | None = Field(default=None, ge=1, le=50)
     temperature: float | None = Field(default=None, ge=0.1, le=2.0)
     top_p: float | None = Field(default=None, ge=0.0, le=1.0)

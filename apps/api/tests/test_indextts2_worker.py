@@ -164,3 +164,47 @@ def test_worker_client_releases_after_idle_timeout(tmp_path: Path):
     ManualTimer.callback()
 
     assert shutdown_calls == ["shutdown"]
+
+
+def test_indextts2_worker_script_supports_v25_language_and_speed_and_v20_compat(tmp_path: Path):
+    import importlib.util
+
+    script_path = Path(__file__).resolve().parents[1] / "tools" / "indextts2_worker.py"
+    spec = importlib.util.spec_from_file_location("opentts_indextts2_worker_test", script_path)
+    assert spec is not None and spec.loader is not None
+    worker_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(worker_mod)
+
+    assert worker_mod.normalize_v25_language(None) == "zh"
+    assert worker_mod.normalize_v25_language("zh-CN") == "zh"
+    assert worker_mod.normalize_v25_language("en-US") == "en"
+    assert worker_mod.normalize_v25_language("ja-JP") == "ja"
+    assert worker_mod.normalize_v25_language("zh-HK") == "yue"
+
+    prompt = tmp_path / "prompt.wav"
+    prompt.write_bytes(b"RIFFstub")
+    out = tmp_path / "out.wav"
+
+    captured: list[dict] = []
+
+    class FakeTts:
+        def infer(self, **kwargs):
+            captured.append(dict(kwargs))
+
+    worker_mod.synthesize(
+        FakeTts(),
+        {"text": "测试", "prompt_audio": str(prompt), "output": str(out), "language": "en-US", "speed": 1.25},
+        120,
+        version="2.5",
+    )
+    assert captured[-1]["lang"] == "en"
+    assert captured[-1]["duration_factor"] == 0.8
+
+    worker_mod.synthesize(
+        FakeTts(),
+        {"text": "测试", "prompt_audio": str(prompt), "output": str(out), "language": "en-US", "speed": 1.25},
+        120,
+        version="2.0",
+    )
+    assert "lang" not in captured[-1]
+    assert "duration_factor" not in captured[-1]

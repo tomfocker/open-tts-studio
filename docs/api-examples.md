@@ -381,9 +381,9 @@ Exposed MCP tools:
 
 Exposed read-only MCP resources: `opentts://status`, `opentts://models`, `opentts://voices`.
 
-## Cross-Environment Local Model Provisioning (VoxCPM2 & IndexTTS2)
+## Cross-Environment Local Model Provisioning (VoxCPM2, IndexTTS 2.5 & Breeze TTS 2)
 
-On a fresh Windows workstation, you no longer need to hunt for third-party lazy packs. OpenTTS Studio can probe your NVIDIA GPU / CUDA driver / `uv` / disk space, build an isolated per-model `.venv`, install CUDA-matched PyTorch (preferring China NJU/SJTU mirrors with automatic fallback), fetch upstream source & official weights plus offline auxiliary caches (ModelScope / HF-Mirror / official fallback with resume support), register and activate the model, and run an end-to-end WAV synthesis smoke test — while protecting any existing legacy `MWAI/api.py` (VoxCPM2) or `WPy64-310110` (IndexTTS2) lazy pack from being overwritten.
+On a fresh Windows workstation, you no longer need to hunt for third-party lazy packs. OpenTTS Studio can probe your NVIDIA GPU / CUDA driver / `uv` / disk space, build an isolated per-model `.venv`, install CUDA-matched PyTorch (preferring China NJU/SJTU mirrors with automatic fallback), fetch upstream source & official weights plus offline auxiliary caches (ModelScope / HF-Mirror / official fallback with resume support), register and activate the model, and run an end-to-end WAV synthesis smoke test — while protecting any existing legacy `MWAI/api.py` (VoxCPM2) or `WPy64-310110` (IndexTTS 2.0) lazy pack from being overwritten. Note that `indextts2_worker.py` auto-detects both IndexTTS 2.5 (`codec.pth` / `infer_v2_5.py`, supporting 5 languages, `<文字|发音>` markup, and native `speed` -> `duration_factor`) and legacy IndexTTS 2.0 (`bpe.model` / `infer_v2.py`), and `breeze_tts2_server.py` runs BreezeBlue/Breeze-TTS-2 in eager BF16 mode (24 kHz, Voice Clone / Voice Design / Voice Direction & inline `[笑]`/`(laugh)` tags; requires CUDA 12.8+ and ≥12 GB VRAM).
 
 ### Standalone CLI
 
@@ -391,9 +391,10 @@ On a fresh Windows workstation, you no longer need to hunt for third-party lazy 
 # 1. Read-only hardware & catalog probe
 .\apps\api\.venv\Scripts\python.exe apps\api\tools\provision_model.py --probe
 
-# 2. One-command VoxCPM2 or IndexTTS2 install, activation, and smoke synthesis test
+# 2. One-command VoxCPM2, IndexTTS2 (2.5), or Breeze TTS 2 install, activation, and smoke synthesis test
 .\apps\api\.venv\Scripts\python.exe apps\api\tools\provision_model.py voxcpm2 --mirror auto
 .\apps\api\.venv\Scripts\python.exe apps\api\tools\provision_model.py indextts2 --mirror auto
+.\apps\api\.venv\Scripts\python.exe apps\api\tools\provision_model.py breeze_tts2 --mirror auto
 ```
 
 ### REST API (`/v1/model-provisioning/*`)

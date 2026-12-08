@@ -236,7 +236,10 @@ export type SettingsDraft = {
   gptsovits_root: string;
   gptsovits_api_host: string;
   gptsovits_api_port: number;
-  default_model_id: "indextts2" | "voxcpm2" | "gptsovits";
+  breeze_tts2_root: string;
+  breeze_tts2_api_host: string;
+  breeze_tts2_api_port: number;
+  default_model_id: "indextts2" | "voxcpm2" | "gptsovits" | "breeze_tts2";
   prewarm_default_model_on_startup: boolean;
 };
 

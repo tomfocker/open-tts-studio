@@ -32,6 +32,16 @@ def validate_speech_request_capabilities(
     if request.pitch != 0:
         _require_capability(model, request.pitch, "pitch", capabilities)
     _require_capability(model, request.cfg, "cfg", capabilities)
+    if model.adapter == "voxcpm2" and request.cfg is not None and request.cfg > 3.0:
+        raise ValueError("VoxCPM2 的 cfg 必须小于或等于 3.0。")
+    if model.adapter == "breeze_tts2":
+        has_reference_audio = bool((request.reference_audio or "").strip())
+        has_reference_text = bool((request.reference_text or "").strip())
+        if has_reference_audio != has_reference_text:
+            raise ValueError("Breeze TTS 2 使用参考音色时，reference_audio 和 reference_text 必须同时提供。")
+        has_instruction = bool((request.voice_prompt or "").strip() or (request.emotion or "").strip())
+        if request.cfg is not None and not has_instruction and request.cfg != 1.0:
+            raise ValueError("Breeze TTS 2 纯克隆和纯文本模式只支持 cfg=1.0。")
     _require_capability(model, request.inference_steps, "inference_steps", capabilities)
     _require_capability(model, request.temperature, "temperature", capabilities)
     _require_capability(model, request.top_p, "top_p", capabilities)

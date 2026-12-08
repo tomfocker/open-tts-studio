@@ -37,6 +37,7 @@ def list_model_directories() -> dict:
         directory_info("indextts2", "IndexTTS2", instances["indextts2"].root_path or settings.indextts2_root, "model_root"),
         directory_info("voxcpm2", "VoxCPM2", instances["voxcpm2"].root_path or settings.voxcpm2_root, "model_root"),
         directory_info("gptsovits", "GPT-SoVITS", instances["gptsovits"].root_path or settings.gptsovits_root, "model_root"),
+        directory_info("breeze_tts2", "Breeze TTS 2", instances["breeze_tts2"].root_path or settings.breeze_tts2_root, "model_root"),
         directory_info("sensevoice", "SenseVoice", settings.sensevoice_model_dir, "model_root"),
         directory_info("sensevoice-runtime", "SenseVoice 运行时", runtime_directory(settings.sensevoice_python), "runtime"),
         directory_info("qwen-asr", "Qwen3 ASR", settings.qwen_asr_model_dir, "model_root"),

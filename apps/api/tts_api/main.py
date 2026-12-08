@@ -4,6 +4,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from tts_api.adapters.breeze_tts2 import shutdown_breeze_tts2_services
 from tts_api.adapters.gptsovits import shutdown_gptsovits_services
 from tts_api.adapters.indextts2_worker import shutdown_indextts2_workers
 from tts_api.adapters.sensevoice import shutdown_sensevoice_services
@@ -38,6 +39,7 @@ def create_app() -> FastAPI:
         shutdown_voxcpm2_services()
         shutdown_whispera_streaming_services()
         shutdown_gptsovits_services()
+        shutdown_breeze_tts2_services()
 
     app = FastAPI(title="Open TTS Desktop API", version=get_app_version(), lifespan=lifespan)
     app.add_middleware(

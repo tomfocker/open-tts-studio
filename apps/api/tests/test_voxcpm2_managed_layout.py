@@ -16,7 +16,7 @@ from tts_api.config import Settings
 from tts_api.model_health import check_model_instance
 from tts_api.model_instances import ModelInstanceProfile, ModelInstanceStatus, RuntimeType
 from tts_api.model_layouts import (
-    INDEXTTS2_REQUIRED_CHECKPOINTS,
+    INDEXTTS2_V25_CHECKPOINTS,
     resolve_indextts2_layout,
     resolve_indextts2_python,
     resolve_voxcpm2_layout,
@@ -119,13 +119,18 @@ def _create_managed_indextts2_root(root: Path) -> tuple[Path, Path, Path]:
     venv_python.write_text("", encoding="utf-8")
     source_dir = root / "Index-TTS"
     (source_dir / "indextts").mkdir(parents=True, exist_ok=True)
-    (source_dir / "indextts" / "infer_v2.py").write_text("# stub\n", encoding="utf-8")
+    (source_dir / "indextts" / "infer_v2_5.py").write_text("# stub\n", encoding="utf-8")
     checkpoints = source_dir / "checkpoints"
     checkpoints.mkdir(parents=True, exist_ok=True)
-    for filename in INDEXTTS2_REQUIRED_CHECKPOINTS:
+    for filename in INDEXTTS2_V25_CHECKPOINTS:
         (checkpoints / filename).write_text("stub", encoding="utf-8")
     hf_cache = checkpoints / "hf_cache"
-    hf_cache.mkdir(parents=True, exist_ok=True)
+    (hf_cache / "w2v-bert-2.0").mkdir(parents=True, exist_ok=True)
+    (hf_cache / "w2v-bert-2.0" / "config.json").write_text("{}", encoding="utf-8")
+    (hf_cache / "campplus_cn_common.bin").write_bytes(b"campplus")
+    (hf_cache / "bigvgan").mkdir(parents=True, exist_ok=True)
+    (hf_cache / "bigvgan" / "config.json").write_text("{}", encoding="utf-8")
+    (hf_cache / "bigvgan" / "bigvgan_generator.pt").write_bytes(b"bigvgan")
     (root / "opentts-managed.json").write_text('{"schema": "opentts-managed-model"}', encoding="utf-8")
     return venv_python, source_dir, hf_cache
 
@@ -137,6 +142,7 @@ def test_indextts2_health_accepts_managed_venv_python_and_rejects_incomplete(tmp
     assert resolve_indextts2_python(managed_root) == venv_python
     managed_layout = resolve_indextts2_layout(managed_root)
     assert managed_layout.mode == "managed"
+    assert managed_layout.model_version == "2.5"
     assert managed_layout.hf_cache_dir == hf_cache
 
     health = check_model_instance(
@@ -150,7 +156,20 @@ def test_indextts2_health_accepts_managed_venv_python_and_rejects_incomplete(tmp
     )
     assert health.status == ModelInstanceStatus.ready
 
-    # Removing a required checkpoint breaks managed readiness.
+    # Missing an aux file in hf_cache breaks 2.5 readiness.
+    (hf_cache / "campplus_cn_common.bin").unlink()
+    missing_aux_health = check_model_instance(
+        ModelInstanceProfile(
+            model_id="indextts2",
+            display_name="IndexTTS2",
+            runtime_type=RuntimeType.worker_lazy_pack,
+            root_path=managed_root,
+            enabled=True,
+        )
+    )
+    assert missing_aux_health.status == ModelInstanceStatus.broken
+
+    # Removing a required checkpoint breaks managed layout + readiness.
     (managed_root / "Index-TTS" / "checkpoints" / "gpt.pth").unlink()
     assert resolve_indextts2_layout(managed_root).mode == "incomplete"
     broken_health = check_model_instance(
@@ -165,13 +184,14 @@ def test_indextts2_health_accepts_managed_venv_python_and_rejects_incomplete(tmp
     assert broken_health.status == ModelInstanceStatus.broken
     assert broken_health.repair_hint is not None
 
-    # Legacy WPy64-310110 pack stays ready without requiring managed manifest.
+    # Legacy 2.0 WPy64-310110 pack stays ready without requiring managed manifest or 2.5 files.
     legacy_root = tmp_path / "IndexTTS2-legacy"
     legacy_python = legacy_root / "WPy64-310110" / "python-3.10.11.amd64" / "python.exe"
     legacy_python.parent.mkdir(parents=True, exist_ok=True)
     legacy_python.write_text("", encoding="utf-8")
     (legacy_root / "Index-TTS" / "checkpoints").mkdir(parents=True, exist_ok=True)
     assert resolve_indextts2_layout(legacy_root).mode == "legacy_lazy_pack"
+    assert resolve_indextts2_layout(legacy_root).model_version == "2.0"
     legacy_health = check_model_instance(
         ModelInstanceProfile(
             model_id="indextts2",

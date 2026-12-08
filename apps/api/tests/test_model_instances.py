@@ -25,12 +25,15 @@ def test_default_model_instances_are_created_from_settings(tmp_path: Path):
         gptsovits_root=tmp_path / "GPT-SoVITS",
         gptsovits_api_host="127.0.0.1",
         gptsovits_api_port=9880,
+        breeze_tts2_root=tmp_path / "Breeze-TTS-2",
+        breeze_tts2_api_host="127.0.0.1",
+        breeze_tts2_api_port=8006,
     )
 
     instances = build_default_model_instances(settings)
     by_id = {instance.model_id: instance for instance in instances}
 
-    assert set(by_id) == {"indextts2", "voxcpm2", "gptsovits"}
+    assert set(by_id) == {"indextts2", "voxcpm2", "gptsovits", "breeze_tts2"}
     assert by_id["indextts2"].runtime_type == RuntimeType.worker_lazy_pack
     assert by_id["indextts2"].root_path == tmp_path / "IndexTTS2"
     assert by_id["voxcpm2"].runtime_type == RuntimeType.lazy_pack_api
@@ -39,6 +42,9 @@ def test_default_model_instances_are_created_from_settings(tmp_path: Path):
     assert by_id["gptsovits"].runtime_type == RuntimeType.lazy_pack_api
     assert by_id["gptsovits"].api_port == 9880
     assert by_id["gptsovits"].status == ModelInstanceStatus.untested
+    assert by_id["breeze_tts2"].runtime_type == RuntimeType.lazy_pack_api
+    assert by_id["breeze_tts2"].api_port == 8006
+    assert by_id["breeze_tts2"].root_path == tmp_path / "Breeze-TTS-2"
 
 
 def test_model_instance_updates_override_defaults(tmp_path: Path):
@@ -132,6 +138,7 @@ def make_model_instance_client(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("OPEN_TTS_INDEXTTS2_ROOT", str(tmp_path / "IndexTTS2"))
     monkeypatch.setenv("OPEN_TTS_VOXCPM2_ROOT", str(tmp_path / "VoxCPM2"))
     monkeypatch.setenv("OPEN_TTS_GPTSOVITS_ROOT", str(tmp_path / "GPT-SoVITS"))
+    monkeypatch.setenv("OPEN_TTS_BREEZE_TTS2_ROOT", str(tmp_path / "Breeze-TTS-2"))
     get_settings.cache_clear()
     return TestClient(create_app()), settings_file
 
@@ -143,7 +150,7 @@ def test_model_instances_endpoint_lists_profiles(tmp_path: Path, monkeypatch):
 
     assert response.status_code == 200
     body = response.json()
-    assert {item["model_id"] for item in body["instances"]} == {"indextts2", "voxcpm2", "gptsovits"}
+    assert {item["model_id"] for item in body["instances"]} == {"indextts2", "voxcpm2", "gptsovits", "breeze_tts2"}
     assert body["instances"][0]["status"] == "untested"
 
 
@@ -246,6 +253,59 @@ def test_apply_gptsovits_profile_to_settings(tmp_path: Path):
 
     assert resolved.gptsovits_root == tmp_path / "stable"
     assert resolved.gptsovits_api_port == 9892
+
+
+def test_apply_breeze_tts2_profile_and_health_check(tmp_path: Path):
+    root = tmp_path / "Breeze-TTS-2"
+    (root / ".venv" / "Scripts").mkdir(parents=True)
+    (root / ".venv" / "Scripts" / "python.exe").write_text("python", encoding="utf-8")
+    (root / "repo" / "breeze_infer").mkdir(parents=True)
+    (root / "repo" / "breeze_infer" / "runtime.py").write_text("# runtime\n", encoding="utf-8")
+    (root / "repo" / "models").mkdir(parents=True)
+    (root / "repo" / "models" / "fast_streaming.py").write_text("# streaming\n", encoding="utf-8")
+    weights = root / "weights"
+    for rel in (
+        "config.json",
+        "generation_config.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "special_tokens_map.json",
+        "audio_tokenizer/config.json",
+        "audio_tokenizer/preprocessor_config.json",
+        "audio_tokenizer/model.safetensors",
+        "model-00001-of-00002.safetensors",
+        "model-00002-of-00002.safetensors",
+    ):
+        target = weights / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"ok")
+    (weights / "model.safetensors.index.json").write_text(
+        '{"weight_map":{"a":"model-00001-of-00002.safetensors","b":"model-00002-of-00002.safetensors"}}',
+        encoding="utf-8",
+    )
+
+    profile = ModelInstanceProfile(
+        model_id="breeze_tts2",
+        display_name="Breeze TTS 2",
+        runtime_type=RuntimeType.lazy_pack_api,
+        root_path=root,
+        api_host="127.0.0.1",
+        api_port=8016,
+    )
+    result = check_model_instance(profile)
+    assert result.status == ModelInstanceStatus.ready
+    assert result.repair_hint is None
+    assert {check.id: check.passed for check in result.checks} == {
+        "root": True,
+        "python": True,
+        "source": True,
+        "entrypoint": True,
+        "weights": True,
+    }
+
+    resolved = apply_model_instance_to_settings(Settings(), profile)
+    assert resolved.breeze_tts2_root == root
+    assert resolved.breeze_tts2_api_port == 8016
 
 
 def test_apply_disabled_profile_is_rejected(tmp_path: Path):

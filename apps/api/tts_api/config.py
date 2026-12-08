@@ -19,6 +19,7 @@ MANAGED_STORAGE_ROOT = Path(os.environ["OPEN_TTS_STORAGE_ROOT"]) if os.environ.g
 DEFAULT_INDEXTTS2_ROOT = MODEL_STORE_ROOT / "IndexTTS2"
 DEFAULT_VOXCPM2_ROOT = MODEL_STORE_ROOT / "VoxCPM2"
 DEFAULT_GPTSOVITS_ROOT = MODEL_STORE_ROOT / "GPT-SoVITS"
+DEFAULT_BREEZE_TTS2_ROOT = MODEL_STORE_ROOT / "Breeze-TTS-2"
 DEFAULT_SENSEVOICE_ROOT = MODEL_STORE_ROOT / "SenseVoiceSmall"
 DEFAULT_QWEN_ASR_ROOT = MODEL_STORE_ROOT / "Qwen3-ASR-1.7B"
 DEFAULT_QWEN_ALIGNER_ROOT = MODEL_STORE_ROOT / "Qwen3-ForcedAligner-0.6B"
@@ -378,6 +379,9 @@ USER_SETTING_KEYS = {
     "gptsovits_root",
     "gptsovits_api_host",
     "gptsovits_api_port",
+    "breeze_tts2_root",
+    "breeze_tts2_api_host",
+    "breeze_tts2_api_port",
     "default_model_id",
     "prewarm_default_model_on_startup",
     "doubao_timeout_seconds",
@@ -521,6 +525,9 @@ class Settings(BaseModel):
     gptsovits_root: Path = Field(default_factory=lambda: Path(os.environ.get("OPEN_TTS_GPTSOVITS_ROOT", str(DEFAULT_GPTSOVITS_ROOT))))
     gptsovits_api_host: str = Field(default_factory=lambda: os.environ.get("OPEN_TTS_GPTSOVITS_API_HOST", "127.0.0.1"))
     gptsovits_api_port: int = Field(default_factory=lambda: int(os.environ.get("OPEN_TTS_GPTSOVITS_API_PORT", "9880")))
+    breeze_tts2_root: Path = Field(default_factory=lambda: Path(os.environ.get("OPEN_TTS_BREEZE_TTS2_ROOT", str(DEFAULT_BREEZE_TTS2_ROOT))))
+    breeze_tts2_api_host: str = Field(default_factory=lambda: os.environ.get("OPEN_TTS_BREEZE_TTS2_API_HOST", "127.0.0.1"))
+    breeze_tts2_api_port: int = Field(default_factory=lambda: int(os.environ.get("OPEN_TTS_BREEZE_TTS2_API_PORT", "8006")))
     doubao_cookie_file: Path = Field(default_factory=_default_doubao_cookie_file)
     doubao_data_dir: Path = Field(default_factory=_default_doubao_data_dir)
     doubao_voice_catalog_path: Path = WORKSPACE_ROOT / "model-registry" / "doubao-voices.json"
@@ -552,7 +559,7 @@ class Settings(BaseModel):
     ffmpeg_path: str = Field(default_factory=lambda: os.environ.get("OPEN_TTS_FFMPEG_PATH", "ffmpeg"))
     # Cloud providers have their own workbench and must not be selected as the
     # desktop application's local startup model.
-    default_model_id: Literal["indextts2", "voxcpm2", "gptsovits"] = "indextts2"
+    default_model_id: Literal["indextts2", "voxcpm2", "gptsovits", "breeze_tts2"] = "indextts2"
     prewarm_default_model_on_startup: bool = False
     model_instances: dict[str, dict] = Field(default_factory=dict)
 
@@ -602,6 +609,7 @@ def _recover_legacy_asr_companions(values: dict) -> dict:
         "indextts2_root",
         "voxcpm2_root",
         "gptsovits_root",
+        "breeze_tts2_root",
     ):
         raw_path = values.get(key)
         if not raw_path:
@@ -739,6 +747,9 @@ def serialize_settings(settings: Settings) -> dict:
         "gptsovits_root": str(settings.gptsovits_root),
         "gptsovits_api_host": settings.gptsovits_api_host,
         "gptsovits_api_port": settings.gptsovits_api_port,
+        "breeze_tts2_root": str(settings.breeze_tts2_root),
+        "breeze_tts2_api_host": settings.breeze_tts2_api_host,
+        "breeze_tts2_api_port": settings.breeze_tts2_api_port,
         "doubao_timeout_seconds": settings.doubao_timeout_seconds,
         "doubao_retry_count": settings.doubao_retry_count,
         "doubao_request_interval_delay_seconds": settings.doubao_request_interval_delay_seconds,

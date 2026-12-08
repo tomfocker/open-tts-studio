@@ -18,10 +18,16 @@ def list_projects() -> list[BatchProject]:
     return get_project_store().list()
 
 
+def _validate_project_model_parameters(model_id: str, cfg: float | None) -> None:
+    if model_id == "voxcpm2" and cfg is not None and cfg > 3.0:
+        raise HTTPException(status_code=422, detail="VoxCPM2 的 cfg 必须小于或等于 3.0。")
+
+
 @router.post("/v1/projects", response_model=BatchProject)
 def create_project(payload: BatchProjectCreate) -> BatchProject:
     if not any(segment.text.strip() for segment in payload.segments):
         raise HTTPException(status_code=422, detail="项目至少需要一个非空片段。")
+    _validate_project_model_parameters(payload.model, payload.cfg)
     project = get_project_store().create(payload)
     return project
 
@@ -46,6 +52,11 @@ def remove_project_segment_history(project_id: str, segment_id: str) -> dict[str
 def update_project(project_id: str, payload: BatchProjectUpdate) -> BatchProject:
     if payload.segments is not None and not any(segment.text.strip() for segment in payload.segments):
         raise HTTPException(status_code=422, detail="项目至少需要一个非空片段。")
+    existing = _get_project_or_404(project_id)
+    updates = payload.model_dump(exclude_unset=True)
+    effective_model = updates.get("model", existing.model)
+    effective_cfg = updates.get("cfg", existing.cfg)
+    _validate_project_model_parameters(effective_model, effective_cfg)
     try:
         return get_project_store().update(project_id, payload)
     except KeyError:

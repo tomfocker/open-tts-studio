@@ -222,6 +222,7 @@ import {
   readVoiceFavorites,
   voiceAvatarFor,
   voiceAvatarStyle,
+  breezeTts2ParameterHints,
   voicePresets,
   voxcpm2ParameterHints
 } from "./utils/app-presets";
@@ -351,6 +352,7 @@ export function App() {
   const [controlPromptDrafts, setControlPromptDrafts] = useState<Record<string, string>>({});
   const [referenceText, setReferenceText] = useState("");
   const [cfg, setCfg] = useState(2);
+  const [breezeCfg, setBreezeCfg] = useState(4);
   const [steps, setSteps] = useState(10);
   const [indexTemperature, setIndexTemperature] = useState(0.8);
   const [indexTopP, setIndexTopP] = useState(0.8);
@@ -754,7 +756,7 @@ export function App() {
   const supportedCloneModeKey = supportedCloneModes.join("|");
   const needsReferenceAudio = cloneModeNeedsVoice(cloneMode);
   const effectiveReferenceText = referenceText.trim();
-  const needsExtremeReferenceText = cloneModeNeedsReferenceText(cloneMode);
+  const needsExtremeReferenceText = cloneModeNeedsReferenceText(cloneMode, selectedModelInfo);
   const showControlPrompt = supportsControlPrompt(selectedModelInfo, cloneMode);
   const controlPromptContextKey = `${selectedModel}:${cloneMode}`;
   const controlPrompt = controlPromptDrafts[controlPromptContextKey] ?? "";
@@ -764,7 +766,7 @@ export function App() {
   };
   const selectCloneMode = (mode: CloneMode) => {
     setCloneMode(mode);
-    if (mode === "音色设计") {
+    if (mode === "音色设计" || mode === "文本生成") {
       selectedVoiceRef.current = "custom";
       setSelectedVoice("custom");
       setReferenceText("");
@@ -774,7 +776,7 @@ export function App() {
     selectedVoiceRef.current = voice.id;
     setSelectedVoice(voice.id);
     setReferenceText(voice.referenceText ?? "");
-    if (cloneMode === "音色设计") {
+    if (cloneMode === "音色设计" || cloneMode === "文本生成") {
       const nextMode = supportedCloneModes.includes("可控克隆") ? "可控克隆" : supportedCloneModes[0];
       setCloneMode(nextMode);
     }
@@ -782,12 +784,16 @@ export function App() {
   // 音色库是角色资产，不是某一种生成模式的临时参数。音色设计模式仍可
   // 查看和管理角色；选择角色时则明确切回克隆模式，避免两种输入来源并存。
   const showVoiceLibrary = true;
-  const showCfgSteps = selectedModel === "voxcpm2";
+  const isBreezeModel = selectedModel === "breeze_tts2";
+  const showVoxCpmSteps = selectedModel === "voxcpm2";
+  const showBreezeCfg = isBreezeModel && (cloneMode === "音色设计" || cloneMode === "可控克隆");
+  const breezeCfgEnabled = showBreezeCfg && controlPrompt.trim().length > 0;
+  const showCfgSteps = showVoxCpmSteps;
   const showIndexSampling = selectedModel === "indextts2";
   const showSpeedControl = hasFeature(selectedModelInfo, "duration_control");
   const showNormalizeToggle = selectedModel === "voxcpm2";
   const showDenoiseToggle = selectedModel === "voxcpm2";
-  const hasParameterControls = showCfgSteps || showIndexSampling || showSpeedControl || showNormalizeToggle || showDenoiseToggle;
+  const hasParameterControls = showVoxCpmSteps || showBreezeCfg || showIndexSampling || showSpeedControl || showNormalizeToggle || showDenoiseToggle;
   const hasActiveBatchGeneration = batchProjects.some((project) =>
     project.status === "queued" || project.status === "running" || project.status === "cancelling"
   );
@@ -841,7 +847,9 @@ export function App() {
       ? systemStatus?.workers.voxcpm2
       : selectedModel === "gptsovits"
         ? systemStatus?.workers.gptsovits
-        : systemStatus?.workers.indextts2;
+        : selectedModel === "breeze_tts2"
+          ? systemStatus?.workers.breeze_tts2
+          : systemStatus?.workers.indextts2;
   const pendingSwitchLoadedModels = (pendingModelSwitch?.loadedModelIds ?? []).map(
     (modelId) => models.find((model) => model.id === modelId)?.display_name ?? modelId
   );
@@ -2697,6 +2705,8 @@ export function App() {
       setSteps(project.inference_steps ?? 10);
       setNormalizeText(project.normalize ?? true);
       setDenoise(project.denoise ?? false);
+    } else if (project.model === "breeze_tts2") {
+      setBreezeCfg(project.cfg ?? 4);
     } else if (project.model === "indextts2") {
       setIndexTemperature(project.temperature ?? 0.8);
       setIndexTopP(project.top_p ?? 0.8);
@@ -2752,6 +2762,13 @@ export function App() {
       setBatchProjectError("请选择带参考音频的本地音色");
       return;
     }
+    if (batchProjectModel === "breeze_tts2" && !batchProjectReferenceText) {
+      setBatchProjectError("Breeze TTS 2 使用参考音色时必须先补齐参考文本");
+      return;
+    }
+    const batchEmotion = batchProjectShowsControlPrompt && supportsRequestCapability(batchProjectModelInfo, "control_prompt")
+      ? controlPrompt.trim() || undefined
+      : undefined;
     setBatchProjectAction(shouldRun ? "run" : "save");
     setBatchProjectError(null);
     try {
@@ -2765,11 +2782,13 @@ export function App() {
         reference_text: supportsRequestCapability(batchProjectModelInfo, "reference_text")
           ? batchProjectReferenceText || undefined
           : undefined,
-        emotion: batchProjectShowsControlPrompt && supportsRequestCapability(batchProjectModelInfo, "control_prompt")
-          ? controlPrompt.trim() || undefined
-          : undefined,
+        emotion: batchEmotion,
         speed: batchProjectShowsSpeedControl ? speed : 1,
-        cfg: batchProjectModel === "voxcpm2" ? cfg : undefined,
+        cfg: batchProjectModel === "voxcpm2"
+          ? cfg
+          : batchProjectModel === "breeze_tts2" && batchEmotion
+            ? breezeCfg
+            : undefined,
         inference_steps: batchProjectModel === "voxcpm2" ? steps : undefined,
         temperature: batchProjectModel === "indextts2" ? indexTemperature : undefined,
         top_p: batchProjectModel === "indextts2" ? indexTopP : undefined,
@@ -4046,7 +4065,7 @@ export function App() {
     }
   }
 
-  async function chooseDirectoryForSetting(field: "indextts2_root" | "voxcpm2_root" | "gptsovits_root" | "deepfilternet3_root" | "mossformer2_se_root" | "audio_separation_root") {
+  async function chooseDirectoryForSetting(field: "indextts2_root" | "voxcpm2_root" | "gptsovits_root" | "breeze_tts2_root" | "deepfilternet3_root" | "mossformer2_se_root" | "audio_separation_root") {
     if (!window.desktopFiles?.selectDirectory) {
       setSettingsError("当前预览环境不支持选择目录");
       return;
@@ -4350,7 +4369,7 @@ export function App() {
     }
     const workers = systemStatus?.workers;
     const loadedModelIds = workers
-      ? (["indextts2", "voxcpm2", "gptsovits"] as const).filter(
+      ? (["indextts2", "voxcpm2", "gptsovits", "breeze_tts2"] as const).filter(
           (modelId) => modelId !== targetModelId && workers[modelId]?.loaded
         )
       : [];
@@ -4404,8 +4423,11 @@ export function App() {
   }
 
   function createCurrentSpeechOptions(): GenerateSpeechOptions {
+    const trimmedPrompt = showControlPrompt ? controlPrompt.trim() : "";
+    const sendVoicePrompt = isBreezeModel && cloneMode === "音色设计" && trimmedPrompt.length > 0;
     return {
       voice: supportsRequestCapability(selectedModelInfo, "voice") && hasSelectedVoice ? selectedVoice : undefined,
+      voicePrompt: sendVoicePrompt ? trimmedPrompt : undefined,
       referenceAudio: needsReferenceAudio && supportsRequestCapability(selectedModelInfo, "reference_audio")
         ? hasSelectedVoice ? selectedVoiceInfo.referenceAudio : undefined
         : undefined,
@@ -4413,13 +4435,13 @@ export function App() {
         && (needsExtremeReferenceText || selectedModel === "gptsovits")
         ? effectiveReferenceText.trim() || undefined
         : undefined,
-      emotion: showControlPrompt && supportsRequestCapability(selectedModelInfo, "control_prompt")
-        ? controlPrompt.trim() || undefined
+      emotion: !sendVoicePrompt && showControlPrompt && supportsRequestCapability(selectedModelInfo, "control_prompt")
+        ? trimmedPrompt || undefined
         : undefined,
       speed: showSpeedControl ? speed : 1,
       responseFormat: "wav",
-      cfg: showCfgSteps ? cfg : undefined,
-      inferenceSteps: showCfgSteps ? steps : undefined,
+      cfg: showVoxCpmSteps ? cfg : breezeCfgEnabled ? breezeCfg : undefined,
+      inferenceSteps: showVoxCpmSteps ? steps : undefined,
       temperature: showIndexSampling ? indexTemperature : undefined,
       topP: showIndexSampling ? indexTopP : undefined,
       topK: showIndexSampling ? indexTopK : undefined,
@@ -6038,7 +6060,7 @@ export function App() {
   }, [cloneMode, supportedCloneModeKey]);
 
   useEffect(() => {
-    if (cloneMode !== "音色设计" || selectedVoice === "custom") {
+    if ((cloneMode !== "音色设计" && cloneMode !== "文本生成") || selectedVoice === "custom") {
       return;
     }
     selectedVoiceRef.current = "custom";
@@ -6827,8 +6849,8 @@ export function App() {
                   <button
                     key={voice.id}
                     type="button"
-                    className={voice.id === selectedVoice && cloneMode !== "音色设计" ? "voiceCard active" : "voiceCard"}
-                    aria-pressed={voice.id === selectedVoice && cloneMode !== "音色设计"}
+                    className={voice.id === selectedVoice && needsReferenceAudio ? "voiceCard active" : "voiceCard"}
+                    aria-pressed={voice.id === selectedVoice && needsReferenceAudio}
                     onClick={() => selectVoiceForClone(voice)}
                     title={voiceQualityById[voice.id]?.warnings[0] ?? `${voice.name} · ${voice.subtitle}`}
                     >
@@ -7017,6 +7039,21 @@ export function App() {
                   <strong>{steps}</strong>
                 </label>
               </>
+            )}
+            {showBreezeCfg && (
+              <label className="sliderField parameterHint" data-tooltip={breezeTts2ParameterHints.cfg}>
+                <span className="parameterName">CFG <Info size={14} strokeWidth={2} aria-hidden="true" /></span>
+                <input
+                  type="range"
+                  min="1"
+                  max="6"
+                  step="0.1"
+                  value={breezeCfgEnabled ? breezeCfg : 1}
+                  disabled={!breezeCfgEnabled}
+                  onChange={(event) => setBreezeCfg(Number(event.target.value))}
+                />
+                <strong>{breezeCfgEnabled ? breezeCfg.toFixed(1) : "1.0"}</strong>
+              </label>
             )}
             {showIndexSampling && (
               <>

@@ -87,8 +87,15 @@ def test_capabilities_endpoint_exposes_stable_adapter_boundaries(tmp_path: Path,
         "indextts2",
         "voxcpm2",
         "gptsovits",
+        "breeze_tts2",
         "doubao-web",
     }
+    breeze_item = next(item for item in body["models"] if item["model"]["id"] == "breeze_tts2")
+    assert breeze_item["model"]["commercial_use"] == "restricted"
+    assert breeze_item["model"]["native_sample_rate"] == 24000
+    assert {"reference_audio", "reference_text", "voice_prompt", "control_prompt", "cfg"}.issubset(
+        breeze_item["accepted_parameters"]
+    )
     doubao = next(item for item in body["models"] if item["model"]["id"] == "doubao-web")
     assert doubao["instance"] is None
     assert doubao["response_formats"] == ["wav", "mp3"]
@@ -101,5 +108,6 @@ def test_capabilities_endpoint_exposes_stable_adapter_boundaries(tmp_path: Path,
         "indextts2",
         "voxcpm2",
         "gptsovits",
+        "breeze_tts2",
         "doubao-web",
     }
