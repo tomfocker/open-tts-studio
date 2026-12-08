@@ -14,6 +14,17 @@ test("desktop package includes the IndexTTS2 worker scripts", async () => {
   assert.ok(workerResource, "IndexTTS2 worker resource configuration is missing");
   assert.equal(workerResource.from, "../api/tools");
   assert.deepEqual(workerResource.filter, ["*.py"]);
+
+  const toolsDir = path.resolve(__dirname, "..", "..", "api", "tools");
+  for (const scriptName of [
+    "indextts2_worker.py",
+    "voxcpm2_server.py",
+    "breeze_tts2_server.py",
+    "provision_model.py"
+  ]) {
+    const stats = await fs.stat(path.join(toolsDir, scriptName));
+    assert.ok(stats.isFile(), `Expected bundled runtime script: ${scriptName}`);
+  }
 });
 
 test("desktop package includes the vendored Whispera streaming runtime", async () => {
