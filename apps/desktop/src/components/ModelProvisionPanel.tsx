@@ -39,6 +39,7 @@ const STAGE_LABELS: Record<string, string> = {
   queued: "等待执行",
   probing_environment: "探测显卡与环境",
   creating_venv: "创建隔离 Python 环境",
+  downloading_source: "拉取官方模型源码",
   installing_pytorch: "安装 PyTorch 加速运行时",
   installing_dependencies: "安装模型与本地服务依赖",
   downloading_weights: "下载模型权重（断点续传）",

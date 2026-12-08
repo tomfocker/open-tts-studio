@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Callable, TextIO
 
 from tts_api.config import Settings, get_settings
-from tts_api.model_layouts import resolve_indextts2_python
+from tts_api.model_layouts import resolve_indextts2_layout, resolve_indextts2_python
 from tts_api.schemas import SpeechRequest
 
 
@@ -60,7 +60,10 @@ class IndexTts2WorkerClient:
 
     @property
     def worker_script(self) -> Path:
-        return self.settings.workspace_root / "apps" / "api" / "tools" / "indextts2_worker.py"
+        workspace_candidate = self.settings.workspace_root / "apps" / "api" / "tools" / "indextts2_worker.py"
+        if workspace_candidate.is_file():
+            return workspace_candidate
+        return Path(__file__).resolve().parents[2] / "tools" / "indextts2_worker.py"
 
     @property
     def log_path(self) -> Path:
@@ -70,6 +73,9 @@ class IndexTts2WorkerClient:
         environment = os.environ.copy()
         environment["HF_HOME"] = str(self.lazy_pack_root / "models")
         environment["XDG_CACHE_HOME"] = str(self.lazy_pack_root / "models")
+        hf_cache = self.model_dir / "hf_cache"
+        if hf_cache.is_dir():
+            environment["HF_HUB_CACHE"] = str(hf_cache)
         environment["HF_ENDPOINT"] = "https://hf-mirror.com"
         environment["HF_HUB_OFFLINE"] = "1"
         environment["TRANSFORMERS_OFFLINE"] = "1"
@@ -83,10 +89,14 @@ class IndexTts2WorkerClient:
             environment["CUDA_HOME"] = str(cuda_home)
             environment["CUDA_PATH"] = str(cuda_home)
         prepend_paths = [
+            str(self.python_dir / "Lib" / "site-packages" / "torch" / "lib"),
             str(self.python_dir),
             str(self.python_dir / "Scripts"),
             str(self.ffmpeg_dir),
         ]
+        ffmpeg_parent = Path(self.settings.ffmpeg_path).parent
+        if ffmpeg_parent.is_dir():
+            prepend_paths.append(str(ffmpeg_parent))
         if cuda_home is not None:
             prepend_paths.append(str(cuda_home / "bin"))
         environment["PATH"] = os.pathsep.join(prepend_paths + [environment.get("PATH", "")])
@@ -335,6 +345,7 @@ class IndexTts2WorkerClient:
             "model": "indextts2",
             "loaded": loaded,
             "state": "loaded" if loaded else "released",
+            "layout_mode": resolve_indextts2_layout(self.lazy_pack_root).mode,
             "idle_timeout_seconds": idle_timeout,
             "idle_seconds": idle_seconds,
             "release_in_seconds": max(0, idle_timeout - idle_seconds) if loaded and idle_seconds is not None else None,
@@ -420,6 +431,7 @@ def get_indextts2_worker_status(settings: Settings) -> dict:
             "model": "indextts2",
             "loaded": False,
             "state": "released",
+            "layout_mode": resolve_indextts2_layout(settings.indextts2_root).mode,
             "idle_timeout_seconds": settings.indextts2_idle_timeout_seconds,
             "idle_seconds": None,
             "release_in_seconds": None,

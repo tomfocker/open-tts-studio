@@ -14,6 +14,7 @@ API_DIR = Path(__file__).resolve().parents[1]
 if str(API_DIR) not in sys.path:
     sys.path.insert(0, str(API_DIR))
 
+from tts_api.adapters.indextts2_worker import shutdown_indextts2_workers
 from tts_api.adapters.voxcpm2 import shutdown_voxcpm2_services
 from tts_api.config import get_settings
 from tts_api.model_provisioner import (
@@ -70,6 +71,7 @@ def main(argv: list[str] | None = None) -> int:
         finished = runner.run_job(job.id)
     finally:
         shutdown_voxcpm2_services()
+        shutdown_indextts2_workers()
     if finished.status == ProvisionJobStatus.completed:
         print(f"[OpenTTS Provision] SUCCESS: {finished.events[-1].message if finished.events else 'completed'}")
         if finished.smoke_test_audio_url:

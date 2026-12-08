@@ -6,7 +6,11 @@ from tts_api.model_instances import (
     ModelInstanceProfile,
     ModelInstanceStatus,
 )
-from tts_api.model_layouts import resolve_indextts2_python, resolve_voxcpm2_layout
+from tts_api.model_layouts import (
+    INDEXTTS2_REQUIRED_CHECKPOINTS,
+    resolve_indextts2_layout,
+    resolve_voxcpm2_layout,
+)
 
 
 def _path_check(identifier: str, label: str, path: Path | None, must_be_dir: bool = False) -> ModelHealthCheck:
@@ -43,8 +47,14 @@ def _repair_hint(profile: ModelInstanceProfile, status: ModelInstanceStatus, che
         return "未找到 VoxCPM2 Python 运行时；可在模型中心一键安装自管环境，或选择包含 MWAI/python.exe 的懒人包目录。"
     if profile.model_id == "voxcpm2" and failed.id in {"models", "weights"}:
         return "未找到 VoxCPM2 权重目录（需包含 config.json）；可在模型中心一键下载适配，或检查模型目录。"
+    if profile.model_id == "indextts2" and failed.id == "python":
+        return "未找到 IndexTTS2 Python 运行时；可在模型中心一键安装自管环境，或选择包含 WPy64-310110 的旧版懒人包目录。"
+    if profile.model_id == "indextts2" and failed.id == "source":
+        return "未找到 Index-TTS 源码（indextts/infer_v2.py）；可在模型中心一键下载适配，或检查模型目录。"
     if profile.model_id == "indextts2" and failed.id == "checkpoints":
-        return "未找到 checkpoints，请选择完整的 IndexTTS2 目录。"
+        return "未找到完整的 IndexTTS2 核心权重（config.yaml / gpt.pth / s2mel.pth / bpe.model）；可在模型中心一键下载适配。"
+    if profile.model_id == "indextts2" and failed.id == "hf_cache":
+        return "未找到 IndexTTS2 离线辅助权重缓存（checkpoints/hf_cache）；可在模型中心重新校验/补全安装。"
     if profile.model_id == "deepfilternet3":
         return "未找到 DeepFilterNet3 的 config.ini 或 checkpoints，请选择完整的模型目录。"
     if profile.model_id == "mossformer2-se-48k":
@@ -54,14 +64,37 @@ def _repair_hint(profile: ModelInstanceProfile, status: ModelInstanceStatus, che
 
 def _check_indextts2(profile: ModelInstanceProfile) -> list[ModelHealthCheck]:
     root = profile.root_path
-    source = root / "Index-TTS" if root else None
-    python_path = resolve_indextts2_python(root) if root else None
-    return [
+    if root is None:
+        return [
+            _path_check("root", "模型目录", None, must_be_dir=True),
+            _path_check("python", "Python 运行时", None),
+            _path_check("source", "源码目录", None, must_be_dir=True),
+            _path_check("checkpoints", "权重目录", None, must_be_dir=True),
+        ]
+    layout = resolve_indextts2_layout(root)
+    source = root / "Index-TTS"
+    checkpoints = source / "checkpoints"
+    if layout.mode == "legacy_lazy_pack" or (root / "WPy64-310110").exists():
+        return [
+            _path_check("root", "模型目录", root, must_be_dir=True),
+            _path_check("python", "Python 运行时", root / "WPy64-310110" / "python-3.10.11.amd64" / "python.exe"),
+            _path_check("source", "源码目录", source, must_be_dir=True),
+            _path_check("checkpoints", "权重目录", checkpoints, must_be_dir=True),
+        ]
+    missing_checkpoint = next(
+        (checkpoints / name for name in INDEXTTS2_REQUIRED_CHECKPOINTS if not (checkpoints / name).is_file()),
+        None,
+    )
+    checkpoint_target = missing_checkpoint or (checkpoints / "config.yaml")
+    checks = [
         _path_check("root", "模型目录", root, must_be_dir=True),
-        _path_check("python", "Python 运行时", python_path),
-        _path_check("source", "源码目录", source, must_be_dir=True),
-        _path_check("checkpoints", "权重目录", source / "checkpoints" if source else None, must_be_dir=True),
+        _path_check("python", "自管 Python 运行时", layout.python_executable or (root / ".venv" / "Scripts" / "python.exe")),
+        _path_check("source", "Index-TTS 推理源码", source / "indextts" / "infer_v2.py"),
+        _path_check("checkpoints", "IndexTTS2 核心权重", checkpoint_target),
     ]
+    if layout.manifest_path is not None or (root / ".venv").exists():
+        checks.append(_path_check("hf_cache", "离线辅助权重缓存", checkpoints / "hf_cache", must_be_dir=True))
+    return checks
 
 
 def _check_voxcpm2(profile: ModelInstanceProfile) -> list[ModelHealthCheck]:

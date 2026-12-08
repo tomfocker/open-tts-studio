@@ -50,21 +50,31 @@ class IndexTts2Adapter(TtsAdapter):
 
     @property
     def runner_script(self) -> Path:
-        return self.settings.workspace_root / "apps" / "api" / "tools" / "run_indextts2.py"
+        workspace_candidate = self.settings.workspace_root / "apps" / "api" / "tools" / "run_indextts2.py"
+        if workspace_candidate.is_file():
+            return workspace_candidate
+        return Path(__file__).resolve().parents[2] / "tools" / "run_indextts2.py"
 
     def build_environment(self) -> dict[str, str]:
         environment = os.environ.copy()
         environment["HF_HOME"] = str(self.lazy_pack_root / "models")
         environment["XDG_CACHE_HOME"] = str(self.lazy_pack_root / "models")
+        hf_cache = self.model_dir / "hf_cache"
+        if hf_cache.is_dir():
+            environment["HF_HUB_CACHE"] = str(hf_cache)
         environment["HF_ENDPOINT"] = "https://hf-mirror.com"
         environment["HF_HUB_OFFLINE"] = "1"
         environment["TRANSFORMERS_OFFLINE"] = "1"
         environment["PYTHONIOENCODING"] = "utf-8"
         prepend_paths = [
+            str(self.python_dir / "Lib" / "site-packages" / "torch" / "lib"),
             str(self.python_dir),
             str(self.python_dir / "Scripts"),
             str(self.ffmpeg_dir),
         ]
+        ffmpeg_parent = Path(self.settings.ffmpeg_path).parent
+        if ffmpeg_parent.is_dir():
+            prepend_paths.append(str(ffmpeg_parent))
         environment["PATH"] = os.pathsep.join(prepend_paths + [environment.get("PATH", "")])
         return environment
 

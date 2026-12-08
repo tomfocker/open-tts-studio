@@ -361,14 +361,14 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     },
     {
         "name": "install_local_model",
-        "description": "一键在隔离 .venv 中下载适配本地语音模型（当前支持 voxcpm2），自动写入清单、激活并可选执行冒烟合成验证。",
+        "description": "一键在隔离 .venv 中下载适配本地语音模型（当前支持 voxcpm2、indextts2），自动写入清单、激活并可选执行冒烟合成验证。",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "model_id": {
                     "type": "string",
                     "default": "voxcpm2",
-                    "description": "待安装的模型 ID（如 voxcpm2）。",
+                    "description": "待安装的模型 ID（支持 voxcpm2、indextts2）。",
                 },
                 "mirror": {
                     "type": "string",

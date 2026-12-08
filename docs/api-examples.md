@@ -381,9 +381,9 @@ Exposed MCP tools:
 
 Exposed read-only MCP resources: `opentts://status`, `opentts://models`, `opentts://voices`.
 
-## Cross-Environment Local Model Provisioning (Phase A: VoxCPM2)
+## Cross-Environment Local Model Provisioning (VoxCPM2 & IndexTTS2)
 
-On a fresh Windows workstation, you no longer need to hunt for third-party lazy packs. OpenTTS Studio can probe your NVIDIA GPU / CUDA driver / `uv` / disk space, build an isolated per-model `.venv`, install CUDA-matched PyTorch, download official weights with resume support (ModelScope first in China, automatic fallback to HF-Mirror), register and activate the model, and run an end-to-end WAV synthesis smoke test — while protecting any existing legacy `MWAI/api.py` lazy pack from being overwritten.
+On a fresh Windows workstation, you no longer need to hunt for third-party lazy packs. OpenTTS Studio can probe your NVIDIA GPU / CUDA driver / `uv` / disk space, build an isolated per-model `.venv`, install CUDA-matched PyTorch (preferring China NJU/SJTU mirrors with automatic fallback), fetch upstream source & official weights plus offline auxiliary caches (ModelScope / HF-Mirror / official fallback with resume support), register and activate the model, and run an end-to-end WAV synthesis smoke test — while protecting any existing legacy `MWAI/api.py` (VoxCPM2) or `WPy64-310110` (IndexTTS2) lazy pack from being overwritten.
 
 ### Standalone CLI
 
@@ -391,8 +391,9 @@ On a fresh Windows workstation, you no longer need to hunt for third-party lazy 
 # 1. Read-only hardware & catalog probe
 .\apps\api\.venv\Scripts\python.exe apps\api\tools\provision_model.py --probe
 
-# 2. One-command VoxCPM2 install, activation, and smoke synthesis test
+# 2. One-command VoxCPM2 or IndexTTS2 install, activation, and smoke synthesis test
 .\apps\api\.venv\Scripts\python.exe apps\api\tools\provision_model.py voxcpm2 --mirror auto
+.\apps\api\.venv\Scripts\python.exe apps\api\tools\provision_model.py indextts2 --mirror auto
 ```
 
 ### REST API (`/v1/model-provisioning/*`)

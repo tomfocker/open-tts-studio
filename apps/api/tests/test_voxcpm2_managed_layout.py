@@ -9,12 +9,18 @@ from fastapi.testclient import TestClient
 import numpy as np
 
 from tts_api.adapters import voxcpm2 as voxcpm2_module
+from tts_api.adapters.indextts2_worker import IndexTts2WorkerClient
 from tts_api.adapters.voxcpm2 import VoxCpm2ServiceManager
 from tts_api.adapters.whispera_streaming import WhisperaStreamingServiceManager
 from tts_api.config import Settings
 from tts_api.model_health import check_model_instance
 from tts_api.model_instances import ModelInstanceProfile, ModelInstanceStatus, RuntimeType
-from tts_api.model_layouts import resolve_indextts2_python, resolve_voxcpm2_layout
+from tts_api.model_layouts import (
+    INDEXTTS2_REQUIRED_CHECKPOINTS,
+    resolve_indextts2_layout,
+    resolve_indextts2_python,
+    resolve_voxcpm2_layout,
+)
 
 
 def _load_voxcpm2_server_module():
@@ -107,24 +113,99 @@ def test_resolve_voxcpm2_layout_and_health_dual_modes(tmp_path: Path):
     assert incomplete_health.repair_hint is not None
 
 
-def test_indextts2_health_accepts_managed_venv_python(tmp_path: Path):
-    root = tmp_path / "IndexTTS2"
+def _create_managed_indextts2_root(root: Path) -> tuple[Path, Path, Path]:
     venv_python = root / ".venv" / "Scripts" / "python.exe"
     venv_python.parent.mkdir(parents=True, exist_ok=True)
     venv_python.write_text("", encoding="utf-8")
-    (root / "Index-TTS" / "checkpoints").mkdir(parents=True, exist_ok=True)
+    source_dir = root / "Index-TTS"
+    (source_dir / "indextts").mkdir(parents=True, exist_ok=True)
+    (source_dir / "indextts" / "infer_v2.py").write_text("# stub\n", encoding="utf-8")
+    checkpoints = source_dir / "checkpoints"
+    checkpoints.mkdir(parents=True, exist_ok=True)
+    for filename in INDEXTTS2_REQUIRED_CHECKPOINTS:
+        (checkpoints / filename).write_text("stub", encoding="utf-8")
+    hf_cache = checkpoints / "hf_cache"
+    hf_cache.mkdir(parents=True, exist_ok=True)
+    (root / "opentts-managed.json").write_text('{"schema": "opentts-managed-model"}', encoding="utf-8")
+    return venv_python, source_dir, hf_cache
 
-    assert resolve_indextts2_python(root) == venv_python
+
+def test_indextts2_health_accepts_managed_venv_python_and_rejects_incomplete(tmp_path: Path):
+    managed_root = tmp_path / "IndexTTS2-managed"
+    venv_python, _source_dir, hf_cache = _create_managed_indextts2_root(managed_root)
+
+    assert resolve_indextts2_python(managed_root) == venv_python
+    managed_layout = resolve_indextts2_layout(managed_root)
+    assert managed_layout.mode == "managed"
+    assert managed_layout.hf_cache_dir == hf_cache
+
     health = check_model_instance(
         ModelInstanceProfile(
             model_id="indextts2",
             display_name="IndexTTS2",
             runtime_type=RuntimeType.worker_lazy_pack,
-            root_path=root,
+            root_path=managed_root,
             enabled=True,
         )
     )
     assert health.status == ModelInstanceStatus.ready
+
+    # Removing a required checkpoint breaks managed readiness.
+    (managed_root / "Index-TTS" / "checkpoints" / "gpt.pth").unlink()
+    assert resolve_indextts2_layout(managed_root).mode == "incomplete"
+    broken_health = check_model_instance(
+        ModelInstanceProfile(
+            model_id="indextts2",
+            display_name="IndexTTS2",
+            runtime_type=RuntimeType.worker_lazy_pack,
+            root_path=managed_root,
+            enabled=True,
+        )
+    )
+    assert broken_health.status == ModelInstanceStatus.broken
+    assert broken_health.repair_hint is not None
+
+    # Legacy WPy64-310110 pack stays ready without requiring managed manifest.
+    legacy_root = tmp_path / "IndexTTS2-legacy"
+    legacy_python = legacy_root / "WPy64-310110" / "python-3.10.11.amd64" / "python.exe"
+    legacy_python.parent.mkdir(parents=True, exist_ok=True)
+    legacy_python.write_text("", encoding="utf-8")
+    (legacy_root / "Index-TTS" / "checkpoints").mkdir(parents=True, exist_ok=True)
+    assert resolve_indextts2_layout(legacy_root).mode == "legacy_lazy_pack"
+    legacy_health = check_model_instance(
+        ModelInstanceProfile(
+            model_id="indextts2",
+            display_name="IndexTTS2",
+            runtime_type=RuntimeType.worker_lazy_pack,
+            root_path=legacy_root,
+            enabled=True,
+        )
+    )
+    assert legacy_health.status == ModelInstanceStatus.ready
+
+
+def test_indextts2_worker_client_managed_environment_and_status(tmp_path: Path):
+    managed_root = tmp_path / "IndexTTS2-managed"
+    venv_python, _source_dir, hf_cache = _create_managed_indextts2_root(managed_root)
+    ffmpeg_dir = tmp_path / "bundled-ffmpeg"
+    ffmpeg_dir.mkdir(parents=True, exist_ok=True)
+    ffmpeg_exe = ffmpeg_dir / "ffmpeg.exe"
+    ffmpeg_exe.write_text("", encoding="utf-8")
+
+    settings = Settings(
+        workspace_root=tmp_path,
+        indextts2_root=managed_root,
+        ffmpeg_path=str(ffmpeg_exe),
+        task_log_dir=tmp_path / "logs" / "tasks",
+    )
+    client = IndexTts2WorkerClient(settings=settings)
+    assert Path(client.python_executable) == venv_python
+    assert client.worker_script.name == "indextts2_worker.py"
+    assert client.worker_script.is_file()
+    env = client.build_environment()
+    assert env["HF_HUB_CACHE"] == str(hf_cache)
+    assert str(ffmpeg_dir) in env["PATH"]
+    assert client.status()["layout_mode"] == "managed"
 
 
 def test_voxcpm2_service_manager_launches_managed_server_without_legacy_patches(tmp_path: Path, monkeypatch):

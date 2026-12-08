@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import subprocess
+import sys
+import zipfile
 
 from fastapi.testclient import TestClient
 import pytest
@@ -10,6 +13,7 @@ from tts_api.audio import write_sine_wav
 from tts_api.config import Settings, get_settings
 from tts_api.main import create_app
 from tts_api.model_instances import ModelInstanceStatus, get_model_instance
+from tts_api.model_layouts import INDEXTTS2_REQUIRED_CHECKPOINTS
 from tts_api.model_packages import ModelPackageState, get_model_package_store
 from tts_api.model_provisioner import (
     PROVISION_RECIPES,
@@ -21,6 +25,8 @@ from tts_api.model_provisioner import (
     ProvisionJobRequest,
     ProvisionJobStatus,
     ProvisionMirror,
+    _build_source_download_script,
+    _hf_repo_cache_dirname,
     recommend_torch_cuda_index,
     resolve_default_target_dir,
 )
@@ -96,6 +102,14 @@ def test_legacy_pack_protection_and_non_installable_guard(tmp_path: Path):
     assert default_dir2 == settings.storage_root / "models" / "VoxCPM2-managed"
     assert protected2 is True
 
+    # Existing legacy IndexTTS2 pack redirects default target to IndexTTS2-managed.
+    idx_recipe = PROVISION_RECIPES["indextts2"]
+    legacy_idx_dir = settings.storage_root / "models" / "IndexTTS2"
+    (legacy_idx_dir / "WPy64-310110").mkdir(parents=True, exist_ok=True)
+    idx_default_dir, idx_protected = resolve_default_target_dir(idx_recipe, settings)
+    assert idx_default_dir == settings.storage_root / "models" / "IndexTTS2-managed"
+    assert idx_protected is True
+
     store = ModelProvisionJobStore(tmp_path / "config" / "model-provisions.json")
     runner = ModelProvisionRunner(
         store,
@@ -104,13 +118,15 @@ def test_legacy_pack_protection_and_non_installable_guard(tmp_path: Path):
         start_worker=False,
     )
 
-    # Explicit targeting of a legacy pack is refused.
+    # Explicit targeting of either legacy pack is refused.
     with pytest.raises(ProvisionError, match="懒人包"):
         runner.enqueue(ProvisionJobRequest(model_id="voxcpm2", target_dir=str(legacy_dir)))
+    with pytest.raises(ProvisionError, match="懒人包"):
+        runner.enqueue(ProvisionJobRequest(model_id="indextts2", target_dir=str(legacy_idx_dir)))
 
-    # Non-installable Phase B/C models are refused cleanly.
-    with pytest.raises(ProvisionError, match="Phase B"):
-        runner.enqueue(ProvisionJobRequest(model_id="indextts2"))
+    # Non-installable Phase C model is refused cleanly.
+    with pytest.raises(ProvisionError, match="Phase C"):
+        runner.enqueue(ProvisionJobRequest(model_id="gptsovits"))
 
 
 def test_provision_runner_end_to_end_install_activate_and_smoke_test(tmp_path: Path, monkeypatch):
@@ -204,6 +220,121 @@ def test_provision_runner_end_to_end_install_activate_and_smoke_test(tmp_path: P
     assert instance.root_path is not None and instance.root_path.resolve() == target_dir.resolve()
 
 
+def test_provision_runner_indextts2_end_to_end_source_checkpoints_hf_cache_and_smoke(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("OPEN_TTS_SETTINGS_FILE", str(tmp_path / "config" / "settings.json"))
+    monkeypatch.setenv("OPEN_TTS_MODEL_PACKAGES_FILE", str(tmp_path / "config" / "model-packages.json"))
+    monkeypatch.setenv("OPEN_TTS_MODEL_STORE_ROOT", str(tmp_path / "models"))
+    monkeypatch.setenv("OPEN_TTS_OUTPUT_DIR", str(tmp_path / "outputs"))
+    get_settings.cache_clear()
+    settings = _make_settings(tmp_path)
+    store = ModelProvisionJobStore(tmp_path / "config" / "model-provisions.json")
+    recorded_commands: list[list[str]] = []
+
+    def fake_command_runner(cmd: list[str], cwd: Path, _env: dict[str, str], _log_file: Path, _job_id: str) -> None:
+        recorded_commands.append(cmd)
+        if len(cmd) >= 2 and cmd[1] == "venv":
+            venv_python = cwd / ".venv" / "Scripts" / "python.exe"
+            venv_python.parent.mkdir(parents=True, exist_ok=True)
+            venv_python.write_text("", encoding="utf-8")
+        elif len(cmd) >= 3 and cmd[1] == "-c" and "archive_urls" in cmd[2]:
+            source_dir = cwd / "Index-TTS"
+            (source_dir / "indextts").mkdir(parents=True, exist_ok=True)
+            (source_dir / "indextts" / "infer_v2.py").write_text("# stub\n", encoding="utf-8")
+        elif len(cmd) >= 3 and cmd[1] == "-c" and "aux_hf_files" in cmd[2]:
+            checkpoints = cwd / "Index-TTS" / "checkpoints"
+            checkpoints.mkdir(parents=True, exist_ok=True)
+            for filename in INDEXTTS2_REQUIRED_CHECKPOINTS:
+                (checkpoints / filename).write_text("stub", encoding="utf-8")
+            hf_cache = checkpoints / "hf_cache"
+            for repo_id, _fn in PROVISION_RECIPES["indextts2"].aux_hf_files:
+                (hf_cache / _hf_repo_cache_dirname(repo_id) / "snapshots" / "main").mkdir(parents=True, exist_ok=True)
+
+    def fake_smoke_tester(recipe, target_dir: Path, active_settings: Settings) -> SpeechResult:
+        wav_path = active_settings.output_dir / "indextts2-smoke.wav"
+        wav_path.parent.mkdir(parents=True, exist_ok=True)
+        write_sine_wav(wav_path, duration_seconds=0.8)
+        return SpeechResult(
+            id="smoke-idx-1",
+            model=recipe.model_id,
+            voice="default",
+            format="wav",
+            audio_url="/outputs/indextts2-smoke.wav",
+            file_path=str(wav_path),
+            duration_seconds=0.8,
+            sample_rate=22050,
+        )
+
+    runner = ModelProvisionRunner(
+        store,
+        settings_provider=lambda: settings,
+        env_detector=_fake_cuda_env,
+        command_runner=fake_command_runner,
+        smoke_tester=fake_smoke_tester,
+        start_worker=False,
+    )
+
+    queued = runner.enqueue(
+        ProvisionJobRequest(
+            model_id="indextts2",
+            mirror=ProvisionMirror.auto,
+            device=ProvisionDevice.auto,
+            activate=True,
+            run_smoke_test=True,
+        )
+    )
+    finished = runner.run_job(queued.id)
+    assert finished.status == ProvisionJobStatus.completed, f"failed: {finished.error}"
+    assert finished.progress_percent == 100
+    assert finished.torch_index == "cu124"
+    assert finished.smoke_test_audio_url == "/outputs/indextts2-smoke.wav"
+
+    # 5 commands: venv (3.10) + source archive + torch cu124 + inference deps + weights+aux_hf_cache
+    assert len(recorded_commands) == 5
+    assert "3.10" in recorded_commands[0]
+    assert "archive_urls" in recorded_commands[1][2]
+    assert "https://mirrors.nju.edu.cn/pytorch/whl/cu124" in recorded_commands[2]
+    assert "transformers==4.52.1" in recorded_commands[3]
+    assert "facebook/w2v-bert-2.0" in recorded_commands[4][2]
+
+    target_dir = Path(finished.target_dir)
+    manifest = json.loads((target_dir / "opentts-managed.json").read_text(encoding="utf-8"))
+    assert manifest["model_id"] == "indextts2"
+    assert Path(manifest["source_dir"]) == target_dir / "Index-TTS"
+    assert Path(manifest["aux_hf_cache_dir"]) == target_dir / "Index-TTS" / "checkpoints" / "hf_cache"
+
+    packages = [item for item in get_model_package_store(settings).list() if item.model_id == "indextts2"]
+    assert len(packages) == 1
+    assert packages[0].state == ModelPackageState.stable
+
+    instance = get_model_instance("indextts2", settings=get_settings())
+    assert instance.status == ModelInstanceStatus.ready
+    assert instance.root_path is not None and instance.root_path.resolve() == target_dir.resolve()
+
+
+def test_source_download_script_extracts_local_zip_and_preserves_checkpoints(tmp_path: Path):
+    archive = tmp_path / "index-tts-main.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("index-tts-main/indextts/infer_v2.py", "# upstream infer_v2\n")
+        zf.writestr("index-tts-main/examples/voice_01.wav", b"RIFFdemo")
+
+    source_dir = tmp_path / "IndexTTS2" / "Index-TTS"
+    # Pre-existing checkpoints must not be wiped during source extraction.
+    existing_ckpt = source_dir / "checkpoints" / "gpt.pth"
+    existing_ckpt.parent.mkdir(parents=True, exist_ok=True)
+    existing_ckpt.write_bytes(b"keep-me")
+
+    script = _build_source_download_script(
+        archive_urls=[archive.resolve().as_uri()],
+        source_dir=source_dir,
+        source_marker="indextts/infer_v2.py",
+    )
+    completed = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=False)
+    assert completed.returncode == 0, completed.stderr or completed.stdout
+    assert (source_dir / "indextts" / "infer_v2.py").is_file()
+    assert (source_dir / "examples" / "voice_01.wav").read_bytes() == b"RIFFdemo"
+    assert existing_ckpt.read_bytes() == b"keep-me"
+
+
 def test_provision_failure_cancel_retry_and_restart_recovery(tmp_path: Path):
     settings = _make_settings(tmp_path)
     jobs_file = tmp_path / "config" / "model-provisions.json"
@@ -284,7 +415,8 @@ def test_provisioning_rest_and_mcp_endpoints(tmp_path: Path, monkeypatch):
         assert cat_resp.status_code == 200
         by_id = {item["model_id"]: item for item in cat_resp.json()}
         assert by_id["voxcpm2"]["installable"] is True
-        assert by_id["indextts2"]["installable"] is False
+        assert by_id["indextts2"]["installable"] is True
+        assert by_id["gptsovits"]["installable"] is False
 
         # REST create -> get -> cancel -> retry
         created = client.post(
