@@ -1,0 +1,950 @@
+/* ============================================================================
+   OpenTTS Studio · 成果中心工作台 — Vinyl Studio v3.2 独立全新重写
+   100% 共享主站柔雾云瓷日光 × 深邃星云暗夜 × 5 套限定主题色 Token
+   ============================================================================ */
+
+.assetCenterWorkspace {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  overflow: hidden;
+  color: var(--text);
+  background: transparent;
+  box-sizing: border-box;
+}
+
+.assetCenterWorkspace *,
+.assetCenterWorkspace *::before,
+.assetCenterWorkspace *::after {
+  box-sizing: border-box;
+}
+
+.assetCenterWorkspace .srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* 顶栏 */
+.assetCenterHeader {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface-card);
+  box-shadow: var(--inner);
+}
+
+.assetCenterHeading {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.assetCenterHeadingIcon {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-dark);
+}
+
+.assetCenterHeading h1 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+.assetCenterHeaderActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.assetCenterHeaderActions .pathPickButton,
+.assetCenterQueueButton,
+.assetCenterReturnButton {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  box-shadow: var(--inner);
+  transition: transform 150ms var(--vs-spring), border-color 150ms ease, color 150ms ease, background 150ms ease;
+}
+
+.assetCenterHeaderActions button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--accent-border);
+  color: var(--accent-dark);
+  background: var(--surface-control-hover);
+}
+
+.assetCenterQueueButton.attention {
+  border-color: rgba(217, 155, 58, 0.38);
+  background: rgba(217, 155, 58, 0.11);
+  color: #a86214;
+}
+
+:root[data-theme="dark"] .assetCenterQueueButton.attention {
+  color: #f6d8a8;
+}
+
+.assetCenterQueueButton em {
+  font-style: normal;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #ffffff;
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 800;
+  display: inline-grid;
+  place-items: center;
+}
+
+.assetCenterQueueButton.attention em {
+  background: #d96b38;
+}
+
+/* 顶部 4 张概览指标卡 */
+.assetCenterSummary {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.assetCenterSummary button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 15px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: var(--surface-card);
+  color: var(--text);
+  cursor: pointer;
+  box-shadow: var(--inner);
+  transition: transform 160ms var(--vs-spring), border-color 150ms ease, background 150ms ease;
+}
+
+.assetCenterSummary button:hover {
+  transform: translateY(-1px);
+  border-color: var(--accent-border);
+}
+
+.assetCenterSummary button.active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  box-shadow: 0 6px 14px -8px var(--accent-glow), var(--inner);
+}
+
+.assetCenterSummary button.attention:not(.active) {
+  border-color: rgba(217, 155, 58, 0.34);
+}
+
+.assetCenterSummary span {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.assetCenterSummary button.active span {
+  color: var(--accent-dark);
+}
+
+.assetCenterSummary strong {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 19px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.assetCenterSummary button.active strong {
+  color: var(--accent-dark);
+}
+
+/* 三栏主体：左筛选(228px) + 中成果列表(1fr) + 右预览详情舱(346px) */
+.assetCenterLayout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 228px minmax(0, 1fr) 346px;
+  gap: 12px;
+  overflow: hidden;
+}
+
+.assetCenterFilters,
+.assetCenterListPanel,
+.assetCenterInspector {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 13px 14px;
+  border-radius: 15px;
+  border: 1px solid var(--line);
+  background: var(--surface-card);
+  box-shadow: var(--inner);
+  overflow: hidden;
+}
+
+.assetCenterFilters,
+.assetCenterInspector {
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+/* 左栏筛选 */
+.assetFilterHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.assetFilterHeading strong {
+  font-size: 13.5px;
+  font-weight: 800;
+}
+
+.assetFilterHeadingActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.assetFilterActiveHint {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.assetFilterToggle {
+  display: none;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--text);
+  font-size: 11.5px;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.assetFilterHeadingActions > button:not(.assetFilterToggle) {
+  border: 0;
+  background: transparent;
+  color: var(--accent-dark);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.assetCenterSearch {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text-muted);
+}
+
+:root[data-theme="dark"] .assetCenterSearch {
+  background: var(--surface-well);
+}
+
+.assetCenterSearch input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  outline: none;
+}
+
+.assetCenterSearchClear {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.assetFilterGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.assetFilterGroup > span {
+  margin-bottom: 2px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.assetFilterGroup > button {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  text-align: left;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.assetFilterGroup > button:hover {
+  background: var(--surface-well);
+  color: var(--text);
+}
+
+.assetFilterGroup > button.active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.assetFilterGroup > button strong {
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assetFilterGroup > button.active strong {
+  font-weight: 700;
+}
+
+.assetFilterGroup > button em {
+  font-style: normal;
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 11px;
+  opacity: 0.78;
+}
+
+.assetSourceDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  margin: auto;
+  background: var(--accent);
+}
+
+/* 中栏成果列表 */
+.assetCenterListHeader {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.assetCenterListHeader > div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.assetCenterListHeader strong {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.assetCenterListHeader span {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.assetListSelectAll {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.assetListSelectAll input {
+  accent-color: var(--accent);
+}
+
+.assetCenterBatchBar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent-dark);
+}
+
+.assetCenterBatchBar .pathPickButton {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 11.5px;
+}
+
+.assetCenterTextButton {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.assetCenterRows {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 2px;
+  scrollbar-width: thin;
+}
+
+.assetDateGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.assetDateGroupHeader {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.assetDateGroupHeader:hover {
+  background: var(--surface-well);
+}
+
+.assetDateGroup.collapsed .assetDateGroupHeader svg {
+  transform: rotate(-90deg);
+}
+
+.assetDateGroupHeader strong {
+  font-size: 12px;
+  color: var(--text);
+}
+
+.assetDateGroupHeader span {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.assetCenterRow {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1.4fr) auto auto 32px;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  transition: border-color 140ms ease, background 140ms ease, transform 150ms var(--vs-spring);
+}
+
+.assetCenterRow:hover {
+  border-color: var(--accent-border);
+  background: var(--surface-control-hover);
+}
+
+.assetCenterRow.current {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.assetCenterRow.missing {
+  opacity: 0.72;
+}
+
+.assetRowCheckbox {
+  display: grid;
+  place-items: center;
+}
+
+.assetRowCheckbox input {
+  accent-color: var(--accent);
+}
+
+.assetCenterRowMain {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.assetResultKindIcon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.assetCenterRowMain > span:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.assetCenterRowMain strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assetCenterRowMain small {
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assetCenterRowTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.assetCenterRowTags .taskSourceTag,
+.assetCenterRowTags .taskResultKindTag,
+.assetCenterRowTags .taskResultRelationTag {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.assetCenterRowMeta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.assetCenterRowMeta time {
+  font-family: "JetBrains Mono", Consolas, monospace;
+}
+
+.assetRowOpenButton {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.assetRowOpenButton:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  color: var(--accent-dark);
+}
+
+.assetRowOpenButton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.assetCenterEmpty,
+.assetInspectorEmpty {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 7px;
+  padding: 28px 18px;
+  color: var(--text-muted);
+}
+
+.assetCenterEmpty strong,
+.assetInspectorEmpty strong {
+  font-size: 14px;
+  color: var(--text);
+}
+
+.assetCenterEmpty span,
+.assetInspectorEmpty span {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* 右栏详情预览舱 */
+.assetInspectorHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.assetInspectorHeader > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.assetInspectorHeader > div:first-child > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.assetInspectorHeader span {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.assetInspectorHeader strong {
+  font-size: 13.5px;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assetInspectorBackButton {
+  display: none;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--text);
+  font-size: 11.5px;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.assetInspectorHeaderActions em {
+  font-style: normal;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(217, 155, 58, 0.14);
+  color: #a86214;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.assetInspectorPreview {
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+}
+
+.assetInspectorPreview audio,
+.assetInspectorPreview video {
+  width: 100%;
+  border-radius: 9px;
+}
+
+.assetInspectorPreviewEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  padding: 16px 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.assetInspectorText {
+  margin: 0;
+  max-height: 110px;
+  overflow-y: auto;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--surface-well);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+.assetInspectorMeta {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.assetInspectorMeta > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.assetInspectorMeta > div:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.assetInspectorMeta dt {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.assetInspectorMeta dd {
+  margin: 0;
+  font-weight: 600;
+  color: var(--text);
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assetMetaAttention {
+  color: #c96f1d !important;
+}
+
+.assetInspectorActions {
+  margin-top: auto;
+  display: grid;
+  gap: 7px;
+}
+
+.assetInspectorActions button {
+  width: 100%;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.assetInspectorDelete {
+  color: #cf3e3e !important;
+  border-color: rgba(220, 76, 76, 0.30) !important;
+}
+
+/* 电子书章节成果预览 */
+.ebookInspectorPreview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ebookInspectorBook {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.ebookInspectorBook > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ebookInspectorBook strong {
+  font-size: 13px;
+}
+
+.ebookInspectorBook span {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.ebookInspectorChapterList {
+  max-height: 120px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ebookInspectorChapterList > button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--text);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ebookInspectorChapterList > button.active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.ebookInspectorChapterDetail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ebookInspectorChapterDetail > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ebookInspectorSegments {
+  max-height: 150px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ebookInspectorSegments article {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: var(--panel-strong);
+  font-size: 11.5px;
+}
+
+.ebookInspectorSegments p {
+  margin: 2px 0 0;
+  color: var(--text);
+}
+
+@media (max-width: 1160px) {
+  .assetCenterLayout {
+    grid-template-columns: 204px minmax(0, 1fr);
+  }
+
+  .assetCenterInspector {
+    grid-column: 1 / -1;
+    max-height: 300px;
+  }
+}
+
+@media (max-width: 780px) {
+  .assetCenterSummary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .assetCenterLayout {
+    grid-template-columns: 1fr;
+  }
+
+  .assetFilterToggle,
+  .assetInspectorBackButton {
+    display: inline-flex;
+  }
+
+  .assetCenterFilters:not(.isOpen) .assetFilterGroup {
+    display: none;
+  }
+}

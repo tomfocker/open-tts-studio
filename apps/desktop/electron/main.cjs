@@ -272,7 +272,7 @@ async function createWindow() {
     show: false,
     title: "OpenTTS Studio",
     frame: false,
-    backgroundColor: "#e7edf2",
+    backgroundColor: "#edf1f8",
     webPreferences: {
       contextIsolation: true,
       preload: path.join(__dirname, "preload.cjs")

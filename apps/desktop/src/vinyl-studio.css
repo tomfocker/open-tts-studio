@@ -1,0 +1,2190 @@
+/* ============================================================================
+   OpenTTS Studio · Vinyl Studio v3.2 (Soft Tactile Vinyl)
+   回归单焦点柔雾高级和谐感 × 透明 3D 潮玩公仔 × 轻盈克制动感
+   ============================================================================ */
+
+:root {
+  --vs-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --vs-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* 日光柔雾云瓷：与原版同样温润耐看，提亮去灰更清透 */
+  --app-bg: #e9eff5;
+  --panel: rgba(247, 250, 253, 0.90);
+  --panel-strong: #ffffff;
+  --surface-panel: rgba(246, 249, 253, 0.90);
+  --surface-card: rgba(255, 255, 255, 0.78);
+  --surface-control: rgba(255, 255, 255, 0.86);
+  --surface-control-hover: #ffffff;
+  --surface-well: rgba(232, 239, 247, 0.72);
+  --surface-stage: rgba(242, 246, 251, 0.76);
+  --vs-dot: rgba(60, 82, 108, 0.055);
+  --vs-stage-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.76) 0%, rgba(237, 243, 250, 0.78) 100%);
+  --vs-vinyl-bg: repeating-radial-gradient(circle at center, #f6f9fc 0px, #f6f9fc 3px, #dfe7f1 4px, #dfe7f1 6px);
+  --vs-vinyl-border: rgba(83, 108, 136, 0.22);
+  --vs-holo-bg: rgba(255, 255, 255, 0.88);
+  --vs-holo-glare: rgba(255, 255, 255, 0.75);
+
+  --text: #1f2b3b;
+  --muted: #5a6a7e;
+  --text-muted: #8292a6;
+  --line: rgba(74, 96, 120, 0.13);
+  --border-subtle: rgba(74, 96, 120, 0.11);
+  --border-strong: rgba(74, 96, 120, 0.20);
+  --shadow: 0 14px 34px -16px rgba(48, 68, 92, 0.16);
+  --shadow-soft: 0 8px 20px -12px rgba(48, 68, 92, 0.12);
+  --inner: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+
+  /* 默认品牌同源：清透星海青蓝（克制低噪） */
+  --accent: #3d82d6;
+  --accent-2: #35b4d9;
+  --accent-3: #6c72e0;
+  --accent-dark: #255ea8;
+  --accent-deep: #245ca6;
+  --accent-soft: #e7f1fd;
+  --accent-muted: #c9dff9;
+  --accent-border: rgba(61, 130, 214, 0.34);
+  --accent-glow: rgba(61, 130, 214, 0.24);
+  --accent-grad: linear-gradient(135deg, #3ba8dc 0%, #3d7ed6 100%);
+  --accent-contrast: #ffffff;
+  --accent-focus: color-mix(in srgb, var(--accent) 44%, transparent);
+
+  /* 统一现代中英混排字体栈 */
+  font-family: "Inter", "Segoe UI Variable", "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+}
+
+/* 暗夜星云展柜（深邃温润石板蓝，零刺眼荧光） */
+:root[data-theme="dark"] {
+  --app-bg: #10151d;
+  --panel: rgba(24, 31, 42, 0.90);
+  --panel-strong: #1d2635;
+  --surface-panel: rgba(23, 30, 41, 0.92);
+  --surface-card: rgba(31, 40, 54, 0.86);
+  --surface-control: #222c3c;
+  --surface-control-hover: #2a364a;
+  --surface-well: #141a24;
+  --surface-stage: #151c27;
+  --vs-dot: rgba(255, 255, 255, 0.045);
+  --vs-stage-bg: linear-gradient(155deg, rgba(28, 37, 52, 0.84) 0%, rgba(19, 25, 36, 0.90) 100%);
+  --vs-vinyl-bg: repeating-radial-gradient(circle at center, #222b3b 0px, #222b3b 3px, #151b26 4px, #151b26 6px);
+  --vs-vinyl-border: rgba(186, 204, 226, 0.16);
+  --vs-holo-bg: rgba(30, 39, 54, 0.90);
+  --vs-holo-glare: rgba(255, 255, 255, 0.22);
+
+  --text: #edf2f8;
+  --muted: #b0bed2;
+  --text-muted: #8b9bb3;
+  --line: rgba(186, 204, 226, 0.11);
+  --border-subtle: rgba(186, 204, 226, 0.10);
+  --border-strong: rgba(186, 204, 226, 0.19);
+  --shadow: 0 20px 44px -16px rgba(0, 0, 0, 0.56);
+  --shadow-soft: 0 10px 26px -14px rgba(0, 0, 0, 0.42);
+  --inner: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+}
+
+/* 5 套克制耐看的低噪限定主题色（浅色温润、暗色通透） */
+:root[data-accent="azure"] {
+  --accent: #3d82d6;
+  --accent-2: #35b4d9;
+  --accent-3: #6c72e0;
+  --accent-dark: #245ca3;
+  --accent-deep: #245aa0;
+  --accent-soft: #e6f1fc;
+  --accent-muted: #c7dff9;
+  --accent-border: rgba(61, 130, 214, 0.34);
+  --accent-glow: rgba(61, 130, 214, 0.24);
+  --accent-grad: linear-gradient(135deg, #3ea7db 0%, #3d7ed6 100%);
+}
+:root[data-theme="dark"][data-accent="azure"] {
+  --accent: #68a4f0;
+  --accent-2: #58c9e8;
+  --accent-3: #8f98f5;
+  --accent-dark: #a6cbff;
+  --accent-deep: #2e67b0;
+  --accent-soft: rgba(104, 164, 240, 0.17);
+  --accent-muted: rgba(104, 164, 240, 0.28);
+  --accent-border: rgba(104, 164, 240, 0.40);
+  --accent-glow: rgba(104, 164, 240, 0.28);
+}
+
+:root[data-accent="emerald"] {
+  --accent: #39a874;
+  --accent-2: #38b89a;
+  --accent-3: #2ea3b0;
+  --accent-dark: #257a52;
+  --accent-deep: #267d54;
+  --accent-soft: #e6f6ee;
+  --accent-muted: #c2ebd6;
+  --accent-border: rgba(57, 168, 116, 0.34);
+  --accent-glow: rgba(57, 168, 116, 0.24);
+  --accent-grad: linear-gradient(135deg, #47ba82 0%, #2f966a 100%);
+}
+:root[data-theme="dark"][data-accent="emerald"] {
+  --accent: #5ece96;
+  --accent-2: #5bd6b8;
+  --accent-3: #4dc5d4;
+  --accent-dark: #9be8c0;
+  --accent-deep: #297a54;
+  --accent-soft: rgba(94, 206, 150, 0.17);
+  --accent-muted: rgba(94, 206, 150, 0.28);
+  --accent-border: rgba(94, 206, 150, 0.40);
+  --accent-glow: rgba(94, 206, 150, 0.28);
+}
+
+:root[data-accent="violet"] {
+  --accent: #7a66d2;
+  --accent-2: #7684e0;
+  --accent-3: #b06cd4;
+  --accent-dark: #5642ab;
+  --accent-deep: #5a46b0;
+  --accent-soft: #efecfc;
+  --accent-muted: #dad2f7;
+  --accent-border: rgba(122, 102, 210, 0.34);
+  --accent-glow: rgba(122, 102, 210, 0.24);
+  --accent-grad: linear-gradient(135deg, #877be0 0%, #6f58c7 100%);
+}
+:root[data-theme="dark"][data-accent="violet"] {
+  --accent: #a695f0;
+  --accent-2: #9ba8f5;
+  --accent-3: #ce95eb;
+  --accent-dark: #d4c9ff;
+  --accent-deep: #5e4ab3;
+  --accent-soft: rgba(166, 149, 240, 0.17);
+  --accent-muted: rgba(166, 149, 240, 0.28);
+  --accent-border: rgba(166, 149, 240, 0.40);
+  --accent-glow: rgba(166, 149, 240, 0.28);
+}
+
+:root[data-accent="amber"] {
+  --accent: #d48238;
+  --accent-2: #e3a24b;
+  --accent-3: #cf6b51;
+  --accent-dark: #9c571c;
+  --accent-deep: #b06420;
+  --accent-soft: #fbf1e4;
+  --accent-muted: #f2d9ba;
+  --accent-border: rgba(212, 130, 56, 0.36);
+  --accent-glow: rgba(212, 130, 56, 0.24);
+  --accent-grad: linear-gradient(135deg, #e09644 0%, #c97228 100%);
+}
+:root[data-theme="dark"][data-accent="amber"] {
+  --accent: #e8a75e;
+  --accent-2: #f2c27c;
+  --accent-3: #e38c76;
+  --accent-dark: #ffd6a5;
+  --accent-deep: #9c5c1f;
+  --accent-soft: rgba(232, 167, 94, 0.17);
+  --accent-muted: rgba(232, 167, 94, 0.28);
+  --accent-border: rgba(232, 167, 94, 0.40);
+  --accent-glow: rgba(232, 167, 94, 0.28);
+}
+
+:root[data-accent="rose"] {
+  --accent: #cf5e7d;
+  --accent-2: #e07a95;
+  --accent-3: #9e6ec9;
+  --accent-dark: #9c3856;
+  --accent-deep: #b04364;
+  --accent-soft: #fbeaef;
+  --accent-muted: #f2ccd8;
+  --accent-border: rgba(207, 94, 125, 0.34);
+  --accent-glow: rgba(207, 94, 125, 0.24);
+  --accent-grad: linear-gradient(135deg, #dc718e 0%, #c24d6e 100%);
+}
+:root[data-theme="dark"][data-accent="rose"] {
+  --accent: #ea8ca6;
+  --accent-2: #f4a8be;
+  --accent-3: #bd95e3;
+  --accent-dark: #ffc8d8;
+  --accent-deep: #9c405b;
+  --accent-soft: rgba(234, 140, 166, 0.17);
+  --accent-muted: rgba(234, 140, 166, 0.28);
+  --accent-border: rgba(234, 140, 166, 0.40);
+  --accent-glow: rgba(234, 140, 166, 0.28);
+}
+
+/* 等宽数字防抖动 */
+.timeReadout,
+.elapsedTimer b,
+.sliderField strong,
+.metricHeader strong,
+.inspectorRows strong,
+.editorFoot,
+.voiceLibraryCount,
+.resultMeta,
+.vinylScopeRibbonMeta {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ============================================================================
+   背景与主容器（温润云雾 + 极淡微点阵，零硬边杂讯）
+   ============================================================================ */
+body {
+  background-color: var(--app-bg);
+  background-image:
+    radial-gradient(circle at 12% 0%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 40%),
+    radial-gradient(var(--vs-dot) 1.1px, transparent 1.1px);
+  background-size: 100% 100%, 22px 22px;
+}
+
+:root[data-theme="dark"] body {
+  background-color: var(--app-bg);
+  background-image:
+    radial-gradient(circle at 12% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 42%),
+    radial-gradient(var(--vs-dot) 1.1px, transparent 1.1px);
+  background-size: 100% 100%, 22px 22px;
+}
+
+.studioShell {
+  padding: 12px 14px 14px;
+  grid-template-rows: 62px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.desktopTopbar,
+:root:not([data-theme="dark"]) .leftRail,
+:root:not([data-theme="dark"]) .rightRail,
+:root:not([data-theme="dark"]) .mainStage,
+:root[data-theme="dark"] .desktopTopbar,
+:root[data-theme="dark"] .leftRail,
+:root[data-theme="dark"] .rightRail,
+:root[data-theme="dark"] .mainStage {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface-panel);
+  box-shadow: var(--shadow-soft), var(--inner);
+}
+
+.desktopTopbar {
+  padding: 0 14px;
+  border-radius: 14px;
+}
+
+/* 统一输入区域与面板材质，消除灰蓝脏凹槽感 */
+.controlPrompt,
+.targetText,
+:root:not([data-theme="dark"]) .editorDock textarea,
+:root:not([data-theme="dark"]) .controlPanel textarea {
+  border: 1px solid var(--line) !important;
+  border-radius: 12px !important;
+  background: rgba(255, 255, 255, 0.80) !important;
+  box-shadow: inset 0 1px 2px rgba(48, 68, 92, 0.05) !important;
+  color: var(--text) !important;
+  transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
+}
+
+.controlPrompt:focus,
+.targetText:focus,
+:root:not([data-theme="dark"]) .editorDock textarea:focus,
+:root:not([data-theme="dark"]) .controlPanel textarea:focus {
+  border-color: var(--accent-border) !important;
+  background: #ffffff !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent) !important;
+}
+
+:root[data-theme="dark"] .controlPrompt,
+:root[data-theme="dark"] .targetText {
+  border: 1px solid var(--line) !important;
+  border-radius: 12px !important;
+  background: var(--surface-well) !important;
+}
+
+/* ============================================================================
+   顶部品牌图标与柔雾果冻导航岛
+   ============================================================================ */
+.brandGlyph {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: linear-gradient(145deg, #12203f, #1d3169) !important;
+  box-shadow: 0 6px 14px -6px rgba(18, 32, 63, 0.45), inset 0 1px 1px rgba(255, 255, 255, 0.22) !important;
+  color: #ffffff;
+}
+
+.brandMark strong {
+  font-size: 16.5px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.brandStudioBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.brandMark span:not(.brandNameFull):not(.brandNameCompact):not(.brandStudioBadge) {
+  margin-top: 1px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.workbenchNav,
+:root[data-theme="dark"] .workbenchNav {
+  min-height: 40px;
+  padding: 3.5px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  box-shadow: none;
+}
+
+/* 宽屏无需滚动时彻底收起两端灰掉的左右箭头，让顶栏导航岛更居中对称 */
+.workbenchNavScroll:disabled {
+  display: none !important;
+}
+
+.workbenchNavButton {
+  min-height: 31px;
+  padding: 0 11px;
+  border-radius: 9.5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.workbenchNavButton:hover:not(:disabled),
+:root[data-theme="dark"] .workbenchNavButton:hover:not(:disabled) {
+  color: var(--text);
+  background: color-mix(in srgb, var(--panel-strong) 55%, transparent);
+}
+
+/* 柔雾浅底 + 深色主题字（克制高级，不抢主按钮风头！） */
+.workbenchNavButton.active,
+:root[data-theme="dark"] .workbenchNavButton.active {
+  color: var(--accent-dark) !important;
+  font-weight: 700;
+  background: transparent !important;
+}
+
+.workbenchNavButton.active svg {
+  animation: vsIconPop 340ms var(--vs-spring);
+}
+
+@keyframes vsIconPop {
+  0% { transform: scale(0.8) rotate(-8deg); }
+  65% { transform: scale(1.14) rotate(3deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+
+.workbenchNavIndicator,
+:root[data-accent] .workbenchNavIndicator,
+:root[data-theme="dark"] .workbenchNavIndicator,
+:root[data-theme="dark"][data-accent] .workbenchNavIndicator {
+  border: 1px solid var(--accent-border) !important;
+  border-radius: 9.5px !important;
+  background: var(--accent-soft) !important;
+  box-shadow: 0 4px 12px -6px var(--accent-glow), var(--inner) !important;
+  transition: transform 340ms var(--vs-spring), width 340ms var(--vs-spring), opacity 180ms ease !important;
+}
+
+/* 顶栏状态徽章：1440px 优雅显示「● 在线」而非孤零零一颗圆点空盒 */
+.topStatus,
+:root[data-theme="dark"] .topStatus {
+  height: 34px !important;
+  min-width: 34px !important;
+  border-radius: 10px !important;
+  border: 1px solid var(--line) !important;
+  background: var(--surface-well) !important;
+  box-shadow: none !important;
+  padding: 0 10px !important;
+  gap: 6px !important;
+}
+
+@media (max-width: 1560px) and (min-width: 1200px) {
+  .topStatus {
+    width: auto !important;
+    padding: 0 10px !important;
+  }
+
+  .topStatus > span:not(.statusDot) {
+    display: inline !important;
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+    color: var(--muted) !important;
+    white-space: nowrap;
+  }
+
+  .topStatus > code {
+    display: none !important;
+  }
+}
+
+/* 柔润微质感工具按钮（去掉旧版斜光溢影与厚底唇，严格统一尺寸与视觉权重） */
+.toolButton,
+.dockButton,
+.secondaryAction,
+.voiceImportButton,
+.voiceManageButton,
+.pathPickButton,
+:root[data-theme="dark"] .toolButton,
+:root[data-theme="dark"] .dockButton,
+:root[data-theme="dark"] .secondaryAction,
+:root[data-theme="dark"] .voiceImportButton,
+:root[data-theme="dark"] .voiceManageButton,
+:root[data-theme="dark"] .pathPickButton {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-control);
+  color: var(--text);
+  box-shadow: 0 2px 6px -3px rgba(32, 50, 74, 0.10), var(--inner);
+  transition: transform 150ms var(--vs-spring), box-shadow 150ms ease, border-color 150ms ease, color 150ms ease, background 150ms ease;
+}
+
+.toolButton::after {
+  display: none !important;
+}
+
+.toolButton:hover:not(:disabled),
+.dockButton:hover:not(:disabled),
+.secondaryAction:hover:not(:disabled),
+.voiceImportButton:hover:not(:disabled),
+.voiceManageButton:hover:not(:disabled),
+.pathPickButton:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  color: var(--accent-dark);
+  background: var(--surface-control-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 5px 12px -6px var(--accent-glow), var(--inner);
+}
+
+.toolButton:active:not(:disabled),
+.dockButton:active:not(:disabled),
+.secondaryAction:active:not(:disabled),
+.voiceImportButton:active:not(:disabled),
+.voiceManageButton:active:not(:disabled),
+.pathPickButton:active:not(:disabled) {
+  transform: translateY(0.5px) scale(0.98);
+}
+
+.toolButton {
+  width: 34px !important;
+  height: 34px !important;
+  padding: 0 !important;
+  display: inline-grid !important;
+  place-items: center !important;
+}
+
+.monitorToolButton {
+  display: none !important;
+}
+
+@media (max-width: 1280px) {
+  .monitorToolButton {
+    display: inline-grid !important;
+  }
+}
+
+.toolButton.close:hover:not(:disabled) {
+  border-color: rgba(220, 76, 76, 0.36) !important;
+  background: rgba(220, 76, 76, 0.11) !important;
+  color: #cf3e3e !important;
+  box-shadow: none !important;
+}
+
+:root[data-theme="dark"] .toolButton.close:hover:not(:disabled) {
+  background: rgba(235, 92, 92, 0.20) !important;
+  color: #ff9a9a !important;
+}
+
+/* 彻底修复任务队列角标压住表盘图标：外浮描边气泡，绝不遮挡半像素 */
+.taskQueueToolButton,
+.monitorToolButton {
+  overflow: visible !important;
+}
+
+.taskQueueToolBadge,
+:root[data-theme="dark"] .taskQueueToolBadge {
+  position: absolute !important;
+  top: -5px !important;
+  right: -5px !important;
+  z-index: 4 !important;
+  min-width: 17px !important;
+  height: 17px !important;
+  padding: 0 4.5px !important;
+  border-radius: 999px !important;
+  border: 2px solid var(--surface-panel) !important;
+  background: var(--accent) !important;
+  color: #ffffff !important;
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 9.5px !important;
+  font-weight: 800 !important;
+  line-height: 1 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.22) !important;
+  pointer-events: none;
+}
+
+.taskQueueToolBadge.attention,
+:root[data-theme="dark"] .taskQueueToolBadge.attention {
+  background: #d96b38 !important;
+}
+
+.monitorToolButton .toolStatusDot {
+  top: -2px !important;
+  right: -2px !important;
+  width: 9px !important;
+  height: 9px !important;
+  border: 2px solid var(--surface-panel) !important;
+}
+
+/* 文本工具栏按钮与「开始生成」像素级同高齐平 (38px) */
+.dockButton {
+  height: 38px !important;
+  padding: 0 12px !important;
+  font-size: 12.5px !important;
+  font-weight: 600;
+}
+
+.dockButton.compactDockButton {
+  width: 38px !important;
+  padding: 0 !important;
+  justify-content: center !important;
+}
+
+/* ============================================================================
+   全屏唯一实心主焦点按钮：一体成型「开始生成 | ▾」拼接胶囊（零色差断层）
+   ============================================================================ */
+.primaryAction,
+.doubaoPrimaryButton,
+.audioAssetPlayButton,
+.taskResultPrimaryAction:not(:disabled),
+:root[data-accent] .primaryAction,
+:root[data-accent] .doubaoPrimaryButton,
+:root[data-accent] .audioAssetPlayButton,
+:root[data-theme="dark"][data-accent] .primaryAction,
+:root[data-theme="dark"][data-accent] .doubaoPrimaryButton,
+:root[data-theme="dark"][data-accent] .audioAssetPlayButton {
+  border: 0 !important;
+  border-radius: 11px !important;
+  background: var(--accent-grad) !important;
+  color: #ffffff !important;
+  font-weight: 700;
+  box-shadow: 0 8px 18px -6px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.30) !important;
+  transition: transform 160ms var(--vs-spring), box-shadow 160ms ease, filter 160ms ease !important;
+}
+
+.primaryAction:hover:not(:disabled),
+.doubaoPrimaryButton:hover:not(:disabled),
+.audioAssetPlayButton:hover:not(:disabled),
+.taskResultPrimaryAction:not(:disabled):hover,
+:root[data-accent] .primaryAction:hover:not(:disabled),
+:root[data-accent] .doubaoPrimaryButton:hover:not(:disabled),
+:root[data-accent] .audioAssetPlayButton:hover:not(:disabled) {
+  filter: brightness(1.04);
+  transform: translateY(-1px);
+  box-shadow: 0 10px 22px -6px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.38) !important;
+}
+
+.primaryAction:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* 一体成型拼接胶囊容器：共享连续渐变底 + 保持 overflow:visible 防止裁切抽卡菜单 */
+.generateSplitAction {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  height: 38px !important;
+  border-radius: 11px !important;
+  background: var(--accent-grad) !important;
+  box-shadow: 0 8px 18px -6px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
+  transition: transform 160ms var(--vs-spring), box-shadow 160ms ease, filter 160ms ease !important;
+}
+
+.generateSplitAction:hover:not(:has(.editorGenerateButton:disabled)) {
+  transform: translateY(-1px);
+  filter: brightness(1.035);
+  box-shadow: 0 10px 22px -6px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.36) !important;
+}
+
+.generateSplitAction:has(.editorGenerateButton:disabled) {
+  background: var(--surface-well) !important;
+  border: 1px solid var(--line) !important;
+  box-shadow: none !important;
+  filter: none !important;
+  transform: none !important;
+}
+
+.generateSplitAction .editorGenerateButton,
+.generateSplitAction .generateMenuTrigger,
+:root[data-accent] .generateSplitAction .editorGenerateButton,
+:root[data-accent] .generateSplitAction .generateMenuTrigger,
+:root[data-accent] .editorGenerateButton,
+:root[data-accent] .generateMenuTrigger,
+:root[data-theme="dark"][data-accent] .generateSplitAction .editorGenerateButton,
+:root[data-theme="dark"][data-accent] .generateSplitAction .generateMenuTrigger,
+:root[data-theme="dark"][data-accent] .editorGenerateButton,
+:root[data-theme="dark"][data-accent] .generateMenuTrigger {
+  height: 100% !important;
+  margin: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #ffffff !important;
+  transform: none !important;
+  filter: none !important;
+  transition: background 150ms ease, color 150ms ease !important;
+}
+
+.generateSplitAction .editorGenerateButton {
+  min-width: 128px !important;
+  padding: 0 16px !important;
+  border-radius: 11px 0 0 11px !important;
+  font-size: 13.5px !important;
+}
+
+.generateSplitAction .generateMenuTrigger {
+  position: relative !important;
+  width: 34px !important;
+  min-width: 34px !important;
+  padding: 0 !important;
+  border-radius: 0 11px 11px 0 !important;
+  display: inline-grid !important;
+  place-items: center !important;
+}
+
+/* 居中柔细分隔线，告别硬切白线与右半发暗断层 */
+.generateSplitAction .generateMenuTrigger::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 24%;
+  bottom: 24%;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.30);
+  pointer-events: none;
+}
+
+.generateSplitAction .editorGenerateButton:hover:not(:disabled),
+.generateSplitAction .generateMenuTrigger:hover:not(:disabled),
+.generateSplitAction .generateMenuTrigger[aria-expanded="true"]:not(:disabled),
+:root[data-accent] .generateSplitAction .editorGenerateButton:hover:not(:disabled),
+:root[data-accent] .generateSplitAction .generateMenuTrigger:hover:not(:disabled),
+:root[data-accent] .generateSplitAction .generateMenuTrigger[aria-expanded="true"]:not(:disabled),
+:root[data-accent] .generateMenuTrigger:hover:not(:disabled),
+:root[data-accent] .generateMenuTrigger[aria-expanded="true"]:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14) !important;
+  box-shadow: none !important;
+  transform: none !important;
+  filter: none !important;
+}
+
+/* 彻底收口所有禁用态：主生成胶囊内透明融于外层素雅灰底，独立主按钮与加入音色库同色 */
+.generateSplitAction .editorGenerateButton:disabled,
+.generateSplitAction .generateMenuTrigger:disabled,
+:root[data-accent] .generateSplitAction .editorGenerateButton:disabled,
+:root[data-accent] .generateSplitAction .generateMenuTrigger:disabled,
+:root[data-theme="dark"] .generateSplitAction .editorGenerateButton:disabled,
+:root[data-theme="dark"][data-accent] .generateSplitAction .editorGenerateButton:disabled,
+:root[data-theme="dark"][data-accent] .generateSplitAction .generateMenuTrigger:disabled {
+  background: transparent !important;
+  border: 0 !important;
+  color: var(--text-muted) !important;
+  box-shadow: none !important;
+  transform: none !important;
+  filter: none !important;
+  opacity: 0.92 !important;
+}
+
+.generateSplitAction .generateMenuTrigger:disabled::before {
+  background: var(--line);
+}
+
+.primaryAction:disabled:not(.editorGenerateButton):not(.generateMenuTrigger),
+:root[data-accent] .primaryAction:disabled:not(.editorGenerateButton):not(.generateMenuTrigger),
+:root[data-theme="dark"] .primaryAction:disabled:not(.editorGenerateButton):not(.generateMenuTrigger),
+.voiceSaveButton:disabled,
+:root[data-accent] .voiceSaveButton:disabled,
+:root[data-theme="dark"] .voiceSaveButton:disabled,
+:root[data-theme="dark"][data-accent] .voiceSaveButton:disabled {
+  background: var(--surface-well) !important;
+  color: var(--text-muted) !important;
+  border: 1px solid var(--line) !important;
+  box-shadow: none !important;
+  transform: none !important;
+  filter: none !important;
+  opacity: 0.85 !important;
+}
+
+.voiceSaveButton:not(:disabled),
+:root[data-accent] .voiceSaveButton:not(:disabled),
+:root[data-theme="dark"][data-accent] .voiceSaveButton:not(:disabled) {
+  border: 1px solid var(--accent-border) !important;
+  border-radius: 10px !important;
+  background: var(--accent-soft) !important;
+  color: var(--accent-dark) !important;
+  box-shadow: none !important;
+}
+
+/* 抽卡弹出菜单：向上优雅弹出避免被下方播放器遮挡/穿模，清除旧绿统一柔雾主题色 */
+.drawGenerateMenu,
+:root[data-theme="dark"] .drawGenerateMenu {
+  top: auto !important;
+  bottom: calc(100% + 8px) !important;
+  z-index: 40 !important;
+  border: 1px solid var(--border-strong) !important;
+  border-radius: 13px !important;
+  background: var(--panel-strong) !important;
+  color: var(--text) !important;
+  box-shadow: var(--shadow) !important;
+}
+
+.drawGenerateMenuHeader {
+  color: var(--accent-dark) !important;
+}
+
+.drawGenerateMenuHeader strong {
+  color: var(--text) !important;
+}
+
+.drawGenerateMenuHeader span {
+  color: var(--muted) !important;
+}
+
+.drawGenerateMenu > button:hover:not(:disabled) {
+  background: var(--accent-soft) !important;
+  color: var(--accent-dark) !important;
+}
+
+/* ============================================================================
+   左侧栏：音色库 / 参数设置双 Tab 切换 + 2 列舒展 3D 潮玩展示墙
+   ============================================================================ */
+.workbench {
+  grid-template-columns: 304px minmax(0, 1fr) 256px;
+  gap: 12px;
+}
+
+.workbench.workspaceWorkbench {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+
+.workspaceRailHidden,
+.leftRail.leftRailTabbed.workspaceRailHidden,
+.rightRail.workspaceRailHidden {
+  display: none !important;
+}
+
+.mainStage.workspaceMainStage {
+  grid-column: 1 / -1 !important;
+  grid-row: 1 !important;
+  grid-template-rows: minmax(0, 1fr) !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+
+.mainStage.workspaceMainStage .workspaceScreen {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.mainStage.workspaceMainStage .doubaoWorkspace {
+  position: relative !important;
+  inset: auto !important;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0 !important;
+}
+
+.mainStage.workspaceMainStage .transcriptionOverlay,
+.mainStage.workspaceMainStage .enhancementOverlay,
+.mainStage.workspaceMainStage .mediaSamplerOverlay {
+  position: relative !important;
+  inset: auto !important;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: flex !important;
+  flex-direction: column !important;
+  padding: 0 !important;
+  background: transparent !important;
+  backdrop-filter: none !important;
+}
+
+.mainStage.workspaceMainStage .transcriptionWorkspace,
+.mainStage.workspaceMainStage .enhancementWorkspace,
+.mainStage.workspaceMainStage .mediaSamplerWorkspace {
+  flex: 1;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+.leftRail.leftRailTabbed {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 10px !important;
+  padding: 11px 12px !important;
+  overflow: hidden !important;
+}
+
+/* 顶部柔雾果冻滑块双切换条 */
+.leftRailTabs {
+  flex-shrink: 0;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3.5px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+}
+
+.leftRailTabThumb {
+  position: absolute;
+  z-index: 0;
+  top: 3.5px;
+  bottom: 3.5px;
+  left: 3.5px;
+  width: calc((100% - 11px) / 2);
+  border-radius: 8px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  box-shadow: 0 3px 10px -6px var(--accent-glow), var(--inner);
+  transform: translateX(0);
+  transition: transform 320ms var(--vs-spring);
+  pointer-events: none;
+}
+
+.leftRailTabs.params .leftRailTabThumb {
+  transform: translateX(calc(100% + 4px));
+}
+
+.leftRailTabButton {
+  position: relative;
+  z-index: 1;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: color 160ms ease;
+}
+
+.leftRailTabButton:hover {
+  color: var(--text);
+}
+
+.leftRailTabButton.active {
+  color: var(--accent-dark);
+  font-weight: 700;
+}
+
+.leftRailTabBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--muted);
+}
+
+.leftRailTabButton.active .leftRailTabBadge {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent-dark);
+}
+
+/* Tab 1：舒展 2 列 3D 潮玩角色陈列墙 */
+.leftRailVoicePane {
+  flex: 1;
+  min-height: 0;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 9px !important;
+}
+
+.leftRailVoicePane .voicePanelTitle {
+  flex-shrink: 0;
+  margin: 0 !important;
+}
+
+.leftModeBanner {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.voiceGrid.vinylVoiceShelf {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  align-content: start !important;
+  gap: 9px !important;
+  padding: 2px 2px 4px !important;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.voiceGrid.vinylVoiceShelf:hover {
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.voiceCard,
+:root[data-theme="dark"] .voiceCard {
+  position: relative;
+  overflow: hidden !important;
+  min-height: 112px !important;
+  padding: 11px 8px 9px !important;
+  border-radius: 14px !important;
+  border: 1px solid var(--line) !important;
+  background: var(--surface-card) !important;
+  box-shadow: var(--inner) !important;
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transition: transform 240ms var(--vs-spring), border-color 180ms ease, box-shadow 200ms ease, background 180ms ease !important;
+}
+
+.voiceCard::before {
+  content: "";
+  position: absolute;
+  top: 9px;
+  left: 50%;
+  width: 60px;
+  height: 60px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 16%, transparent), transparent 72%);
+  opacity: 0.45;
+  transition: opacity 220ms ease, transform 240ms var(--vs-spring);
+  pointer-events: none;
+}
+
+.voiceCard::after {
+  display: none !important;
+}
+
+.voiceCard:hover,
+:root[data-theme="dark"] .voiceCard:hover {
+  transform: translateY(-2px);
+  background: var(--panel-strong) !important;
+  border-color: var(--accent-border) !important;
+  box-shadow: 0 8px 18px -10px var(--accent-glow) !important;
+}
+
+.voiceCard:hover::before {
+  opacity: 0.92;
+  transform: translateX(-50%) scale(1.16);
+}
+
+.voiceCard.active,
+:root[data-theme="dark"] .voiceCard.active {
+  background: var(--panel-strong) !important;
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent), 0 8px 18px -10px var(--accent-glow) !important;
+  animation: none !important;
+}
+
+/* 舒展透明 3D 潮玩公仔（62px 大比例，零白边零裁顶） */
+.voiceCard .voiceAvatar.hasImage {
+  position: relative !important;
+  top: auto !important;
+  left: auto !important;
+  width: 62px !important;
+  height: 62px !important;
+  border-radius: 14px !important;
+  background-color: transparent !important;
+  outline: none !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 6px 8px rgba(24, 38, 56, 0.22));
+  transform: none;
+  transition: transform 280ms var(--vs-spring);
+}
+
+.voiceCard:hover .voiceAvatar.hasImage,
+.voiceCard:focus-visible .voiceAvatar.hasImage {
+  transform: translateY(-3px) scale(1.07) rotate(-2.5deg) !important;
+  box-shadow: none !important;
+}
+
+.voiceCard.active .voiceAvatar.hasImage {
+  outline: none !important;
+  transform: scale(1.04);
+}
+
+.voiceCard.active[data-speaking="true"] .voiceAvatar.hasImage {
+  animation: vsToyGroove 0.48s ease-in-out infinite alternate;
+}
+
+@keyframes vsToyGroove {
+  0% { transform: translateY(0) rotate(-3deg) scale(1.03); }
+  100% { transform: translateY(-4px) rotate(3deg) scale(1.08); }
+}
+
+.voiceCard .voiceQualityDot {
+  position: absolute !important;
+  top: 8px !important;
+  right: 8px !important;
+  z-index: 2;
+}
+
+.voiceCard .voiceName,
+:root[data-theme="dark"] .voiceCard .voiceName {
+  position: static !important;
+  max-width: 100%;
+  padding: 0 2px !important;
+  margin-top: 2px;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--text) !important;
+  font-size: 12.5px !important;
+  font-weight: 700;
+  text-align: center;
+}
+
+.voiceCardSub {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.voiceCard.active .voiceName,
+:root[data-theme="dark"] .voiceCard.active .voiceName {
+  color: var(--accent-dark) !important;
+  background: transparent !important;
+}
+
+.leftVoiceFooter {
+  flex-shrink: 0;
+  display: grid;
+  gap: 7px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+
+.leftVoiceFooter .secondaryAction {
+  width: 100%;
+  height: 36px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.leftJumpParamsBtn {
+  justify-content: space-between !important;
+  padding: 0 11px !important;
+}
+
+.leftJumpParamsBtn span {
+  flex: 1;
+  text-align: left;
+}
+
+/* Tab 2：参数设置页 + 顶部当前音色速览条（1440×900 一屏舒展不裁底） */
+.leftRailParamsPane {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.leftRailParamsPane:hover {
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.leftRailParamsPane > .softPanel {
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.leftRailParamsPane > .softPanel + .softPanel {
+  padding-top: 8px !important;
+  border-top: 1px solid var(--line) !important;
+}
+
+.leftRailParamsPane .controlPrompt {
+  min-height: 68px !important;
+  height: 72px !important;
+}
+
+.leftRailParamsPane .cloneModeWarning {
+  padding: 8px 10px !important;
+  gap: 7px !important;
+}
+
+.leftRailParamsPane .leftActions .secondaryAction {
+  height: 36px !important;
+}
+
+.leftActiveVoiceSummary {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-card);
+  box-shadow: var(--inner);
+}
+
+.leftActiveVoiceAvatar {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 3px 4px rgba(24, 38, 56, 0.20));
+}
+
+.leftActiveVoiceFallback {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-dark);
+}
+
+.leftActiveVoiceInfo {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.leftActiveVoiceInfo strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.leftActiveVoiceInfo span {
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.leftSwitchVoiceBtn {
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 150ms var(--vs-spring), filter 150ms ease;
+}
+
+.leftSwitchVoiceBtn:hover {
+  transform: translateY(-1px);
+  filter: brightness(0.98);
+}
+
+.voiceManagerDialog .voiceAvatar.hasImage,
+.voiceAvatarPicker .voiceAvatarOption {
+  background-color: var(--surface-card);
+  filter: drop-shadow(0 4px 6px rgba(20, 32, 54, 0.16));
+}
+
+/* 清扫同类穿帮：快速预设标签与底部正则化/降噪开关统一柔雾轻质感 */
+.promptPreset,
+:root[data-theme="dark"] .promptPreset {
+  border: 1px solid var(--line) !important;
+  border-radius: 9px !important;
+  background: var(--surface-control) !important;
+  color: var(--muted) !important;
+  box-shadow: none !important;
+  transition: border-color 150ms ease, color 150ms ease, background 150ms ease, transform 150ms var(--vs-spring) !important;
+}
+
+.promptPreset:hover,
+:root[data-theme="dark"] .promptPreset:hover {
+  border-color: var(--accent-border) !important;
+  color: var(--accent-dark) !important;
+  background: var(--surface-control-hover) !important;
+  transform: translateY(-1px);
+}
+
+.promptPreset.active,
+:root[data-accent] .promptPreset.active,
+:root[data-theme="dark"] .promptPreset.active,
+:root[data-theme="dark"][data-accent] .promptPreset.active {
+  border-color: var(--accent-border) !important;
+  background: var(--accent-soft) !important;
+  color: var(--accent-dark) !important;
+  font-weight: 700;
+}
+
+.toggle,
+:root[data-theme="dark"] .toggle {
+  border: 1px solid var(--line) !important;
+  border-radius: 10px !important;
+  background: var(--surface-control) !important;
+  color: var(--muted) !important;
+  box-shadow: none !important;
+  transition: border-color 150ms ease, color 150ms ease, background 150ms ease !important;
+}
+
+.toggle:hover,
+:root[data-theme="dark"] .toggle:hover {
+  border-color: var(--accent-border) !important;
+  color: var(--text) !important;
+}
+
+.toggle.active,
+:root[data-accent] .toggle.active,
+:root[data-theme="dark"] .toggle.active,
+:root[data-theme="dark"][data-accent] .toggle.active {
+  border-color: var(--accent-border) !important;
+  background: var(--accent-soft) !important;
+  color: var(--accent-dark) !important;
+  font-weight: 700;
+  box-shadow: none !important;
+}
+
+/* 左侧模式分段：柔雾浅底选中态，不抢主按钮 */
+.segmented {
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--surface-well);
+  border: 1px solid var(--line);
+  gap: 3px;
+}
+
+.segment,
+:root[data-theme="dark"] .segment {
+  border: 1px solid transparent !important;
+  border-radius: 8px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--muted) !important;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.segment.active,
+:root[data-accent] .segment.active,
+:root[data-theme="dark"] .segment.active,
+:root[data-theme="dark"][data-accent] .segment.active {
+  border: 1px solid var(--accent-border) !important;
+  background: var(--accent-soft) !important;
+  color: var(--accent-dark) !important;
+  font-weight: 700;
+  box-shadow: 0 3px 10px -6px var(--accent-glow), var(--inner) !important;
+}
+
+/* 柔和推子滑块 */
+.sliderField input[type="range"],
+:root[data-accent] input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--surface-well);
+  border: 1px solid var(--line);
+  accent-color: var(--accent);
+}
+
+.sliderField input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 2px solid var(--accent);
+  box-shadow: 0 2px 6px var(--accent-glow);
+  cursor: pointer;
+  transition: transform 160ms var(--vs-spring);
+}
+
+.sliderField input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+
+.sliderField strong {
+  color: var(--accent-dark) !important;
+  font-weight: 700;
+}
+
+/* ============================================================================
+   中栏：4 模型齐整一排（1440px 一字不省、零横滚条）+ 柔雾工作模式 + 黑胶舞台
+   ============================================================================ */
+.engineStrip {
+  gap: 10px !important;
+}
+
+.engineHeader {
+  gap: 6px !important;
+  font-size: 13px !important;
+}
+
+.modelScroller {
+  gap: 7px !important;
+  padding: 2px 2px 3px !important;
+}
+
+.modelPill,
+:root:not([data-theme="dark"]) .modelPill:not(.active),
+:root[data-theme="dark"] .modelPill {
+  flex: 1 1 0 !important;
+  min-width: 98px !important;
+  height: 48px !important;
+  padding: 6px 10px !important;
+  border-radius: 11px !important;
+  border: 1px solid rgba(74, 96, 120, 0.17) !important;
+  background: var(--surface-card) !important;
+  box-shadow: 0 2px 6px -4px rgba(32, 50, 74, 0.10), var(--inner) !important;
+  transition: transform 180ms var(--vs-spring), border-color 160ms ease, box-shadow 180ms ease, background 160ms ease !important;
+}
+
+:root[data-theme="dark"] .modelPill:not(.active) {
+  border-color: var(--line) !important;
+}
+
+.modelPill span {
+  font-size: 12.5px !important;
+}
+
+.modelPill span.modelPillTitle {
+  gap: 4px !important;
+}
+
+.modelPillTitle svg {
+  width: 13px;
+  height: 13px;
+}
+
+.modelPill small {
+  margin-top: 2px !important;
+  font-size: 11px !important;
+}
+
+.modelPill:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--accent-border) !important;
+}
+
+.modelPill.active,
+:root[data-theme="dark"] .modelPill.active {
+  border-color: var(--accent-border) !important;
+  background: var(--accent-soft) !important;
+  box-shadow: 0 6px 14px -8px var(--accent-glow), var(--inner) !important;
+}
+
+.modelPill.active span,
+:root[data-theme="dark"] .modelPill.active span {
+  color: var(--text) !important;
+}
+
+.modelPill.active small,
+:root[data-theme="dark"][data-accent] .modelPill.active small {
+  color: var(--accent-dark) !important;
+}
+
+/* 单次/批量/实时：收紧精致宽度为模型条腾出 ~86px 呼吸空间，柔雾浅底绝不抢主按钮 */
+.generationWorkspaceTabs,
+:root:not([data-theme="dark"]) .generationWorkspaceTabs,
+:root[data-theme="dark"] .generationWorkspaceTabs {
+  width: 218px !important;
+  border-radius: 11px !important;
+  border: 1px solid var(--line) !important;
+  background: var(--surface-well) !important;
+  box-shadow: none !important;
+}
+
+.generationWorkspaceTabs button {
+  min-height: 38px !important;
+  padding: 5px 6px !important;
+  gap: 5px !important;
+}
+
+.generationWorkspaceTabs button span {
+  font-size: 12.5px !important;
+}
+
+.generationWorkspaceThumb,
+:root[data-accent] .generationWorkspaceThumb,
+:root[data-theme="dark"][data-accent] .generationWorkspaceThumb {
+  border-radius: 8.5px !important;
+  border: 1px solid var(--accent-border) !important;
+  background: var(--accent-soft) !important;
+  box-shadow: 0 3px 10px -6px var(--accent-glow), var(--inner) !important;
+  transition: transform 320ms var(--vs-spring) !important;
+}
+
+.generationWorkspaceTabs button.active,
+.generationWorkspaceTabs button.active span,
+:root[data-theme="dark"] .generationWorkspaceTabs button.active,
+:root[data-theme="dark"] .generationWorkspaceTabs button.active span {
+  color: var(--accent-dark) !important;
+  font-weight: 700;
+}
+
+/* 清透和谐黑胶声浪主舞台（不再铺满撞色粉红底！） */
+.taskCanvas,
+:root[data-theme="dark"] .taskCanvas {
+  border-radius: 16px !important;
+  border: 1px solid var(--line);
+  background: var(--vs-stage-bg) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65) !important;
+  position: relative;
+}
+
+:root[data-theme="dark"] .taskCanvas {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
+}
+
+.vinylStageWrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 196px;
+  padding: 16px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+/* 仅保留极淡的当前主题色柔光与微点阵，零撞色 */
+.vinylStageGlow {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 28% 50%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 46%),
+    radial-gradient(var(--vs-dot) 1.1px, transparent 1.1px);
+  background-size: 100% 100%, 20px 20px;
+  pointer-events: none;
+}
+
+.vinylStageWatermark {
+  position: absolute;
+  right: 18px;
+  bottom: -10px;
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 48px;
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  color: var(--text);
+  opacity: 0.038;
+  pointer-events: none;
+  user-select: none;
+}
+
+.vinylDiorama {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 680px;
+  display: grid;
+  grid-template-columns: 164px minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+}
+
+@media (max-width: 720px) {
+  .vinylDiorama {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    text-align: center;
+  }
+}
+
+.vinylTurntable {
+  position: relative;
+  width: 160px;
+  height: 160px;
+  display: grid;
+  place-items: center;
+}
+
+.vinylRingCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.vinylDisc {
+  position: absolute;
+  width: 112px;
+  height: 112px;
+  border-radius: 999px;
+  background: var(--vs-vinyl-bg);
+  border: 1.5px solid var(--vs-vinyl-border);
+  box-shadow: 0 10px 24px -12px rgba(32, 50, 74, 0.24), inset 0 1px 2px rgba(255, 255, 255, 0.72);
+  animation: vsDiscSpin 16s linear infinite;
+}
+
+.vinylDisc::after {
+  content: "";
+  position: absolute;
+  inset: 34px;
+  border-radius: 999px;
+  background: var(--accent);
+  opacity: 0.16;
+}
+
+.vinylDisc.fast {
+  animation-duration: 2.8s;
+}
+
+@keyframes vsDiscSpin {
+  to { transform: rotate(360deg); }
+}
+
+.vinylHeroAvatar {
+  position: relative;
+  z-index: 3;
+  width: 102px;
+  height: 102px;
+  border-radius: 20px;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 12px 16px rgba(20, 34, 56, 0.24));
+  animation: vsHeroFloat 3.4s ease-in-out infinite;
+}
+
+.vinylHeroAvatar.grooving {
+  animation: vsHeroGroove 0.46s ease-in-out infinite alternate;
+}
+
+.vinylHeroFallback {
+  position: relative;
+  z-index: 3;
+  width: 68px;
+  height: 68px;
+  border-radius: 20px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-dark);
+  animation: vsHeroFloat 3.4s ease-in-out infinite;
+}
+
+@keyframes vsHeroFloat {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-5px) rotate(1.5deg); }
+}
+
+@keyframes vsHeroGroove {
+  0% { transform: translateY(0) scale(1) rotate(-3deg); }
+  100% { transform: translateY(-7px) scale(1.05) rotate(3deg); }
+}
+
+.vinylDioramaInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.vinylPillRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 柔雾状态胶囊，优雅不扎眼 */
+.vinylPillGrad {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-dark);
+}
+
+.vinylPillSoft {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--surface-control);
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.vinylDioramaTitle {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.18;
+  color: var(--text);
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vinylDioramaTitle small {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.vinylDioramaSub {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.vinylReadyChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 2px;
+}
+
+.vinylReadyChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--surface-control);
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.vinylReadyChip.ready {
+  border-color: var(--accent-border);
+  color: var(--text);
+}
+
+.vinylReadyChip.ready svg {
+  color: var(--accent);
+}
+
+/* 生成中液态均衡器大屏 */
+.vinylGenStage {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 660px;
+  display: grid;
+  grid-template-columns: 144px minmax(0, 1fr);
+  align-items: center;
+  gap: 20px;
+}
+
+@media (max-width: 680px) {
+  .vinylGenStage {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+}
+
+.vinylGenPercent {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--accent-dark);
+}
+
+.vinylGenEq {
+  height: 40px;
+  display: flex;
+  align-items: flex-end;
+  gap: 4.5px;
+  margin: 10px 0;
+}
+
+.vinylGenEq span {
+  flex: 1;
+  border-radius: 99px;
+  background: var(--accent-grad);
+  animation: vsEqBeat var(--d, 0.55s) ease-in-out infinite alternate;
+}
+
+@keyframes vsEqBeat {
+  0% { height: 14%; opacity: 0.35; }
+  100% { height: var(--h, 92%); opacity: 0.9; }
+}
+
+.vinylGenTrack {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-well);
+  overflow: hidden;
+}
+
+.vinylGenTrack span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-grad);
+  transition: width 260ms ease;
+}
+
+/* 3D 鼠标倾角全息盲盒抽卡 */
+.vinylHoloStage {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vinylHoloGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+  perspective: 900px;
+}
+
+.vinylHoloCard {
+  position: relative;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--vs-holo-bg);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+  cursor: pointer;
+  transform-style: preserve-3d;
+  transition: transform 140ms ease-out, border-color 180ms ease, box-shadow 200ms ease;
+}
+
+.vinylHoloCard::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at var(--mx, 50%) var(--my, 50%), var(--vs-holo-glare), var(--accent-soft) 36%, transparent 66%);
+  opacity: 0;
+  transition: opacity 200ms ease;
+  pointer-events: none;
+}
+
+.vinylHoloCard:hover::before {
+  opacity: 1;
+}
+
+.vinylHoloCard.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent), 0 10px 20px -10px var(--accent-glow);
+}
+
+.vinylHoloBars {
+  height: 26px;
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+.vinylHoloBars span {
+  flex: 1;
+  border-radius: 99px;
+  background: var(--border-strong);
+}
+
+.vinylHoloCard.active .vinylHoloBars span {
+  background: var(--accent-grad);
+}
+
+/* Breeze 快捷表情标签贴纸 */
+.editorStickers {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.editorStickerChip {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 150ms var(--vs-spring), border-color 150ms ease, color 150ms ease;
+}
+
+.editorStickerChip:hover {
+  transform: translateY(-1px);
+  border-color: var(--accent-border);
+  color: var(--accent-dark);
+}
+
+/* 底部播控条（圆润播放键 + 自适应波形） */
+.playerPanel {
+  grid-template-columns: 48px 82px minmax(140px, 1fr) minmax(130px, 210px) auto !important;
+  gap: 12px !important;
+}
+
+.playButton:not(:disabled),
+:root[data-theme="dark"] .playButton:not(:disabled) {
+  width: 42px !important;
+  height: 42px !important;
+  border-radius: 999px !important;
+  border: 0 !important;
+  background: var(--accent-grad) !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 14px -5px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.34) !important;
+  transition: transform 160ms var(--vs-spring) !important;
+}
+
+.playButton:hover:not(:disabled) {
+  transform: scale(1.05);
+}
+
+.playButton:disabled,
+:root[data-theme="dark"] .playButton:disabled {
+  width: 42px !important;
+  height: 42px !important;
+  border-radius: 999px !important;
+  background: var(--surface-well) !important;
+  color: var(--text-muted) !important;
+  border: 1px solid var(--line) !important;
+  box-shadow: none !important;
+}
+
+/* ============================================================================
+   右侧栏：紧凑节奏 + 极简 30px 实时呼吸示波徽带（1440×900 严格零滚动条！）
+   ============================================================================ */
+.rightRail {
+  gap: 10px !important;
+  padding: 12px 13px !important;
+}
+
+.rightRail .inspectorRows {
+  gap: 7px !important;
+}
+
+.rightRail .inspectorRows div {
+  gap: 2px !important;
+  padding-bottom: 7px !important;
+}
+
+.rightRail .resourceList {
+  gap: 8px !important;
+}
+
+.rightRail .resourceMetric {
+  gap: 5px !important;
+}
+
+.rightRail .workerSummary {
+  gap: 6px !important;
+}
+
+:root[data-theme="dark"] .statusBadgeRow strong {
+  color: var(--text) !important;
+}
+
+:root[data-theme="dark"] .workerDetail,
+:root[data-theme="dark"] .monitorNote,
+:root[data-theme="dark"] .inspectorRows span {
+  color: var(--muted) !important;
+}
+
+/* 暗夜模式下克隆提示卡改为温润半透明琥珀玻璃，避免浅米白突兀块面 */
+:root[data-theme="dark"] .cloneModeWarning {
+  background: rgba(217, 155, 58, 0.12) !important;
+  border-color: rgba(232, 173, 76, 0.28) !important;
+  color: #f3d29b !important;
+}
+
+:root[data-theme="dark"] .cloneModeWarning strong {
+  color: #fde4b8 !important;
+}
+
+:root[data-theme="dark"] .cloneModeWarning span {
+  color: #d8be92 !important;
+}
+
+:root[data-theme="dark"] .cloneModeWarning button {
+  background: rgba(232, 173, 76, 0.16) !important;
+  border-color: rgba(232, 173, 76, 0.34) !important;
+  color: #fde4b8 !important;
+}
+
+.vinylScopeRibbon {
+  height: 30px;
+  padding: 0 10px;
+  margin-bottom: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vinylScopeDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: var(--text-muted);
+}
+
+.vinylScopeDot.online {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.vinylScopeDot.active {
+  background: var(--accent);
+  animation: vsDotPulse 1.4s ease-out infinite;
+}
+
+@keyframes vsDotPulse {
+  0% { box-shadow: 0 0 0 0 var(--accent-glow); }
+  70% { box-shadow: 0 0 0 6px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+.vinylScopeRibbonCanvas {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+}
+
+.vinylScopeRibbonCanvas canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.vinylScopeRibbonMeta {
+  flex-shrink: 0;
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+/* ============================================================================
+   全站强调色穿帮修复（实时语音 / 模型安装 / 进度条）
+   ============================================================================ */
+.statusDot.online,
+.toolStatusDot.online {
+  background: var(--accent) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent) !important;
+}
+
+.metricTrack span,
+.sideProgress span,
+.generationProgressBar span {
+  background: var(--accent-grad) !important;
+}
+
+.accentThemeSwatch {
+  background: var(--accent-option) !important;
+}
+
+.realtimeIcon,
+:root[data-theme="dark"] .realtimeIcon {
+  color: var(--accent-dark) !important;
+  background: var(--accent-soft) !important;
+}
+
+.realtimePanelHeading span,
+.realtimeConnection.ready,
+.realtimeActivityDock .active,
+.realtimeMessage.assistant .realtimeMessageAvatar,
+.realtimeEmptyStart {
+  color: var(--accent-dark) !important;
+}
+
+.realtimeConnection.ready,
+.realtimeMessage.assistant .realtimeMessageAvatar,
+.realtimeEmptyStart {
+  background: var(--accent-soft) !important;
+}
+
+.realtimeLiveDot.active {
+  background: var(--accent) !important;
+  box-shadow: 0 0 0 4px var(--accent-soft) !important;
+}
+
+.realtimeMessage.user > div,
+.realtimeMicButton.active {
+  background: var(--accent-grad) !important;
+}
+
+.realtimeSwitch input {
+  accent-color: var(--accent) !important;
+}
+
+.provisionPanel {
+  background: var(--surface-card) !important;
+  border-color: var(--line) !important;
+}
+
+.provisionCard {
+  background: var(--panel-strong);
+  border-color: var(--line) !important;
+}
+
+.provisionProgressTrack span {
+  background: var(--accent-grad) !important;
+}
+
+/* ============================================================================
+   本地 TTS · 批量任务工作台 & 暗夜播控统一柔雾收口
+   ============================================================================ */
+:root[data-theme="dark"] .playButton.isPlaying {
+  color: #ffffff !important;
+  background: var(--accent-grad) !important;
+  box-shadow: 0 0 0 4px var(--accent-soft), 0 10px 22px -6px var(--accent-glow) !important;
+}
+
+.batchWorkspacePanel {
+  gap: 12px !important;
+}
+
+.batchWorkspaceHeader,
+.batchWorkspaceSection,
+.batchWorkspaceQueue {
+  border-radius: 14px !important;
+  border: 1px solid var(--line) !important;
+  background: var(--surface-card) !important;
+  box-shadow: var(--inner) !important;
+}
+
+.batchWorkspaceQueue {
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: flex-start !important;
+  align-content: start !important;
+  gap: 10px !important;
+}
+
+.batchWorkspaceProjectList {
+  flex: 1;
+  min-height: 0;
+  align-content: start !important;
+}
+
+.batchWorkspaceEyebrow {
+  color: var(--accent-dark) !important;
+  background: var(--accent-soft) !important;
+  border: 1px solid var(--accent-border) !important;
+  border-radius: 999px !important;
+}
+
+.batchSegmentItem textarea,
+.batchWorkspacePanel .settingsField input,
+.batchWorkspacePanel .settingsField select {
+  border: 1px solid var(--line) !important;
+  border-radius: 10px !important;
+  background: var(--panel-strong) !important;
+  color: var(--text) !important;
+}
+
+:root[data-theme="dark"] .batchSegmentItem textarea,
+:root[data-theme="dark"] .batchWorkspacePanel .settingsField input,
+:root[data-theme="dark"] .batchWorkspacePanel .settingsField select {
+  background: var(--surface-well) !important;
+}
+
+.batchProjectRow.active {
+  border-color: var(--accent-border) !important;
+  background: var(--accent-soft) !important;
+}
+
+.batchWorkspaceFooter .primaryAction,
+.batchWorkspaceFooter .secondaryAction {
+  height: 36px !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vinylDisc,
+  .vinylHeroAvatar,
+  .vinylHeroFallback,
+  .vinylGenEq span,
+  .voiceCard.active[data-speaking="true"] .voiceAvatar.hasImage,
+  .workbenchNavButton.active svg,
+  .vinylScopeDot.active {
+    animation: none !important;
+  }
+}

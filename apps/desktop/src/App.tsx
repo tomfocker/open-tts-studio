@@ -120,11 +120,13 @@ import {
 import { DoubaoWorkspace } from "./DoubaoWorkspace";
 import { EnhancementWorkspace } from "./EnhancementWorkspace";
 import { MediaSamplerWorkspace } from "./MediaSamplerWorkspace";
+import { LiveOscilloscope } from "./components/LiveOscilloscope";
 import { ModelProvisionPanel } from "./components/ModelProvisionPanel";
+import { VinylStageHero } from "./components/VinylStageHero";
 import { SeparationWorkspace } from "./SeparationWorkspace";
 import { RealtimeWorkspace } from "./RealtimeWorkspace";
 import { TranscriptionWorkspace } from "./TranscriptionWorkspace";
-import voiceAvatarPack from "./assets/voice-avatar-pack.jpg";
+import voiceAvatarPack from "./assets/voice-avatar-pack-cutout.webp";
 import type {
   AudioAsset,
   AppUpdateState,
@@ -220,6 +222,7 @@ import {
   readAppTheme,
   readVoiceAvatars,
   readVoiceFavorites,
+  voiceAvatarAuraFor,
   voiceAvatarFor,
   voiceAvatarStyle,
   breezeTts2ParameterHints,
@@ -347,6 +350,7 @@ export function App() {
   const [voiceManagerPreviewPeaks, setVoiceManagerPreviewPeaks] = useState<number[]>([]);
   const [voiceManagerPreviewWaveformStatus, setVoiceManagerPreviewWaveformStatus] = useState<WaveformStatus>("idle");
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
+  const [leftRailTab, setLeftRailTab] = useState<"voices" | "params">("voices");
   const [cloneMode, setCloneMode] = useState<CloneMode>("可控克隆");
   const [input, setInput] = useState("你好，这是 IndexTTS2 的本地桌面软件测试。");
   const [controlPromptDrafts, setControlPromptDrafts] = useState<Record<string, string>>({});
@@ -1315,6 +1319,14 @@ export function App() {
     return (
       <>
         <section className="softPanel inspectorPanel">
+          <LiveOscilloscope
+            theme={theme}
+            accentTheme={accentTheme}
+            active={loading || isPlaying}
+            online={online}
+            vramUsedMb={systemStatus?.gpu.memory_used_mb}
+            vramTotalMb={systemStatus?.gpu.memory_total_mb}
+          />
           <div className="panelTitle">
             <Server size={17} strokeWidth={1.9} />
             <span>运行状态</span>
@@ -6612,12 +6624,25 @@ export function App() {
     <main className={`studioShell theme-${theme}${themeTransitioning ? " isThemeTransitioning" : ""}`}>
       <header className="desktopTopbar">
         <div className="brandMark">
-          <div className="brandGlyph">
-            <Waves size={18} strokeWidth={2} />
+          <div className="brandGlyph" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 1024 1024" fill="none">
+              <defs>
+                <linearGradient id="openttsBrandSignal" x1="250" y1="760" x2="760" y2="260" gradientUnits="userSpaceOnUse">
+                  <stop stopColor="#22D3EE" />
+                  <stop offset="0.5" stopColor="#60A5FA" />
+                  <stop offset="1" stopColor="#A78BFA" />
+                </linearGradient>
+              </defs>
+              <path d="M713 271C650 215 572 188 490 195C334 208 218 347 231 505C244 663 383 778 541 765C611 759 674 721 718 668" stroke="url(#openttsBrandSignal)" strokeWidth="88" strokeLinecap="round" />
+              <path d="M350 632V528" stroke="#F8FAFC" strokeWidth="64" strokeLinecap="round" />
+              <path d="M460 688V410" stroke="#F8FAFC" strokeWidth="64" strokeLinecap="round" />
+              <path d="M570 648V460" stroke="#F8FAFC" strokeWidth="64" strokeLinecap="round" />
+              <path d="M680 590V518" stroke="#F8FAFC" strokeWidth="64" strokeLinecap="round" />
+            </svg>
           </div>
           <div>
-            <strong className="brandName" title="OpenTTS Studio"><span className="brandNameFull">OpenTTS Studio</span><span className="brandNameCompact" aria-hidden="true">OpenTTS</span></strong>
-            <span>Local Voice Workstation</span>
+            <strong className="brandName" title="OpenTTS Studio"><span className="brandNameFull">OpenTTS</span><span className="brandStudioBadge">STUDIO</span><span className="brandNameCompact" aria-hidden="true">OpenTTS</span></strong>
+            <span>Vinyl Voice Workstation</span>
           </div>
         </div>
 
@@ -6727,14 +6752,39 @@ export function App() {
       </header>
 
       <section className={activeWorkspace === "creation" ? "workbench" : "workbench workspaceWorkbench"}>
-        <aside className={activeWorkspace === "creation" ? "leftRail" : "leftRail workspaceRailHidden"}>
-          <section className="softPanel voicePanel">
+        <aside className={activeWorkspace === "creation" ? "leftRail leftRailTabbed" : "leftRail leftRailTabbed workspaceRailHidden"}>
+          <div className={`leftRailTabs ${leftRailTab}`} role="tablist" aria-label="左侧工作区切换">
+            <span className="leftRailTabThumb" aria-hidden="true" />
+            <button
+              type="button"
+              role="tab"
+              aria-selected={leftRailTab === "voices"}
+              className={leftRailTab === "voices" ? "leftRailTabButton active" : "leftRailTabButton"}
+              onClick={() => setLeftRailTab("voices")}
+            >
+              {isDoubao ? <Cloud size={15} strokeWidth={1.9} /> : <Library size={15} strokeWidth={1.9} />}
+              <span>{isDoubao ? "云端音色" : "音色库"}</span>
+              {!isDoubao && <small className="leftRailTabBadge">{visibleManagedVoices.length}</small>}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={leftRailTab === "params"}
+              className={leftRailTab === "params" ? "leftRailTabButton active" : "leftRailTabButton"}
+              onClick={() => setLeftRailTab("params")}
+            >
+              <SlidersHorizontal size={15} strokeWidth={1.9} />
+              <span>参数设置</span>
+            </button>
+          </div>
+
+          {leftRailTab === "voices" ? (
+          <section className="softPanel voicePanel leftRailVoicePane">
             <div className="panelTitle voicePanelTitle">
               <span className="panelTitleGroup">
-                {isDoubao ? <Cloud size={17} strokeWidth={1.9} /> : <Library size={17} strokeWidth={1.9} />}
+                {isDoubao ? <Cloud size={16} strokeWidth={1.9} /> : <Library size={16} strokeWidth={1.9} />}
                 <span>
-                  {isDoubao ? "豆包预设音色" : "音色库"}
-                  {!isDoubao && <small className="voiceLibraryCount">{visibleManagedVoices.length}</small>}
+                  {isDoubao ? "豆包预设音色" : "全部角色"}
                 </span>
               </span>
               <div className="voicePanelActions">
@@ -6797,6 +6847,12 @@ export function App() {
                 )}
               </div>
             </div>
+            {!isDoubao && !needsReferenceAudio && (
+              <div className="leftModeBanner">
+                <Sparkles size={14} strokeWidth={2} />
+                <span>当前为「{cloneMode}」，点击角色可切换克隆</span>
+              </div>
+            )}
             {isDoubao ? (
               <>
                 <div className="doubaoVoiceToolbar">
@@ -6844,23 +6900,26 @@ export function App() {
                 )}
               </>
             ) : showVoiceLibrary && availableVoices.length > 0 ? (
-              <div className="voiceGrid compactVoiceGrid">
+              <div className="voiceGrid vinylVoiceShelf">
                 {availableVoices.map((voice) => (
                   <button
                     key={voice.id}
                     type="button"
                     className={voice.id === selectedVoice && needsReferenceAudio ? "voiceCard active" : "voiceCard"}
+                    data-speaking={voice.id === selectedVoice && needsReferenceAudio && (loading || isPlaying) ? "true" : "false"}
+                    style={{ "--voice-aura": voiceAvatarAuraFor(voice, voiceAvatars) } as CSSProperties}
                     aria-pressed={voice.id === selectedVoice && needsReferenceAudio}
                     onClick={() => selectVoiceForClone(voice)}
                     title={voiceQualityById[voice.id]?.warnings[0] ?? `${voice.name} · ${voice.subtitle}`}
-                    >
+                  >
                     <span className="voiceAvatar hasImage" style={{ "--avatar-bg": voice.background, ...voiceAvatarStyle(voice, voiceAvatars) } as CSSProperties} aria-hidden="true" />
                     <span
                       className={`voiceQualityDot ${voiceQualityById[voice.id]?.status ?? "unknown"}`}
                       aria-label={voiceQualityById[voice.id] ? voiceQualityLabel(voiceQualityById[voice.id]) : "尚未检查参考音频"}
                     />
-                      <span className="voiceName">{voice.name}</span>
-                      {voice.modelBinding && <span className="voiceModelWeightBadge">专属权重</span>}
+                    <span className="voiceName">{voice.name}</span>
+                    <small className="voiceCardSub">{voice.subtitle}</small>
+                    {voice.modelBinding && <span className="voiceModelWeightBadge">专属权重</span>}
                   </button>
                 ))}
               </div>
@@ -6871,7 +6930,60 @@ export function App() {
                 <span>从“导入”添加本地参考音频或 B 站取样。</span>
               </div>
             )}
+            <div className="leftVoiceFooter">
+              <button
+                type="button"
+                className="secondaryAction leftJumpParamsBtn"
+                onClick={() => setLeftRailTab("params")}
+              >
+                <SlidersHorizontal size={15} strokeWidth={1.9} />
+                <span>参数设置 · {cloneMode}</span>
+                <ChevronRight size={15} strokeWidth={2} />
+              </button>
+              <button type="button" className="secondaryAction" disabled={!result} onClick={() => void openOutputDirectory()}>
+                <FolderOpen size={15} strokeWidth={1.9} />
+                <span>查看成品</span>
+              </button>
+            </div>
           </section>
+          ) : (
+          <div className="leftRailParamsPane">
+            <div className="leftActiveVoiceSummary">
+              {!isDoubao && needsReferenceAudio && hasSelectedVoice ? (
+                <span
+                  className="leftActiveVoiceAvatar"
+                  style={voiceAvatarStyle(selectedVoiceInfo, voiceAvatars)}
+                  aria-hidden="true"
+                />
+              ) : (
+                <span className="leftActiveVoiceFallback" aria-hidden="true">
+                  {isDoubao ? <Cloud size={16} strokeWidth={2} /> : <Sparkles size={16} strokeWidth={2} />}
+                </span>
+              )}
+              <div className="leftActiveVoiceInfo">
+                <strong>
+                  {isDoubao
+                    ? selectedDoubaoVoice?.name ?? "未选择豆包音色"
+                    : needsReferenceAudio && hasSelectedVoice
+                      ? selectedVoiceInfo.name
+                      : cloneMode}
+                </strong>
+                <span>
+                  {isDoubao
+                    ? "云端预设音色"
+                    : needsReferenceAudio && hasSelectedVoice
+                      ? `${cloneMode} · ${selectedVoiceInfo.subtitle}`
+                      : "无需参考音色"}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="leftSwitchVoiceBtn"
+                onClick={() => setLeftRailTab("voices")}
+              >
+                换音色
+              </button>
+            </div>
 
           <section className="softPanel controlPanel">
             {supportedCloneModes.length > 1 ? (
@@ -7178,6 +7290,8 @@ export function App() {
               </button>
             </div>
           </section>
+          </div>
+          )}
         </aside>
 
         <section className={`mainStage${activeWorkspace === "creation" ? "" : " workspaceMainStage"}${generationWorkspace === "realtime" && activeWorkspace === "creation" ? " realtimeMainStage" : ""} workspaceTransition-${workspaceTransition}`}>
@@ -7278,127 +7392,33 @@ export function App() {
             {generationWorkspace === "single" ? (
               <>
             <div className="taskCanvas">
-              {loading ? (
-                <div className="generatingState">
-                  <div className="pulseBadge" role="status" aria-live="polite">
-                    <Loader2 className="spin" size={18} />
-                    <span>{drawSession ? `抽卡第 ${drawSession.currentIndex}/${drawSession.total} 条生成中` : `${selectedModelInfo?.display_name ?? selectedModel} 正在生成`}</span>
-                  </div>
-                  {drawSession && (
-                    <div className="drawGeneratingSummary">
-                      <span>同一参数串行生成，不会并发占用显存</span>
-                      <strong>已获得 {drawSession.successful} 条 · 失败 {drawSession.failed} 条</strong>
-                    </div>
-                  )}
-                  <div className="progressConsole">
-                    <div className="progressHeader">
-                      <div>
-                        <strong>{generationProgress.phaseTitle}</strong>
-                        <span>{generationProgress.detail}</span>
-                      </div>
-                      <div className="elapsedTimer">
-                        <small>已用时</small>
-                        <b>{formatDuration(elapsedSeconds)}</b>
-                      </div>
-                    </div>
-                    <div className="generationProgressBar" role="progressbar" aria-label="生成进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={generationProgress.percent} aria-valuetext={`${generationProgress.phaseTitle} · ${generationProgress.percent}%`}>
-                      <span style={{ width: `${generationProgress.percent}%` }} />
-                    </div>
-                    <div className="phaseTimeline">
-                      {activeGenerationPhases.map((phase, index) => (
-                        <span
-                          key={phase}
-                          className={
-                            index < generationProgress.phaseIndex
-                              ? "phaseStep done"
-                              : index === generationProgress.phaseIndex
-                                ? "phaseStep active"
-                                : "phaseStep"
-                          }
-                        >
-                          {phase}
-                        </span>
-                      ))}
-                    </div>
-                    <div className="progressHint">{generationProgress.estimate}</div>
-                  </div>
-                  <button type="button" className="secondaryAction forceStopGeneration" onClick={() => void onForceStopActiveGeneration()}>
-                    <X size={16} strokeWidth={2} />
-                    <span>{isDoubao ? "终止云端请求" : "终止生成并释放模型"}</span>
-                  </button>
-                  <div className="skeletonWave">
-                    {Array.from({ length: 48 }).map((_, index) => (
-                      <span key={index} style={{ "--bar": `${18 + ((index * 13) % 54)}px` } as CSSProperties} />
-                    ))}
-                  </div>
-                </div>
-              ) : drawCandidates.length > 0 ? (
-                <section className="drawCandidatesStage" aria-label="抽卡候选结果">
-                  <header className="drawCandidatesHeader">
-                    <div>
-                      <span>抽卡结果</span>
-                      <strong>{drawSession?.status === "cancelled" ? "已停止，已完成的候选仍可选择" : "选择一条作为当前试听结果"}</strong>
-                    </div>
-                    <small>{drawCandidates.length} / {drawSession?.total ?? drawCandidates.length} 条可用</small>
-                  </header>
-                  <div className="drawCandidateGrid">
-                    {drawCandidates.map((candidate) => (
-                      <button
-                        key={candidate.id}
-                        type="button"
-                        className={candidate.id === selectedDrawCandidateId ? "drawCandidateCard active" : "drawCandidateCard"}
-                        aria-pressed={candidate.id === selectedDrawCandidateId}
-                        onClick={() => selectDrawCandidate(candidate)}
-                      >
-                        <span className="drawCandidateIndex">第 {candidate.index} 条</span>
-                        <Volume2 size={20} strokeWidth={1.8} />
-                        <strong>{formatDuration(candidate.result.duration_seconds)}</strong>
-                        <small>{candidate.result.sample_rate} Hz · 点击选中试听</small>
-                        {candidate.id === selectedDrawCandidateId && <CheckCircle2 className="drawCandidateCheck" size={16} strokeWidth={2.2} />}
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              ) : result ? (
-                <div className="resultCard">
-                  <div className="resultIcon">
-                    <Volume2 size={24} strokeWidth={1.8} />
-                  </div>
-                  <div>
-                  <h2>{resultVoiceName || currentVoiceName}</h2>
-                  <p>{resultModelName || selectedModelInfo?.display_name || result.model}</p>
-                  </div>
-                  <div className="resultMeta">
-                    <span>{result.sample_rate} Hz</span>
-                    <span>{formatDuration(result.duration_seconds)}</span>
-                  </div>
-                </div>
-              ) : (
-                <div className="emptyCanvas">
-                  <div className="emptyIcon">
-                    <Sparkles size={25} strokeWidth={1.8} />
-                  </div>
-                  <h2>准备生成</h2>
-                  <p>音色和文本就绪后即可生成。</p>
-                  <div className="emptyCanvasSteps" aria-label="生成准备状态">
-                    <span className={selectedVoiceInfo ? "ready" : ""}>
-                      <CheckCircle2 size={14} strokeWidth={1.9} />
-                      <b>音色</b>
-                      <em>{selectedVoiceInfo?.name ?? "未选择"}</em>
-                    </span>
-                    <span className={input.trim() ? "ready" : ""}>
-                      <CheckCircle2 size={14} strokeWidth={1.9} />
-                      <b>文本</b>
-                      <em>{input.trim() ? `${input.trim().length} 字` : "待输入"}</em>
-                    </span>
-                    <span className={canGenerate ? "ready" : ""}>
-                      <CheckCircle2 size={14} strokeWidth={1.9} />
-                      <b>模型</b>
-                      <em>{selectedModelInfo?.display_name ?? selectedModel}</em>
-                    </span>
-                  </div>
-                </div>
-              )}
+              <VinylStageHero
+                theme={theme}
+                accentTheme={accentTheme}
+                loading={loading}
+                isPlaying={isPlaying}
+                isDoubao={isDoubao}
+                modelId={selectedModel}
+                modelDisplayName={selectedModelInfo?.display_name ?? selectedModel}
+                cloneMode={cloneMode}
+                selectedVoice={!isDoubao && needsReferenceAudio && hasSelectedVoice ? selectedVoiceInfo : undefined}
+                voiceAvatars={voiceAvatars}
+                currentVoiceName={currentVoiceName}
+                inputLength={input.trim().length}
+                canGenerate={canGenerate}
+                result={result}
+                resultVoiceName={resultVoiceName}
+                resultModelName={resultModelName}
+                drawSession={drawSession}
+                drawCandidates={drawCandidates}
+                selectedDrawCandidateId={selectedDrawCandidateId}
+                generationProgress={generationProgress}
+                activeGenerationPhases={activeGenerationPhases}
+                elapsedSeconds={elapsedSeconds}
+                formatDuration={formatDuration}
+                onSelectDrawCandidate={selectDrawCandidate}
+                onForceStop={() => void onForceStopActiveGeneration()}
+              />
             </div>
 
             <div className="editorDock">
@@ -7415,6 +7435,20 @@ export function App() {
                   {scriptRewriteBusy ? <Loader2 className="spin" size={17} /> : <Sparkles size={17} strokeWidth={1.9} />}
                   <span>{scriptRewriteBusy ? "改写中" : "AI 改写配音稿"}</span>
                 </button>
+                {selectedModel === "breeze_tts2" && (
+                  <div className="editorStickers" role="group" aria-label="Breeze 表情事件标签">
+                    {["[笑]", "[叹气]", "(laugh)"].map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        className="editorStickerChip"
+                        onClick={() => setInput((prev) => `${prev}${prev.endsWith(" ") || prev.length === 0 ? "" : " "}${tag}`)}
+                      >
+                        + {tag}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div
                   className="generateSplitAction"
                   ref={drawMenuRef}
@@ -7434,7 +7468,7 @@ export function App() {
                     aria-label="选择抽卡生成条数"
                     aria-haspopup="menu"
                     aria-expanded={drawMenuOpen}
-                    disabled={loading}
+                    disabled={!canGenerate || loading}
                     title="抽卡生成"
                     onClick={() => setDrawMenuOpen((open) => !open)}
                   >

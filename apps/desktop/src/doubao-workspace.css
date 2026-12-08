@@ -1,45 +1,21 @@
-.doubao-workspace-open {
-  height: 100dvh;
-  overflow: hidden !important;
-}
+/* ============================================================================
+   OpenTTS Studio · 云端 TTS（豆包）工作台 — Vinyl Studio v3.2 全新重写
+   100% 共享主站柔雾云瓷日光 × 深邃星云暗夜 × 5 套限定主题色 Token
+   ============================================================================ */
 
 .doubaoWorkspace {
-  --dw-bg: var(--app-bg);
-  --dw-bg-soft: #dfe7ee;
-  --dw-panel: rgba(232, 239, 245, 0.82);
-  --dw-panel-solid: rgba(248, 251, 253, 0.9);
-  --dw-panel-subtle: rgba(221, 230, 238, 0.65);
-  --dw-text: var(--text);
-  --dw-text-soft: #526577;
-  --dw-muted: var(--muted);
-  --dw-line: var(--line);
-  --dw-line-strong: rgba(114, 130, 148, 0.27);
-  --dw-accent: var(--accent);
-  --dw-accent-strong: var(--accent-dark);
-  --dw-accent-soft: rgba(218, 238, 225, 0.82);
-  --dw-info: #426f8d;
-  --dw-info-soft: #e7f0f6;
-  --dw-warn: #a66d2f;
-  --dw-warn-soft: #f8eddf;
-  --dw-danger: #a44747;
-  --dw-danger-soft: #f7e7e5;
-  --dw-shadow: var(--shadow);
-  --dw-shadow-soft: var(--shadow-soft);
-  --dw-inner: var(--inner);
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  min-width: 0;
-  min-height: 0;
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 18px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 14px 16px;
+  gap: 12px;
   overflow: hidden;
-  color: var(--dw-text);
-  background:
-    linear-gradient(135deg, rgba(255, 255, 255, 0.34), rgba(210, 220, 229, 0.36)),
-    var(--dw-bg);
+  color: var(--text);
+  background: transparent;
+  box-sizing: border-box;
 }
 
 .doubaoWorkspace *,
@@ -48,555 +24,698 @@
   box-sizing: border-box;
 }
 
-.doubaoWorkspace button,
-.doubaoWorkspace input,
-.doubaoWorkspace textarea,
-.doubaoWorkspace select {
-  font: inherit;
+.doubaoWorkspace .hiddenFile,
+.doubaoWorkspace .srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
-.doubaoWorkspace button {
-  color: inherit;
-}
-
-.doubaoWorkspace button:focus-visible,
-.doubaoWorkspace input:focus-visible,
-.doubaoWorkspace textarea:focus-visible,
-.doubaoWorkspace select:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--dw-accent) 72%, transparent);
-  outline-offset: 2px;
-}
-
-.doubaoRealtimeLayout {
-  min-height: 0;
-  height: 100%;
-  display: grid;
-  grid-template-columns: minmax(245px, 300px) minmax(0, 1fr);
-  gap: 16px;
-}
-
-.doubaoRealtimeSettings,
-.doubaoRealtimeConversation {
-  min-height: 0;
-}
-
-.doubaoRealtimeSettings {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 18px;
-}
-
-.doubaoRealtimeNotice,
-.doubaoRealtimeLlmState,
-.doubaoRealtimeFeedback,
-.doubaoRealtimeStatus,
-.doubaoRealtimeError,
-.doubaoRealtimeHeader > div,
-.doubaoRealtimePlay,
-.doubaoRealtimeComposer {
-  display: flex;
-  align-items: center;
-}
-
-.doubaoRealtimeNotice {
-  align-items: flex-start;
-  gap: 9px;
-  padding: 11px;
-  border: 1px solid color-mix(in srgb, var(--dw-info) 22%, var(--dw-line));
-  border-radius: 8px;
-  color: var(--dw-text-soft);
-  background: color-mix(in srgb, var(--dw-info-soft) 64%, transparent);
-  font-size: 12px;
-  line-height: 1.55;
-}
-
-.doubaoRealtimeNotice > svg { flex: 0 0 auto; margin-top: 1px; color: var(--dw-info); }
-
-.doubaoRealtimeLlmState {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-  padding: 12px;
-  border: 1px solid var(--dw-line);
-  border-radius: 8px;
-  background: var(--dw-panel-subtle);
-}
-
-.doubaoRealtimeLlmState > span { color: var(--dw-muted); font-size: 11px; }
-.doubaoRealtimeLlmState strong { color: var(--dw-text); font-size: 13px; }
-.doubaoRealtimeLlmState small { width: 100%; overflow: hidden; color: var(--dw-text-soft); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-.doubaoRealtimeLlmAction { width: 100%; min-height: 32px; margin-top: 7px; }
-.doubaoRealtimeFootnote { margin-top: auto; color: var(--dw-muted); font-size: 11px; line-height: 1.6; }
-
-.doubaoRealtimeConversation { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; align-content: start; overflow: hidden; }
-.doubaoRealtimeFeedback { min-width: 0; }
-
-.doubaoRealtimeHeader {
+/* ============================================================================
+   顶栏与反馈条
+   ============================================================================ */
+.doubaoWorkspaceHeader {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 15px 18px;
-  border-bottom: 1px solid var(--dw-line);
-}
-
-.doubaoRealtimeHeader > div { min-width: 0; gap: 8px; }
-.doubaoRealtimeHeader strong { white-space: nowrap; font-size: 14px; }
-.doubaoRealtimeHeader small { overflow: hidden; color: var(--dw-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.doubaoRealtimeDot { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: #92a0a8; }
-.doubaoRealtimeDot.active { background: #54a774; box-shadow: 0 0 0 4px rgba(84, 167, 116, 0.16); animation: doubaoRealtimePulse 1.2s ease-in-out infinite; }
-
-@keyframes doubaoRealtimePulse { 50% { opacity: 0.45; transform: scale(0.85); } }
-
-.doubaoRealtimeStatus,
-.doubaoRealtimeError { gap: 8px; padding: 10px 18px; font-size: 12px; line-height: 1.45; }
-.doubaoRealtimeStatus { color: var(--dw-text-soft); background: color-mix(in srgb, var(--dw-info-soft) 48%, transparent); }
-.doubaoRealtimeStatus > svg { flex: 0 0 auto; color: var(--dw-info); }
-.doubaoRealtimeError { color: var(--dw-danger); background: var(--dw-danger-soft); }
-.doubaoRealtimeError > svg { flex: 0 0 auto; }
-
-.doubaoRealtimeMessages {
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
   gap: 14px;
-  padding: 20px;
-  overflow: auto;
-}
-
-.doubaoRealtimeEmpty {
-  min-height: 100%;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 8px;
-  color: var(--dw-muted);
-  text-align: center;
-}
-
-.doubaoRealtimeEmpty > svg { color: var(--dw-accent); }
-.doubaoRealtimeEmpty strong { color: var(--dw-text); font-size: 15px; }
-.doubaoRealtimeEmpty span { max-width: 330px; font-size: 12px; line-height: 1.55; }
-
-.doubaoRealtimeMessage { display: flex; align-items: flex-start; gap: 9px; max-width: min(83%, 680px); }
-.doubaoRealtimeMessage.user { align-self: flex-end; flex-direction: row-reverse; }
-.doubaoRealtimeAvatar { width: 30px; height: 30px; flex: 0 0 30px; display: grid; place-items: center; border-radius: 50%; color: var(--dw-accent-strong); background: var(--dw-accent-soft); }
-.doubaoRealtimeMessage.user .doubaoRealtimeAvatar { color: var(--dw-info); background: var(--dw-info-soft); }
-.doubaoRealtimeMessage > div { min-width: 0; padding: 10px 12px; border: 1px solid var(--dw-line); border-radius: 10px 10px 10px 3px; background: var(--dw-panel-solid); box-shadow: var(--dw-inner); }
-.doubaoRealtimeMessage.user > div { border-radius: 10px 10px 3px 10px; background: color-mix(in srgb, var(--dw-info-soft) 62%, var(--dw-panel-solid)); }
-.doubaoRealtimeMessage.pending > div { color: var(--dw-muted); }
-.doubaoRealtimeMessage p { margin: 0; color: var(--dw-text); font-size: 13px; line-height: 1.72; white-space: pre-wrap; }
-
-.doubaoRealtimePlay { gap: 5px; margin-top: 8px; padding: 0; border: 0; color: var(--dw-accent-strong); background: transparent; font-size: 11px; cursor: pointer; }
-.doubaoRealtimePlay:hover { color: var(--dw-accent); }
-
-.doubaoRealtimeComposer { gap: 10px; padding: 14px 16px; border-top: 1px solid var(--dw-line); background: color-mix(in srgb, var(--dw-panel-solid) 84%, transparent); }
-.doubaoRealtimeComposer textarea { min-height: 64px; max-height: 150px; flex: 1 1 auto; resize: vertical; padding: 11px 12px; border: 1px solid var(--dw-line-strong); border-radius: 8px; color: var(--dw-text); background: var(--dw-panel-solid); line-height: 1.45; }
-.doubaoRealtimeComposer .doubaoPrimaryButton { align-self: center; min-width: 112px; min-height: 64px; }
-.doubaoRealtimeComposer .doubaoPrimaryButton:disabled {
-  color: var(--dw-muted);
-  border-color: var(--dw-line);
-  background: var(--dw-panel-subtle);
-  box-shadow: none;
-  opacity: 1;
-}
-
-@media (max-width: 640px) {
-  .doubaoRealtimeComposer { align-items: stretch; flex-direction: column; }
-  .doubaoRealtimeComposer .doubaoPrimaryButton { min-height: 40px; }
-}
-
-.doubaoImportHint { margin: -4px 2px 2px; color: var(--dw-muted); font-size: 11px; line-height: 1.55; }
-.doubaoReaderDivider { position: relative; display: flex; align-items: center; gap: 8px; margin: 1px 0; color: var(--dw-muted); font-size: 10px; }
-.doubaoReaderDivider::before,
-.doubaoReaderDivider::after { content: ""; height: 1px; flex: 1; background: var(--dw-line); }
-
-@media (max-width: 900px) {
-  .doubaoRealtimeLayout { grid-template-columns: 1fr; grid-template-rows: auto minmax(360px, 1fr); overflow: auto; }
-  .doubaoRealtimeSettings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .doubaoRealtimeSettings .doubaoSectionHeading,
-  .doubaoRealtimeSettings .doubaoRealtimeNotice,
-  .doubaoRealtimeSettings .doubaoRealtimeFootnote { grid-column: 1 / -1; }
-}
-
-.doubaoWorkspaceHeader {
-  -webkit-app-region: drag;
-  flex: 0 0 68px;
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(224px, 0.72fr) minmax(500px, 1.55fr) minmax(270px, 0.9fr);
-  align-items: center;
-  gap: 18px;
-  padding: 0 22px;
-  border: 1px solid rgba(255, 255, 255, 0.62);
-  border-radius: 8px;
-  background: rgba(232, 239, 245, 0.86);
-  box-shadow: var(--dw-shadow-soft), var(--dw-inner);
-}
-
-.doubaoBrand,
-.doubaoBrand > div,
-.doubaoSectionHeading > div,
-.doubaoSectionHeading > div > span,
-.doubaoCookieHeader > div,
-.doubaoTaskHeader > div,
-.doubaoVoiceItem > span:nth-child(2),
-.doubaoBookList button > span:nth-child(2),
-.doubaoCachedBookGrid article > div {
-  min-width: 0;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface-card);
+  box-shadow: var(--inner);
 }
 
 .doubaoBrand {
   display: flex;
   align-items: center;
   gap: 11px;
+  min-width: 0;
 }
 
 .doubaoBrandIcon {
-  width: 42px;
-  height: 42px;
-  flex: 0 0 42px;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 11px;
   display: grid;
   place-items: center;
-  border: 0;
-  border-radius: 9px;
-  color: var(--dw-accent);
-  background: linear-gradient(145deg, #fbfdff, #d8e2eb);
-  box-shadow: 0 10px 22px rgba(77, 96, 116, 0.16), var(--dw-inner);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-dark);
 }
 
-.doubaoBrand strong,
-.doubaoBrand span {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.doubaoBrand > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
 }
 
 .doubaoBrand strong {
-  font-size: 24px;
-  line-height: 1.1;
-  font-weight: 760;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  color: var(--text);
+  line-height: 1.2;
 }
 
-.doubaoBrand > div > span {
-  margin-top: 3px;
-  color: var(--dw-muted);
-  font-size: 12px;
+.doubaoBrand span {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.doubaoTabs,
-.doubaoHeaderActions,
-.doubaoTabs button,
-.doubaoIconButton,
-.doubaoPrimaryButton,
-.doubaoSecondaryButton,
-.doubaoGhostButton,
-.doubaoButtonRow,
-.doubaoHealth,
-.doubaoFeedback,
-.doubaoFeedback button,
-.doubaoSectionHeading,
-.doubaoSectionHeading > div,
-.doubaoInlineNotice,
-.doubaoFormatSwitch,
-.doubaoComposerFooter,
-.doubaoVoiceFilters,
-.doubaoVoiceFilters label,
-.doubaoVoiceItem,
-.doubaoCookieHeader,
-.doubaoRotationBar,
-.doubaoRotationBar label,
-.doubaoCookieActions,
-.doubaoLimitInput,
-.doubaoLimitInput > span,
-.doubaoChapterToolbar,
-.doubaoChapterList article,
-.doubaoChapterList article label,
-.doubaoPrefetchBar,
-.doubaoConfigLink,
-.doubaoTaskMeta,
-.doubaoTaskActions,
-.doubaoCheck,
-.doubaoDeviceValues label,
-.doubaoDocsToolbar,
-.doubaoDocsToolbar label,
-.doubaoDocList button {
+.doubaoHeaderActions {
   display: flex;
   align-items: center;
-}
-
-.doubaoTabs,
-.doubaoHeaderActions {
-  -webkit-app-region: no-drag;
-}
-
-.doubaoTabs {
-  justify-self: center;
-  max-width: 680px;
-  min-width: 0;
-  padding: 4px;
-  gap: 3px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--dw-panel-subtle);
-  box-shadow: inset 8px 8px 18px rgba(129, 148, 166, 0.1), inset -7px -7px 16px rgba(255, 255, 255, 0.48);
-}
-
-.doubaoTabs button {
-  min-width: 0;
-  height: 37px;
-  gap: 7px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 7px;
-  color: var(--dw-muted);
-  background: transparent;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: color 150ms ease, background 150ms ease, transform 150ms ease;
-}
-
-.doubaoTabs button:hover {
-  color: var(--dw-text);
-}
-
-.doubaoTabs button.active {
-  color: var(--dw-accent-strong);
-  background: var(--dw-panel-solid);
-  box-shadow: 0 8px 18px rgba(83, 102, 121, 0.14), var(--dw-inner);
-}
-
-.doubaoHeaderActions {
-  justify-self: end;
-  justify-content: flex-end;
   gap: 8px;
-  min-width: 0;
+  flex-shrink: 0;
 }
 
 .doubaoHealth {
-  min-width: 0;
+  display: inline-flex;
+  align-items: center;
   gap: 7px;
-  margin-right: 4px;
-  color: var(--dw-muted);
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
   font-size: 12px;
-  white-space: nowrap;
+  font-weight: 600;
+  color: var(--muted);
 }
 
 .doubaoHealth > span {
-  width: 8px;
-  height: 8px;
-  flex: 0 0 8px;
-  border-radius: 50%;
-  background: var(--dw-muted);
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--text-muted);
 }
 
 .doubaoHealth.online > span {
-  background: var(--dw-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dw-accent) 16%, transparent);
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.doubaoUtilityButton {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  box-shadow: var(--inner);
+  transition: transform 150ms var(--vs-spring), border-color 150ms ease, background 150ms ease, color 150ms ease;
+}
+
+.doubaoUtilityButton:hover {
+  transform: translateY(-1px);
+  border-color: var(--accent-border);
+  color: var(--accent-dark);
+  background: var(--surface-control-hover);
+}
+
+.doubaoUtilityButton.active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-weight: 700;
 }
 
 .doubaoIconButton {
-  width: 42px;
-  height: 42px;
-  flex: 0 0 42px;
-  justify-content: center;
-  border: 0;
-  border-radius: 8px;
-  color: var(--dw-text-soft);
-  background: linear-gradient(145deg, #f7fbff, #d8e1ea);
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--muted);
+  display: inline-grid;
+  place-items: center;
   cursor: pointer;
-  box-shadow: 0 10px 20px rgba(79, 95, 113, 0.18), var(--dw-inner);
-  transition: transform 150ms ease, color 150ms ease, border-color 150ms ease;
+  box-shadow: var(--inner);
+  transition: transform 150ms var(--vs-spring), border-color 150ms ease, color 150ms ease, background 150ms ease;
 }
 
-.doubaoIconButton:hover {
-  color: var(--dw-accent-strong);
-  border-color: color-mix(in srgb, var(--dw-accent) 32%, transparent);
+.doubaoIconButton:hover:not(:disabled) {
   transform: translateY(-1px);
+  border-color: var(--accent-border);
+  color: var(--accent-dark);
+  background: var(--surface-control-hover);
 }
 
-.doubaoIconButton.close:hover,
-.doubaoIconButton.danger:hover {
-  color: var(--dw-danger);
-  border-color: color-mix(in srgb, var(--dw-danger) 32%, transparent);
+.doubaoIconButton.close:hover:not(:disabled),
+.doubaoIconButton.danger:hover:not(:disabled) {
+  border-color: rgba(220, 76, 76, 0.36);
+  background: rgba(220, 76, 76, 0.11);
+  color: #cf3e3e;
+}
+
+.doubaoIconButton:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
 }
 
 .doubaoFeedback {
-  flex: 0 0 auto;
-  min-height: 38px;
-  gap: 8px;
-  padding: 8px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.58);
-  border-radius: 8px;
-  box-shadow: var(--dw-inner);
-  font-size: 12px;
-}
-
-.doubaoFeedback.success {
-  color: var(--dw-accent-strong);
-  background: var(--dw-accent-soft);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 13px;
+  border-radius: 11px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-size: 12.5px;
+  font-weight: 600;
 }
 
 .doubaoFeedback.error {
-  color: var(--dw-danger);
-  background: var(--dw-danger-soft);
+  border-color: rgba(220, 76, 76, 0.34);
+  background: rgba(220, 76, 76, 0.10);
+  color: #c93b3b;
 }
 
-.doubaoFeedback span {
-  min-width: 0;
+:root[data-theme="dark"] .doubaoFeedback.error {
+  color: #fda4a4;
+}
+
+.doubaoFeedback > span {
   flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
 }
 
-.doubaoFeedback button {
-  width: 25px;
-  height: 25px;
-  justify-content: center;
+.doubaoFeedback > button {
+  width: 24px;
+  height: 24px;
   border: 0;
+  border-radius: 7px;
   background: transparent;
+  color: inherit;
+  display: grid;
+  place-items: center;
   cursor: pointer;
+  opacity: 0.72;
 }
 
-.doubaoWorkspaceBody {
-  flex: 1 1 auto;
-  min-width: 0;
+.doubaoFeedback > button:hover {
+  opacity: 1;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+/* ============================================================================
+   双视图舞台：Landing 入口选择 ↔ Detail 详情工作区
+   ============================================================================ */
+.doubaoModeStage {
+  flex: 1;
   min-height: 0;
-  padding: 0 2px 0 0;
-  overflow: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--dw-line-strong) transparent;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
-.doubaoPanel {
-  min-width: 0;
+.doubaoModeStage.landing .doubaoModeDetail,
+.doubaoModeStage.detail .doubaoModeLanding {
+  display: none;
+}
+
+/* Landing 居中入口舞台 */
+.doubaoModeLanding {
+  flex: 1;
   min-height: 0;
-  border: 1px solid rgba(255, 255, 255, 0.68);
-  border-radius: 8px;
-  background: var(--dw-panel);
-  box-shadow: var(--dw-shadow), var(--dw-inner);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  padding: 28px 32px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--vs-stage-bg);
+  background-image:
+    radial-gradient(circle at 50% 16%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 48%),
+    radial-gradient(var(--vs-dot) 1.1px, transparent 1.1px);
+  background-size: 100% 100%, 20px 20px;
+  overflow-y: auto;
 }
 
-.doubaoSectionHeading {
-  min-width: 0;
-  justify-content: space-between;
+.doubaoLandingIntro {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.doubaoLandingEyebrow {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.doubaoLandingIntro h1 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: var(--text);
+}
+
+.doubaoLandingIntro p {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+/* 入口 3 卡片网格 */
+.doubaoModeCards.landing {
+  width: 100%;
+  max-width: 960px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
 }
 
-.doubaoSectionHeading > div {
+.doubaoModeCards.landing .doubaoModeCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 22px 20px 20px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  box-shadow: var(--shadow-soft), var(--inner);
+  transition: transform 220ms var(--vs-spring), border-color 180ms ease, box-shadow 200ms ease;
+}
+
+.doubaoModeCards.landing .doubaoModeCard:hover {
+  transform: translateY(-4px);
+  border-color: var(--accent-border);
+  box-shadow: 0 16px 32px -14px var(--accent-glow), var(--inner);
+}
+
+.doubaoModeCardIcon {
+  width: 50px;
+  height: 50px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-dark);
+  flex-shrink: 0;
+}
+
+.doubaoModeCardCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.doubaoModeCardCopy strong {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.doubaoModeCardCopy small {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.doubaoModeCardMeta {
+  margin-top: 4px;
+  font-style: normal;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.doubaoModeCardState {
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.doubaoModeCards.landing .doubaoModeCardState {
+  align-self: flex-end;
+}
+
+.doubaoLandingStatus {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.doubaoLandingStatusItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-card);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.doubaoLandingStatusItem i {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--text-muted);
+}
+
+.doubaoLandingStatusItem.ready {
+  border-color: var(--accent-border);
+  color: var(--text);
+}
+
+.doubaoLandingStatusItem.ready i {
+  background: var(--accent);
+}
+
+.doubaoLandingStatusItem.warning {
+  border-color: rgba(217, 155, 58, 0.36);
+  background: rgba(217, 155, 58, 0.11);
+  color: #b46a1c;
+}
+
+:root[data-theme="dark"] .doubaoLandingStatusItem.warning {
+  color: #f6d8a8;
+}
+
+/* Detail 详情壳 */
+.doubaoModeDetail {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+}
+
+.doubaoDetailHeader {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.doubaoBackButton {
+  height: 32px;
+  padding: 0 11px 0 8px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: border-color 150ms ease, color 150ms ease, background 150ms ease;
+}
+
+.doubaoBackButton:hover {
+  border-color: var(--accent-border);
+  color: var(--accent-dark);
+  background: var(--surface-control-hover);
+}
+
+.doubaoDetailTitle {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.doubaoDetailTitle strong {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.doubaoDetailTitle span {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* 详情页顶部紧凑模式切换条 */
+.doubaoModeCards.compact {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.doubaoModeCards.compact .doubaoModeCard {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-card);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  box-shadow: var(--inner);
+  transition: transform 160ms var(--vs-spring), border-color 150ms ease, background 150ms ease;
+}
+
+.doubaoModeCards.compact .doubaoModeCard:hover {
+  transform: translateY(-1px);
+  border-color: var(--accent-border);
+}
+
+.doubaoModeCards.compact .doubaoModeCard.active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  box-shadow: 0 5px 14px -8px var(--accent-glow), var(--inner);
+}
+
+.doubaoModeCards.compact .doubaoModeCardIcon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+}
+
+.doubaoModeCards.compact .doubaoModeCardCopy {
+  gap: 1px;
+}
+
+.doubaoModeCards.compact .doubaoModeCardCopy strong {
+  font-size: 13px;
+}
+
+.doubaoModeCards.compact .doubaoModeCardCopy small {
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.doubaoModeCards.compact .doubaoModeCardMeta {
+  display: none;
+}
+
+.doubaoModeCards.compact .doubaoModeCardState {
+  padding: 2px 8px;
+  font-size: 10.5px;
+  flex-shrink: 0;
+}
+
+.doubaoWorkspaceBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ============================================================================
+   通用柔雾面板、标题、表单与按钮原语
+   ============================================================================ */
+.doubaoPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  padding: 14px 16px;
+  border-radius: 15px;
+  border: 1px solid var(--line);
+  background: var(--surface-card);
+  box-shadow: var(--inner);
+}
+
+.doubaoSectionHeading {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.doubaoSectionHeading > div:first-child {
+  display: flex;
+  align-items: center;
   gap: 9px;
+  min-width: 0;
+  color: var(--accent-dark);
 }
 
-.doubaoSectionHeading > div > svg {
-  flex: 0 0 auto;
-  color: var(--dw-accent);
-}
-
-.doubaoSectionHeading strong,
-.doubaoSectionHeading small {
-  display: block;
+.doubaoSectionHeading > div:first-child > span {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
 }
 
 .doubaoSectionHeading strong {
-  overflow: hidden;
-  color: var(--dw-text);
   font-size: 14px;
+  font-weight: 800;
+  color: var(--text);
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .doubaoSectionHeading small {
-  margin-top: 2px;
-  color: var(--dw-muted);
-  font-size: 11px;
-  font-weight: 450;
-  line-height: 1.35;
-}
-
-.doubaoSectionHeading.compact {
-  min-height: 32px;
-}
-
-.doubaoProviderBadge,
-.doubaoStatusPill,
-.doubaoQrState {
-  flex: 0 0 auto;
-  border-radius: 999px;
-  padding: 5px 9px;
-  font-size: 10px;
-  font-weight: 760;
-  letter-spacing: 0.02em;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .doubaoProviderBadge {
-  color: var(--dw-accent-strong);
-  background: var(--dw-accent-soft);
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  color: var(--muted);
   font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 11px;
+  font-weight: 700;
 }
 
+/* 按钮体系（全站统一 36~38px，克制单焦点） */
 .doubaoPrimaryButton,
 .doubaoSecondaryButton,
 .doubaoGhostButton {
-  min-height: 36px;
-  justify-content: center;
-  gap: 7px;
-  border-radius: 8px;
-  padding: 0 13px;
-  cursor: pointer;
-  font-size: 12px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 12.5px;
   font-weight: 700;
-  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms ease, background 180ms ease, color 180ms ease, box-shadow 180ms ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 150ms var(--vs-spring), box-shadow 150ms ease, border-color 150ms ease, background 150ms ease, color 150ms ease;
 }
 
 .doubaoPrimaryButton {
+  height: 38px;
+  padding: 0 16px;
   border: 0;
-  color: white;
-  background: linear-gradient(145deg, color-mix(in srgb, var(--dw-accent) 78%, white), var(--accent-deep));
-  box-shadow: 0 12px 24px rgba(83, 102, 121, 0.16), var(--dw-inner);
+  background: var(--accent-grad);
+  color: #ffffff;
+  box-shadow: 0 8px 18px -6px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.30);
 }
-.doubaoWorkspace .doubaoSecondaryButton:disabled,
-.doubaoWorkspace .doubaoGhostButton:disabled {
-  color: var(--dw-muted);
-  border-color: var(--dw-line);
-  background: var(--dw-panel-subtle);
-  opacity: 1;
+
+.doubaoPrimaryButton:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.04);
+}
+
+.doubaoPrimaryButton:disabled {
+  background: var(--surface-well) !important;
+  color: var(--text-muted) !important;
+  border: 1px solid var(--line) !important;
+  box-shadow: none !important;
+  filter: none !important;
+  transform: none !important;
+  cursor: not-allowed;
 }
 
 .doubaoSecondaryButton {
-  border: 0;
-  color: var(--dw-text-soft);
-  background: rgba(247, 250, 252, 0.72);
-  box-shadow: 0 8px 18px rgba(83, 102, 121, 0.12), var(--dw-inner);
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--text);
+  box-shadow: var(--inner);
+}
+
+.doubaoSecondaryButton:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--accent-border);
+  color: var(--accent-dark);
+  background: var(--surface-control-hover);
+}
+
+.doubaoSecondaryButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .doubaoGhostButton {
   border: 1px solid transparent;
-  color: var(--dw-muted);
   background: transparent;
+  color: var(--muted);
 }
 
-.doubaoPrimaryButton:hover:not(:disabled),
-.doubaoSecondaryButton:hover:not(:disabled),
 .doubaoGhostButton:hover:not(:disabled) {
-  transform: translateY(-1px);
-}
-
-.doubaoSecondaryButton:hover:not(:disabled),
-.doubaoGhostButton:hover:not(:disabled) {
-  color: var(--dw-accent-strong);
-  border-color: color-mix(in srgb, var(--dw-accent) 30%, transparent);
-}
-
-.doubaoWorkspace button:disabled {
-  cursor: default;
-  opacity: 0.48;
+  border-color: var(--line);
+  background: var(--surface-well);
+  color: var(--text);
 }
 
 .doubaoButtonRow {
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
 
@@ -604,587 +723,1306 @@
   justify-content: flex-end;
 }
 
+/* 表单字段与输入控件 */
 .doubaoField {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
   min-width: 0;
-  display: grid;
-  gap: 7px;
 }
 
 .doubaoField > span {
-  min-width: 0;
-  color: var(--dw-text-soft);
-  font-size: 11px;
-  font-weight: 690;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
 }
 
 .doubaoField > span em,
 .doubaoField > span output {
-  float: right;
-  color: var(--dw-accent-strong);
-  font-family: "JetBrains Mono", Consolas, monospace;
-  font-size: 10px;
   font-style: normal;
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--accent-dark);
 }
 
-.doubaoField input,
-.doubaoField textarea,
+.doubaoField > small {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.doubaoField input[type="text"],
+.doubaoField input[type="number"],
+.doubaoField input:not([type]),
 .doubaoField select,
-.doubaoVoiceFilters input,
-.doubaoVoiceFilters select,
-.doubaoRotationBar input,
-.doubaoLimitInput input,
-.doubaoDocsToolbar input {
+.doubaoField textarea {
   width: 100%;
-  min-width: 0;
-  border: 1px solid var(--dw-line-strong);
-  border-radius: 8px;
-  color: var(--dw-text);
-  background: var(--dw-panel-solid);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-strong);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 
-.doubaoField input,
-.doubaoField select,
-.doubaoVoiceFilters input,
-.doubaoVoiceFilters select,
-.doubaoDocsToolbar input {
-  height: 37px;
-  padding: 0 10px;
+:root[data-theme="dark"] .doubaoField input[type="text"],
+:root[data-theme="dark"] .doubaoField input[type="number"],
+:root[data-theme="dark"] .doubaoField input:not([type]),
+:root[data-theme="dark"] .doubaoField select,
+:root[data-theme="dark"] .doubaoField textarea {
+  background: var(--surface-well);
+}
+
+.doubaoField input[type="text"],
+.doubaoField input[type="number"],
+.doubaoField input:not([type]),
+.doubaoField select {
+  height: 36px;
+  padding: 0 11px;
 }
 
 .doubaoField textarea {
-  padding: 10px;
+  padding: 10px 12px;
+  line-height: 1.55;
   resize: vertical;
-  line-height: 1.65;
+  min-height: 92px;
 }
 
-.doubaoField small {
-  color: var(--dw-muted);
-  font-size: 10px;
-  line-height: 1.4;
+.doubaoField input:focus,
+.doubaoField select:focus,
+.doubaoField textarea:focus {
+  outline: none;
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
 .doubaoField input[type="range"] {
-  height: 5px;
-  padding: 0;
-  border: 0;
-  border-radius: 99px;
-  accent-color: var(--dw-accent);
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  accent-color: var(--accent);
+}
+
+.doubaoField input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 2px solid var(--accent);
+  box-shadow: 0 2px 6px var(--accent-glow);
+  cursor: pointer;
 }
 
 .doubaoCheck {
-  min-width: 0;
-  gap: 7px;
-  color: var(--dw-text-soft);
-  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
   cursor: pointer;
 }
 
 .doubaoCheck input {
-  width: 15px;
-  height: 15px;
-  flex: 0 0 15px;
-  accent-color: var(--dw-accent);
+  accent-color: var(--accent);
 }
 
-.doubaoSynthesisLayout {
+.doubaoEmptyState {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+  padding: 24px 16px;
+  color: var(--text-muted);
+}
+
+.doubaoEmptyState.fill {
+  flex: 1;
+  min-height: 140px;
+}
+
+.doubaoEmptyState.small {
+  padding: 16px 12px;
+}
+
+.doubaoEmptyState strong {
+  font-size: 13.5px;
+  color: var(--text);
+}
+
+.doubaoEmptyState span {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.doubaoStatusPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.doubaoStatusPill.ready,
+.doubaoStatusPill.completed,
+.doubaoStatusPill.processing {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.doubaoStatusPill.failed,
+.doubaoStatusPill.error {
+  border-color: rgba(220, 76, 76, 0.34);
+  background: rgba(220, 76, 76, 0.11);
+  color: #c93b3b;
+}
+
+.doubaoCardError {
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(220, 76, 76, 0.30);
+  background: rgba(220, 76, 76, 0.08);
+  color: #c93b3b;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.doubaoCardWarning {
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(217, 155, 58, 0.34);
+  background: rgba(217, 155, 58, 0.10);
+  color: #a86214;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+:root[data-theme="dark"] .doubaoCardError { color: #fda4a4; }
+:root[data-theme="dark"] .doubaoCardWarning { color: #f6d8a8; }
+
+.doubaoProgress {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--surface-well);
+  overflow: hidden;
+}
+
+.doubaoProgress > span {
+  display: block;
   height: 100%;
+  border-radius: 999px;
+  background: var(--accent-grad);
+  transition: width 240ms ease;
+}
+
+/* ============================================================================
+   模式 1：云端语音合成（左主合成舱 + 右豆包音色柜）
+   ============================================================================ */
+.doubaoSynthesisLayout {
+  flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(330px, 0.55fr);
-  gap: 16px;
-}
-
-.doubaoComposer,
-.doubaoVoiceBrowser,
-.doubaoQrPanel,
-.doubaoCookieEditor,
-.doubaoCookiePool,
-.doubaoReaderSidebar,
-.doubaoChapterWorkspace,
-.doubaoConfigCard,
-.doubaoPreviewCard,
-.doubaoTaskPanel,
-.doubaoCacheBooksPanel,
-.doubaoRuntimeSettings,
-.doubaoDeviceCard,
-.doubaoDocsPanel,
-.doubaoSafetyCard {
-  padding: 17px;
+  grid-template-columns: minmax(0, 1fr) 316px;
+  gap: 12px;
+  overflow: hidden;
 }
 
 .doubaoComposer {
-  display: grid;
-  grid-template-rows: auto minmax(210px, 1fr) auto auto auto;
-  gap: 15px;
-}
-
-.doubaoTextField {
-  min-height: 0;
-  grid-template-rows: auto minmax(0, 1fr);
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .doubaoTextField textarea {
-  min-height: 210px;
-  height: auto;
-  font-size: 15px;
-  line-height: 1.8;
+  min-height: 116px;
+  font-size: 13.5px;
 }
 
 .doubaoParameterGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
-  padding: 13px;
-  border: 1px solid var(--dw-line);
-  border-radius: 9px;
-  background: var(--dw-panel-subtle);
+  gap: 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
 }
 
 .doubaoComposerFooter {
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.doubaoShortcutHint {
-  margin-right: auto;
-  color: var(--dw-muted);
-  font-family: "JetBrains Mono", Consolas, monospace;
-  font-size: 10px;
-  letter-spacing: .01em;
-}
-
-.doubaoFormatSwitch {
-  gap: 3px;
-  padding: 3px;
-  border: 1px solid var(--dw-line);
-  border-radius: 8px;
-  background: var(--dw-panel-subtle);
-}
-
-.doubaoFormatSwitch button {
-  height: 31px;
-  min-width: 58px;
-  border: 0;
-  border-radius: 6px;
-  color: var(--dw-muted);
-  background: transparent;
-  cursor: pointer;
-  font-family: "JetBrains Mono", Consolas, monospace;
-  font-size: 11px;
-}
-
-.doubaoFormatSwitch button.active {
-  color: var(--dw-accent-strong);
-  background: var(--dw-panel-solid);
-  box-shadow: 0 2px 8px rgba(65, 83, 97, 0.11);
-}
-
-.doubaoInlineNotice {
-  justify-content: center;
-  gap: 8px;
-  min-height: 38px;
-  border: 1px solid color-mix(in srgb, var(--dw-warn) 25%, transparent);
-  border-radius: 8px;
-  color: var(--dw-warn);
-  background: var(--dw-warn-soft);
-  cursor: pointer;
-  font-size: 11px;
-}
-
-.doubaoAudioResult {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: 58px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 14px;
-  min-height: 96px;
-  padding: 13px 15px;
-  border: 1px solid rgba(255, 255, 255, 0.62);
-  border-radius: 8px;
-  background: rgba(232, 239, 245, 0.78);
-  box-shadow: inset 8px 8px 18px rgba(126, 145, 164, 0.1), inset -7px -7px 16px rgba(255, 255, 255, 0.48);
-}
-
-.doubaoAudioResult.ready {
-  border-color: color-mix(in srgb, var(--dw-accent) 20%, transparent);
-}
-
-.doubaoAudioPlayButton {
-  width: 58px;
-  height: 58px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 999px;
-  color: var(--dw-accent-strong);
-  background: linear-gradient(145deg, #f9fcff, #d9e3eb);
-  box-shadow: 0 12px 24px rgba(83, 102, 121, 0.18), var(--dw-inner);
-  cursor: pointer;
-  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), color 180ms ease, box-shadow 180ms ease;
-}
-
-.doubaoAudioPlayButton:hover:not(:disabled) {
-  color: var(--dw-accent-strong);
-  transform: translateY(-1px);
-}
-
-.doubaoAudioPlayButton:active:not(:disabled) {
-  transform: translateY(1px) scale(0.98);
-}
-
-.doubaoAudioPlayButton:disabled {
-  color: #a0adba;
-  opacity: 0.68;
-}
-
-.doubaoAudioPreviewBody {
-  min-width: 0;
-  display: grid;
-  gap: 7px;
-}
-
-.doubaoAudioPreviewHeading {
-  min-width: 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.doubaoAudioPreviewHeading > span {
-  min-width: 0;
-  display: grid;
-  gap: 2px;
-}
-
-.doubaoAudioPreviewHeading strong,
-.doubaoAudioPreviewHeading small,
-.doubaoAudioPath {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.doubaoAudioPreviewHeading strong {
-  color: #33475a;
-  font-size: 13px;
-}
-
-.doubaoAudioPreviewHeading small,
-.doubaoAudioPath {
-  color: var(--dw-muted);
-  font-size: 10px;
-}
-
-.doubaoAudioPreviewHeading output {
-  flex: 0 0 auto;
-  color: #667482;
-  font-family: "JetBrains Mono", Consolas, monospace;
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.doubaoAudioTimeline {
-  position: relative;
-  display: block;
-  min-width: 0;
-  height: 22px;
-}
-
-.doubaoAudioTimeline::before {
-  content: "";
-  position: absolute;
-  inset: 8px 0 auto;
-  height: 6px;
-  border-radius: 999px;
-  background:
-    linear-gradient(90deg, color-mix(in srgb, var(--dw-accent) 64%, transparent) 0 var(--audio-progress), transparent var(--audio-progress)),
-    repeating-linear-gradient(90deg, rgba(115, 129, 145, 0.2) 0 2px, transparent 2px 12px),
-    rgba(211, 222, 231, 0.82);
-  box-shadow: inset 2px 2px 5px rgba(126, 145, 164, 0.14), inset -2px -2px 5px rgba(255, 255, 255, 0.5);
-}
-
-.doubaoAudioTimeline input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 22px;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.doubaoAudioTimeline input:disabled {
-  cursor: default;
-}
-
-.doubaoAudioPath {
-  display: block;
-}
-
-.doubaoAudioResult > audio,
-.srOnly {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-.doubaoSpeechHistory {
-  min-height: 0;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: 7px;
-  padding-top: 2px;
-  border-top: 1px solid var(--dw-line);
-}
-
-.doubaoSpeechHistoryHeading,
-.doubaoSpeechHistoryHeading > span,
-.doubaoSpeechHistoryMain,
-.doubaoSpeechHistoryMain > span {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-}
-
-.doubaoSpeechHistoryHeading {
   justify-content: space-between;
   gap: 10px;
 }
 
-.doubaoSpeechHistoryHeading > span {
-  gap: 7px;
+.doubaoFormatSwitch {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  gap: 3px;
 }
 
-.doubaoSpeechHistoryHeading strong {
+.doubaoFormatSwitch > button {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.doubaoFormatSwitch > button.active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.doubaoShortcutHint {
+  margin-left: auto;
+  font-family: "JetBrains Mono", Consolas, monospace;
   font-size: 11px;
+  color: var(--text-muted);
 }
 
-.doubaoSpeechHistoryHeading small {
-  color: var(--dw-muted);
-  font-size: 9px;
-}
-
-.doubaoSpeechHistoryHeading button,
-.doubaoSpeechHistoryDelete {
-  min-height: 26px;
+.doubaoInlineNotice {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  border: 1px solid var(--dw-line);
-  border-radius: 6px;
-  padding: 0 7px;
-  color: var(--dw-danger);
-  background: var(--dw-panel-solid);
-  cursor: pointer;
-  font-size: 9px;
-}
-
-.doubaoSpeechHistoryList {
-  max-height: 175px;
-  display: grid;
-  align-content: start;
-  gap: 5px;
-  overflow: auto;
-  scrollbar-width: thin;
-}
-
-.doubaoSpeechHistoryList > article {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 28px;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 7px;
-  border: 1px solid var(--dw-line);
-  border-radius: 7px;
-  background: var(--dw-panel-subtle);
-}
-
-.doubaoSpeechHistoryList > article.active {
-  border-color: color-mix(in srgb, var(--dw-accent) 34%, transparent);
-  background: var(--dw-accent-soft);
-}
-
-.doubaoSpeechHistoryMain {
-  gap: 7px;
-  border: 0;
-  padding: 0;
-  color: var(--dw-accent-strong);
-  background: transparent;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(217, 155, 58, 0.34);
+  background: rgba(217, 155, 58, 0.10);
+  color: #a86214;
+  font-size: 12px;
+  font-weight: 600;
   cursor: pointer;
   text-align: left;
 }
 
-.doubaoSpeechHistoryMain > span {
-  display: grid;
-  gap: 2px;
+:root[data-theme="dark"] .doubaoInlineNotice {
+  color: #f6d8a8;
 }
 
-.doubaoSpeechHistoryMain strong,
-.doubaoSpeechHistoryMain small,
-.doubaoSpeechHistoryList > article > span {
+/* 音频预览胶囊 */
+.doubaoAudioResult {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 13px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+}
+
+.doubaoAudioResult.ready {
+  border-color: var(--accent-border);
+  background: var(--panel-strong);
+}
+
+.doubaoAudioPlayButton {
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  border: 0;
+  display: grid;
+  place-items: center;
+  background: var(--accent-grad);
+  color: #ffffff;
+  cursor: pointer;
+  box-shadow: 0 6px 14px -5px var(--accent-glow);
+  transition: transform 150ms var(--vs-spring);
+}
+
+.doubaoAudioPlayButton:hover:not(:disabled) {
+  transform: scale(1.06);
+}
+
+.doubaoAudioPlayButton:disabled {
+  background: var(--surface-control);
+  color: var(--text-muted);
+  border: 1px solid var(--line);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.doubaoAudioPreviewBody {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.doubaoAudioPreviewHeading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.doubaoAudioPreviewHeading > span {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.doubaoAudioPreviewHeading strong {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.doubaoAudioPreviewHeading small {
+  font-size: 11.5px;
+  color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.doubaoSpeechHistoryMain strong {
-  color: var(--dw-text);
-  font-size: 10px;
+.doubaoAudioPreviewHeading output {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--muted);
+  flex-shrink: 0;
 }
 
-.doubaoSpeechHistoryMain small,
-.doubaoSpeechHistoryList > article > span {
-  color: var(--dw-muted);
-  font-size: 8px;
+.doubaoAudioTimeline input {
+  width: 100%;
+  accent-color: var(--accent);
 }
 
-.doubaoSpeechHistoryDelete {
-  width: 28px;
-  min-height: 28px;
-  justify-content: center;
+.doubaoAudioPath {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 合成历史 */
+.doubaoSpeechHistory {
+  flex: 1;
+  min-height: 110px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.doubaoSpeechHistoryHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.doubaoSpeechHistoryHeading > span {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.doubaoSpeechHistoryHeading strong {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.doubaoSpeechHistoryHeading small {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.doubaoSpeechHistoryHeading > button {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--muted);
+  font-size: 11.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.doubaoSpeechHistoryHeading > button:hover {
+  border-color: rgba(220, 76, 76, 0.34);
+  color: #cf3e3e;
+}
+
+.doubaoSpeechHistoryList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.doubaoSpeechHistoryList article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+}
+
+.doubaoSpeechHistoryList article.active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.doubaoSpeechHistoryMain {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
   padding: 0;
 }
 
-.doubaoVoiceBrowser {
+.doubaoSpeechHistoryMain > svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.doubaoSpeechHistoryMain > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.doubaoSpeechHistoryMain strong {
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.doubaoSpeechHistoryMain small {
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.doubaoSpeechHistoryList article > span {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.doubaoSpeechHistoryDelete {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
-  gap: 12px;
+  place-items: center;
+  cursor: pointer;
+}
+
+.doubaoSpeechHistoryDelete:hover {
+  background: rgba(220, 76, 76, 0.12);
+  color: #cf3e3e;
+}
+
+/* 右侧豆包音色浏览栏 */
+.doubaoVoiceBrowser {
   overflow: hidden;
 }
 
 .doubaoVoiceFilters {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 92px;
   gap: 8px;
 }
 
-.doubaoVoiceFilters label {
-  flex: 1;
-  gap: 7px;
-  padding-left: 9px;
-  border: 1px solid var(--dw-line-strong);
-  border-radius: 8px;
-  color: var(--dw-muted);
-  background: var(--dw-panel-solid);
+.doubaoVoiceFilters > label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text-muted);
 }
 
-.doubaoVoiceFilters label input {
+:root[data-theme="dark"] .doubaoVoiceFilters > label,
+:root[data-theme="dark"] .doubaoVoiceFilters > select {
+  background: var(--surface-well);
+}
+
+.doubaoVoiceFilters > label input {
+  width: 100%;
   border: 0;
-  padding-left: 0;
   background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  outline: none;
 }
 
-.doubaoVoiceFilters select {
-  width: 94px;
-  flex: 0 0 94px;
+.doubaoVoiceFilters > select {
+  height: 34px;
   padding: 0 8px;
-}
-
-.doubaoVoiceList,
-.doubaoCookieList,
-.doubaoBookList,
-.doubaoChapterList,
-.doubaoTaskList,
-.doubaoDocList,
-.doubaoPreviewContent,
-.doubaoDocContent pre {
-  min-height: 0;
-  overflow: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--dw-line-strong) transparent;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 12px;
 }
 
 .doubaoVoiceList {
-  display: grid;
-  align-content: start;
-  gap: 6px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-right: 2px;
+  scrollbar-width: thin;
 }
 
 .doubaoVoiceItem {
-  min-width: 0;
-  width: 100%;
-  gap: 9px;
-  padding: 8px;
-  border: 1px solid transparent;
-  border-radius: 8px;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--text);
   text-align: left;
-  background: transparent;
   cursor: pointer;
+  transition: transform 150ms var(--vs-spring), border-color 150ms ease, background 150ms ease;
 }
 
 .doubaoVoiceItem:hover {
-  background: var(--dw-panel-subtle);
+  transform: translateY(-1px);
+  border-color: var(--accent-border);
+  background: var(--surface-control-hover);
 }
 
 .doubaoVoiceItem.active {
-  border-color: color-mix(in srgb, var(--dw-accent) 28%, transparent);
-  background: var(--dw-accent-soft);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.doubaoVoiceItem > svg {
+  color: var(--accent-dark);
 }
 
 .doubaoVoiceAvatar {
-  width: 37px;
-  height: 37px;
-  flex: 0 0 37px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
   display: grid;
   place-items: center;
-  border-radius: 8px;
-  color: #355a6d;
-  background: #e2edf2;
-  font-size: 13px;
-  font-weight: 760;
+  font-size: 14px;
+  font-weight: 800;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  border: 1px solid var(--accent-border);
 }
 
 .doubaoVoiceAvatar.female {
-  color: #8b5764;
-  background: #f3e7eb;
+  background: color-mix(in srgb, #e07a95 16%, var(--surface-card));
+  border-color: color-mix(in srgb, #e07a95 34%, transparent);
+  color: #a63d5c;
 }
 
-.doubaoVoiceItem strong,
-.doubaoVoiceItem small {
-  display: block;
+:root[data-theme="dark"] .doubaoVoiceAvatar.female {
+  color: #f8b4c8;
+}
+
+.doubaoVoiceItem > span:nth-child(2) {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.doubaoVoiceItem strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.doubaoVoiceItem strong {
+.doubaoVoiceItem small {
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ============================================================================
+   模式 2：云端实时对话
+   ============================================================================ */
+.doubaoRealtimeLayout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 304px minmax(0, 1fr);
+  gap: 12px;
+  overflow: hidden;
+}
+
+.doubaoRealtimeSettings {
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.doubaoRealtimeNotice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.doubaoRealtimeLlmState {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+}
+
+.doubaoRealtimeLlmState > span {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.doubaoRealtimeLlmState > strong {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.doubaoRealtimeLlmState > small {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.doubaoRealtimeLlmAction {
+  margin-top: 6px;
+}
+
+.doubaoRealtimeFootnote {
+  margin-top: auto;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.doubaoRealtimeConversation {
+  overflow: hidden;
+}
+
+.doubaoRealtimeHeader {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.doubaoRealtimeHeader > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.doubaoRealtimeHeader strong {
+  font-size: 14px;
+  color: var(--text);
+}
+
+.doubaoRealtimeHeader small {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.doubaoRealtimeDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.doubaoRealtimeDot.active {
+  animation: vsDotPulse 1.3s ease-out infinite;
+}
+
+.doubaoRealtimeFeedback {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.doubaoRealtimeStatus {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: var(--surface-well);
+  color: var(--muted);
   font-size: 12px;
 }
 
-.doubaoVoiceItem small {
-  margin-top: 3px;
-  color: var(--dw-muted);
-  font-size: 10px;
+.doubaoRealtimeError {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(220, 76, 76, 0.34);
+  background: rgba(220, 76, 76, 0.10);
+  color: #c93b3b;
+  font-size: 12px;
 }
 
-.doubaoVoiceItem > svg {
-  flex: 0 0 auto;
-  margin-left: auto;
-  color: var(--dw-accent);
+.doubaoRealtimeMessages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 2px;
+  scrollbar-width: thin;
 }
 
+.doubaoRealtimeEmpty {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.doubaoRealtimeEmpty strong {
+  font-size: 14px;
+  color: var(--text);
+}
+
+.doubaoRealtimeMessage {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 82%;
+}
+
+.doubaoRealtimeMessage.user {
+  align-self: flex-end;
+  flex-direction: row-reverse;
+}
+
+.doubaoRealtimeAvatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.doubaoRealtimeMessage > div {
+  padding: 10px 13px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.doubaoRealtimeMessage.user > div {
+  border: 0;
+  background: var(--accent-grad);
+  color: #ffffff;
+}
+
+.doubaoRealtimeMessage p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.doubaoRealtimePlay {
+  margin-top: 8px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-size: 11.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.doubaoRealtimeComposer {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.doubaoRealtimeComposer textarea {
+  min-height: 54px;
+  max-height: 120px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  resize: vertical;
+}
+
+:root[data-theme="dark"] .doubaoRealtimeComposer textarea {
+  background: var(--surface-well);
+}
+
+/* ============================================================================
+   模式 3：批量电子书（左导入书架 + 中章节区 + 右阅读配置与预览）
+   ============================================================================ */
+.doubaoReaderLayout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 270px minmax(0, 1fr) 308px;
+  gap: 12px;
+  overflow: hidden;
+}
+
+.doubaoReaderSidebar,
+.doubaoChapterWorkspace,
+.doubaoReaderRight {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.doubaoReaderRight {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.doubaoImportHint {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.doubaoReaderDivider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.doubaoReaderDivider::before,
+.doubaoReaderDivider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.doubaoServerForm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.doubaoBookList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.doubaoBookList > button {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.doubaoBookList > button.active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.doubaoBookCover {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.doubaoBookCover.large {
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+}
+
+.doubaoBookList > button > span:last-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.doubaoBookList strong {
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.doubaoBookList small {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.doubaoChapterToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-well);
+}
+
+.doubaoChapterBatchActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.doubaoChapterBatchActions > button {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--text);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.doubaoChapterList {
+  flex: 1;
+  min-height: 160px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  scrollbar-width: thin;
+}
+
+.doubaoChapterList article {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+}
+
+.doubaoChapterList article.selected {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.doubaoChapterList label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.doubaoChapterList label span {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.doubaoChapterList label strong {
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.doubaoChapterList article > button {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.doubaoPrefetchBar {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+}
+
+.doubaoPrefetchBar > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.doubaoPrefetchBar strong {
+  font-size: 12.5px;
+}
+
+.doubaoPrefetchBar > div span {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.doubaoCompactNumber {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.doubaoCompactNumber input {
+  width: 52px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  text-align: center;
+}
+
+.doubaoConfigTemplates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.doubaoConfigTemplates > button {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.doubaoConfigTemplates > button.active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.doubaoConfigLink {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+}
+
+.doubaoConfigLink > span {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.doubaoConfigLink strong {
+  font-size: 12px;
+}
+
+.doubaoConfigLink code {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.doubaoConfigLink > div {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.doubaoConfigLink > div button {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.doubaoConfigCard > p {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.doubaoPreviewContent {
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-well);
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+
+.doubaoBookCacheProgress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.doubaoBookCacheProgressHeading,
+.doubaoBookCacheProgressMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+/* ============================================================================
+   模式 4：账号与 Cookie 池
+   ============================================================================ */
 .doubaoAccountsLayout {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   display: grid;
-  grid-template-columns: minmax(360px, 0.72fr) minmax(420px, 1.28fr);
-  gap: 16px;
-  align-items: start;
-}
-
-.doubaoQrPanel,
-.doubaoCookieEditor,
-.doubaoCookiePool {
-  display: grid;
-  gap: 14px;
-}
-
-.doubaoCookieEditor {
-  min-height: 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: 12px;
+  padding-right: 2px;
+  scrollbar-width: thin;
 }
 
 .doubaoCookiePool {
@@ -1192,2670 +2030,717 @@
 }
 
 .doubaoQrBody {
-  min-height: 250px;
-  display: grid;
-}
-
-.doubaoQrEmpty,
-.doubaoEmptyState {
-  min-width: 0;
-  display: grid;
-  justify-items: center;
-  align-content: center;
-  gap: 8px;
-  color: var(--dw-muted);
-  text-align: center;
-}
-
-.doubaoQrEmpty {
-  padding: 20px;
-}
-
-.doubaoQrEmpty > span {
-  width: 62px;
-  height: 62px;
-  display: grid;
-  place-items: center;
-  border-radius: 12px;
-  color: var(--dw-accent);
-  background: var(--dw-accent-soft);
-}
-
-.doubaoQrEmpty strong,
-.doubaoEmptyState strong {
-  color: var(--dw-text);
-  font-size: 13px;
-}
-
-.doubaoQrEmpty p {
-  max-width: 380px;
-  margin: 0 0 5px;
-  font-size: 11px;
-  line-height: 1.65;
-}
-
-.doubaoQrBody:has(.doubaoQrImage) {
-  grid-template-columns: 210px minmax(0, 1fr);
-  gap: 18px;
+  display: flex;
   align-items: center;
+  gap: 16px;
 }
 
 .doubaoQrImage {
-  width: 210px;
-  aspect-ratio: 1;
-  padding: 12px;
-  border: 1px solid var(--dw-line);
-  border-radius: 12px;
-  background: white;
-  box-shadow: var(--dw-shadow-soft);
+  width: 156px;
+  height: 156px;
+  flex-shrink: 0;
+  padding: 8px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: #ffffff;
 }
 
 .doubaoQrImage img {
   width: 100%;
   height: 100%;
-  display: block;
   object-fit: contain;
 }
 
 .doubaoQrSteps {
-  min-width: 0;
-  display: grid;
-  gap: 12px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .doubaoQrState {
-  width: fit-content;
-  gap: 7px;
-  color: var(--dw-info);
-  background: var(--dw-info-soft);
-}
-
-.doubaoQrState.scanned {
-  color: var(--dw-warn);
-  background: var(--dw-warn-soft);
-}
-
-.doubaoQrState.confirmed {
-  color: var(--dw-accent-strong);
-  background: var(--dw-accent-soft);
-}
-
-.doubaoQrState.expired,
-.doubaoQrState.error {
-  color: var(--dw-danger);
-  background: var(--dw-danger-soft);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--accent-dark);
 }
 
 .doubaoQrSteps ol {
   margin: 0;
-  padding-left: 20px;
-  color: var(--dw-text-soft);
-  font-size: 11px;
-  line-height: 1.8;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--muted);
 }
 
-.doubaoFormGrid,
-.doubaoSettingsGrid {
+.doubaoQrEmpty {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 14px 12px;
+}
+
+.doubaoQrEmpty > span {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-dark);
+}
+
+.doubaoQrEmpty strong {
+  font-size: 14px;
+}
+
+.doubaoQrEmpty p {
+  margin: 0;
+  max-width: 340px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.doubaoFormGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 
-.doubaoFormGrid .wide {
+.doubaoField.wide {
   grid-column: 1 / -1;
 }
 
-.doubaoFormGrid textarea {
-  min-height: 110px;
-  font-family: "JetBrains Mono", Consolas, monospace;
-  font-size: 11px;
-}
-
-.doubaoRotationBar {
+.doubaoRotationBar,
+.doubaoCookieToolbar,
+.doubaoCookieBatchBar {
+  display: flex;
   flex-wrap: wrap;
-  gap: 12px;
-  padding: 10px;
-  border: 1px solid var(--dw-line);
-  border-radius: 8px;
-  background: var(--dw-panel-subtle);
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  font-size: 12px;
 }
 
 .doubaoRotationBar > label:not(.doubaoCheck) {
-  gap: 6px;
-  color: var(--dw-muted);
-  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
 }
 
 .doubaoRotationBar input[type="number"] {
-  width: 72px;
-  height: 31px;
+  width: 66px;
+  height: 30px;
   padding: 0 7px;
-}
-
-.doubaoRotationBar .doubaoSecondaryButton {
-  min-height: 32px;
-  margin-left: auto;
-}
-
-.doubaoCookieToolbar,
-.doubaoCookieBatchBar {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 7px;
-  padding: 8px;
-  border: 1px solid var(--dw-line);
   border-radius: 8px;
-  background: var(--dw-panel-subtle);
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
 }
 
 .doubaoCookieSearch {
-  min-width: 170px;
   flex: 1;
-  display: flex;
+  min-width: 160px;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding-left: 8px;
-  border: 1px solid var(--dw-line-strong);
-  border-radius: 7px;
-  color: var(--dw-muted);
-  background: var(--dw-panel-solid);
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text-muted);
 }
 
 .doubaoCookieSearch input {
-  min-width: 0;
-  flex: 1;
-  height: 30px;
+  width: 100%;
   border: 0;
-  padding: 0 7px 0 0;
   background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  outline: none;
 }
 
 .doubaoCookieToolbar select,
 .doubaoCookieToolbar > button,
-.doubaoCookieBatchBar button {
-  min-height: 31px;
-  border: 1px solid var(--dw-line-strong);
-  border-radius: 7px;
-  padding: 0 8px;
-  color: var(--dw-text-soft);
-  background: var(--dw-panel-solid);
-  cursor: pointer;
-  font-size: 10px;
-}
-
-.doubaoCookieToolbar > button,
-.doubaoCookieBatchBar button {
+.doubaoCookieBatchBar > button {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--text);
+  font-size: 12px;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+  cursor: pointer;
 }
 
-.doubaoCookieBatchBar {
-  border-color: color-mix(in srgb, var(--dw-accent) 28%, transparent);
-  background: var(--dw-accent-soft);
+.doubaoCookieBatchBar > button.danger {
+  border-color: rgba(220, 76, 76, 0.34);
+  color: #cf3e3e;
 }
 
-.doubaoCookieBatchBar > span {
-  flex: 1;
-  color: var(--dw-accent-strong);
-  font-size: 10px;
-  font-weight: 600;
-}
-
-.doubaoCookieBatchBar button.danger {
-  color: var(--dw-danger);
-}
-
-.doubaoCookieSelect {
-  flex: 0 0 auto;
-}
-
-.doubaoCookieDetail {
+.doubaoCookieList.grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  padding: 8px;
-  border: 1px solid var(--dw-line);
-  border-radius: 7px;
-  background: var(--dw-panel-solid);
-}
-
-.doubaoCookieDetail > span,
-.doubaoCookieDetail em,
-.doubaoCookieDetail strong {
-  min-width: 0;
-  display: block;
-}
-
-.doubaoCookieDetail em {
-  color: var(--dw-muted);
-  font-size: 8px;
-  font-style: normal;
-}
-
-.doubaoCookieDetail strong {
-  margin-top: 2px;
-  overflow: hidden;
-  color: var(--dw-text-soft);
-  font-size: 9px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.doubaoCookieList {
-  max-height: 430px;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-content: start;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
   gap: 10px;
 }
 
 .doubaoCookieList.list {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.doubaoCookieList.list .doubaoCookieCard {
-  grid-template-columns: minmax(240px, 1.2fr) minmax(300px, 1fr);
-  align-items: center;
-}
-
-.doubaoCookieList.list .doubaoCookieHeader,
-.doubaoCookieList.list .doubaoCookieDetail,
-.doubaoCookieList.list .doubaoCookieActions,
-.doubaoCookieList.list .doubaoCardError {
-  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .doubaoCookieCard {
-  min-width: 0;
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 10px;
-  padding: 12px;
-  border: 1px solid var(--dw-line);
-  border-radius: 9px;
-  background: var(--dw-panel-subtle);
+  padding: 12px 14px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
 }
 
 .doubaoCookieCard.active {
-  border-color: color-mix(in srgb, var(--dw-accent) 34%, transparent);
-  background: var(--dw-accent-soft);
-}
-
-.doubaoCookieCard.disabled {
-  opacity: 0.7;
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
 .doubaoCookieHeader {
-  min-width: 0;
+  display: flex;
+  align-items: center;
   gap: 9px;
 }
 
 .doubaoCookieIcon {
-  width: 35px;
-  height: 35px;
-  flex: 0 0 35px;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
   display: grid;
   place-items: center;
-  border-radius: 8px;
-  color: var(--dw-accent);
-  background: var(--dw-panel-solid);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  flex-shrink: 0;
 }
 
-.doubaoCookieHeader strong,
-.doubaoCookieHeader small {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.doubaoCookieHeader > div {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .doubaoCookieHeader strong {
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .doubaoCookieHeader small {
-  margin-top: 3px;
-  color: var(--dw-muted);
-  font-size: 10px;
-}
-
-.doubaoStatusPill {
-  margin-left: auto;
-  color: var(--dw-muted);
-  background: var(--dw-bg-soft);
-}
-
-.doubaoStatusPill.ready,
-.doubaoStatusPill.completed {
-  color: var(--dw-accent-strong);
-  background: var(--dw-accent-soft);
-}
-
-.doubaoStatusPill.processing {
-  color: var(--dw-info);
-  background: var(--dw-info-soft);
-}
-
-.doubaoStatusPill.paused,
-.doubaoStatusPill.partial,
-.doubaoStatusPill.cancelling {
-  color: var(--dw-warn);
-  background: var(--dw-warn-soft);
-}
-
-.doubaoStatusPill.failed,
-.doubaoStatusPill.cancelled,
-.doubaoStatusPill.disabled {
-  color: var(--dw-danger);
-  background: var(--dw-danger-soft);
-}
-
-.doubaoCookieMetrics {
-  display: grid;
-  grid-template-columns: 0.55fr 0.55fr 0.55fr 1.35fr;
-  gap: 6px;
-}
-
-.doubaoCookieMetrics > span {
-  min-width: 0;
-  padding: 6px;
-  border: 1px solid var(--dw-line);
-  border-radius: 7px;
-  background: var(--dw-panel-solid);
-}
-
-.doubaoCookieMetrics em,
-.doubaoCookieMetrics strong {
-  display: block;
+  font-size: 11px;
+  color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.doubaoCookieMetrics em {
-  color: var(--dw-muted);
-  font-size: 9px;
-  font-style: normal;
-}
-
-.doubaoCookieMetrics strong {
-  margin-top: 3px;
-  font-family: "JetBrains Mono", Consolas, monospace;
-  font-size: 10px;
-}
-
-.doubaoCardError {
-  padding: 7px 9px;
-  border-radius: 7px;
-  color: var(--dw-danger);
-  background: var(--dw-danger-soft);
-  font-size: 10px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-
-.doubaoCookieActions,
-.doubaoTaskActions {
-  flex-wrap: wrap;
-  gap: 5px;
-  padding-top: 2px;
-  border-top: 1px solid var(--dw-line);
-}
-
-.doubaoCookieActions > button,
-.doubaoCookieActions .doubaoLimitInput,
-.doubaoTaskActions button,
-.doubaoChapterList article > button {
-  min-height: 29px;
-  border: 1px solid var(--dw-line);
-  border-radius: 7px;
-  padding: 0 8px;
-  color: var(--dw-text-soft);
-  background: var(--dw-panel-solid);
-  cursor: pointer;
-  font-size: 10px;
-}
-
-.doubaoCookieActions > button:hover,
-.doubaoTaskActions button:hover,
-.doubaoChapterList article > button:hover {
-  color: var(--dw-accent-strong);
-  border-color: color-mix(in srgb, var(--dw-accent) 28%, transparent);
-}
-
-.doubaoCookieActions button.danger,
-.doubaoTaskActions button.danger {
-  gap: 4px;
-  color: var(--dw-danger);
-}
-
-.doubaoLimitInput {
-  gap: 4px;
-  padding: 2px 3px 2px 7px !important;
-}
-
-.doubaoLimitInput input {
-  width: 54px;
-  height: 23px;
-  padding: 0 4px;
-  border-radius: 5px;
-}
-
-.doubaoLimitInput button {
-  height: 23px;
-  border: 0;
-  border-radius: 5px;
-  color: var(--dw-accent-strong);
-  background: var(--dw-accent-soft);
-  cursor: pointer;
-  font-size: 9px;
-}
-
-.doubaoDangerLink {
-  justify-self: end;
-  width: fit-content;
-  border: 0;
-  color: var(--dw-danger);
-  background: transparent;
-  cursor: pointer;
-  font-size: 10px;
-}
-
-.doubaoDangerLink svg {
-  margin-right: 5px;
-  vertical-align: -2px;
-}
-
-.doubaoEmptyState {
-  min-height: 170px;
-  padding: 20px;
-  border: 1px dashed var(--dw-line-strong);
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--dw-panel-subtle) 78%, transparent);
-}
-
-.doubaoEmptyState.small {
-  min-height: 110px;
-}
-
-.doubaoEmptyState.fill {
-  height: 100%;
-  min-height: 220px;
-}
-
-.doubaoEmptyState > svg {
-  color: var(--dw-muted);
-}
-
-.doubaoEmptyState span {
-  max-width: 320px;
-  font-size: 11px;
-  line-height: 1.5;
-}
-
-.doubaoReaderLayout {
-  height: 100%;
-  min-height: 0;
+.doubaoCookieMetrics,
+.doubaoCookieDetail {
   display: grid;
-  grid-template-columns: minmax(230px, 0.52fr) minmax(430px, 1.12fr) minmax(290px, 0.66fr);
-  gap: 14px;
-}
-
-.doubaoReaderSidebar {
-  display: grid;
-  grid-template-rows: auto auto auto auto auto auto minmax(0, 1fr);
-  gap: 12px;
-  overflow: hidden;
-}
-
-.doubaoServerForm {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 86px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
-}
-
-.doubaoServerForm .doubaoPrimaryButton {
-  grid-column: 1 / -1;
-}
-
-.doubaoBookList {
-  display: grid;
-  align-content: start;
-  gap: 5px;
-}
-
-.doubaoBookList button {
-  min-width: 0;
-  width: 100%;
-  display: grid;
-  grid-template-columns: 38px minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-  padding: 7px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  color: var(--dw-text);
-  text-align: left;
-  background: transparent;
-  cursor: pointer;
-}
-
-.doubaoBookList button:hover {
-  background: var(--dw-panel-subtle);
-}
-
-.doubaoBookList button.active {
-  border-color: color-mix(in srgb, var(--dw-accent) 28%, transparent);
-  background: var(--dw-accent-soft);
-}
-
-.doubaoBookCover {
-  width: 38px;
-  height: 45px;
-  display: grid;
-  place-items: center;
-  border-radius: 5px 8px 8px 5px;
-  color: var(--dw-accent);
-  background: var(--dw-panel-solid);
-  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--dw-accent) 25%, transparent), var(--dw-shadow-soft);
-}
-
-.doubaoBookCover.large {
-  width: 45px;
-  height: 54px;
-  flex: 0 0 45px;
-}
-
-.doubaoBookList strong,
-.doubaoBookList small {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.doubaoBookList strong {
-  font-size: 11px;
-}
-
-.doubaoBookList small {
-  margin-top: 3px;
-  color: var(--dw-muted);
-  font-size: 9px;
-}
-
-.doubaoChapterWorkspace {
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
-  gap: 12px;
-  overflow: hidden;
-}
-
-.doubaoChapterToolbar {
-  justify-content: space-between;
-  gap: 10px;
   padding: 8px 10px;
-  border: 1px solid var(--dw-line);
-  border-radius: 8px;
-  background: var(--dw-panel-subtle);
-  color: var(--dw-muted);
-  font-size: 10px;
+  border-radius: 10px;
+  background: var(--surface-well);
 }
 
-.doubaoChapterBatchActions,
-.doubaoConfigLink > div {
+.doubaoCookieDetail {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.doubaoCookieMetrics > span,
+.doubaoCookieDetail > span {
   display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.doubaoChapterBatchActions button {
-  min-height: 27px;
-  padding: 0 8px;
-  border: 1px solid var(--dw-line);
-  border-radius: 6px;
-  color: var(--dw-text-soft);
-  background: var(--dw-panel-solid);
-  font-size: 9px;
-  cursor: pointer;
-}
-
-.doubaoChapterBatchActions button:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--dw-accent) 45%, var(--dw-line));
-  color: var(--dw-accent-strong);
-}
-
-.doubaoChapterBatchActions button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.doubaoChapterList {
-  display: grid;
-  align-content: start;
-  gap: 4px;
-}
-
-.doubaoChapterList article {
-  min-width: 0;
-  gap: 8px;
-  padding: 6px 7px;
-  border: 1px solid transparent;
-  border-radius: 7px;
-}
-
-.doubaoChapterList article:hover {
-  background: var(--dw-panel-subtle);
-}
-
-.doubaoChapterList article.selected {
-  border-color: color-mix(in srgb, var(--dw-accent) 20%, transparent);
-  background: var(--dw-accent-soft);
-}
-
-.doubaoChapterList article label {
-  min-width: 0;
-  flex: 1;
-  gap: 8px;
-  cursor: pointer;
-}
-
-.doubaoChapterList article input {
-  accent-color: var(--dw-accent);
-}
-
-.doubaoChapterList article label span {
-  width: 28px;
-  flex: 0 0 28px;
-  color: var(--dw-muted);
-  font-family: "JetBrains Mono", Consolas, monospace;
-  font-size: 9px;
-  text-align: right;
-}
-
-.doubaoChapterList article strong {
-  min-width: 0;
-  overflow: hidden;
-  font-size: 11px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.doubaoChapterList article > button {
-  flex: 0 0 auto;
-}
-
-.doubaoPrefetchBar {
-  flex-wrap: wrap;
-  gap: 12px;
-  padding: 11px;
-  border: 1px solid color-mix(in srgb, var(--dw-accent) 20%, transparent);
-  border-radius: 9px;
-  background: var(--dw-accent-soft);
-}
-
-.doubaoPrefetchBar > div {
-  min-width: 170px;
-  flex: 1;
-}
-
-.doubaoPrefetchBar strong,
-.doubaoPrefetchBar > div > span {
-  display: block;
-}
-
-.doubaoCompactNumber {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--dw-muted);
-  font-size: 9px;
-}
-
-.doubaoCompactNumber input {
-  width: 48px;
-  height: 28px;
-  padding: 0 5px;
-  border: 1px solid var(--dw-line);
-  border-radius: 6px;
-  color: var(--dw-text);
-  background: var(--dw-panel-solid);
-  font: inherit;
-}
-
-.doubaoPrefetchBar strong {
-  font-size: 11px;
-}
-
-.doubaoPrefetchBar > div > span {
-  margin-top: 3px;
-  color: var(--dw-muted);
-  font-size: 9px;
-}
-
-.doubaoReaderRight {
-  min-width: 0;
-  min-height: 0;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: 14px;
-  overflow: hidden;
-}
-
-.doubaoConfigCard,
-.doubaoPreviewCard {
-  display: grid;
-  gap: 11px;
-}
-
-.doubaoConfigTemplates {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.doubaoConfigTemplates button {
-  min-height: 32px;
-  padding: 0 7px;
-  border: 1px solid var(--dw-line);
-  border-radius: 7px;
-  color: var(--dw-muted);
-  background: var(--dw-panel-subtle);
-  font-size: 9px;
-  cursor: pointer;
-}
-
-.doubaoConfigTemplates button:hover,
-.doubaoConfigTemplates button.active {
-  border-color: color-mix(in srgb, var(--dw-accent) 45%, var(--dw-line));
-  color: var(--dw-accent-strong);
-  background: var(--dw-accent-soft);
-}
-
-.doubaoConfigLink {
-  min-width: 0;
-  gap: 8px;
-  padding: 8px;
-  border: 1px solid var(--dw-line);
-  border-radius: 8px;
-  background: var(--dw-panel-subtle);
-}
-
-.doubaoConfigLink > span {
-  min-width: 0;
-  flex: 1;
-}
-
-.doubaoConfigLink strong,
-.doubaoConfigLink code {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.doubaoConfigLink strong {
-  font-size: 10px;
-}
-
-.doubaoConfigLink code {
-  margin-top: 4px;
-  color: var(--dw-muted);
-  font-size: 9px;
-}
-
-.doubaoConfigLink button,
-.doubaoDeviceValues button {
-  width: 31px;
-  height: 31px;
-  flex: 0 0 31px;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--dw-line);
-  border-radius: 7px;
-  color: var(--dw-accent-strong);
-  background: var(--dw-panel-solid);
-  cursor: pointer;
-}
-
-.doubaoConfigLink button:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.doubaoConfigCard p {
-  margin: 0;
-  color: var(--dw-muted);
-  font-size: 10px;
-  line-height: 1.55;
-}
-
-.doubaoPreviewCard {
-  grid-template-rows: auto minmax(0, 1fr);
-  overflow: hidden;
-}
-
-.doubaoPreviewContent {
-  padding: 11px;
-  border: 1px solid var(--dw-line);
-  border-radius: 8px;
-  color: var(--dw-text-soft);
-  background: var(--dw-panel-subtle);
-  font-size: 11px;
-  line-height: 1.8;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.doubaoBookCacheProgress {
-  display: grid;
-  gap: 7px;
-  padding: 9px;
-  border: 1px solid color-mix(in srgb, var(--dw-info) 28%, transparent);
-  border-radius: 8px;
-  background: var(--dw-info-soft);
-}
-
-.doubaoBookCacheProgress.completed {
-  border-color: color-mix(in srgb, var(--dw-accent) 28%, transparent);
-  background: var(--dw-accent-soft);
-}
-
-.doubaoBookCacheProgress.partial,
-.doubaoBookCacheProgress.cancelled,
-.doubaoBookCacheProgress.cancelling {
-  border-color: color-mix(in srgb, var(--dw-warn) 28%, transparent);
-  background: var(--dw-warn-soft);
-}
-
-.doubaoBookCacheProgressHeading,
-.doubaoBookCacheProgressHeading > span,
-.doubaoBookCacheProgressMeta {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-}
-
-.doubaoBookCacheProgressHeading {
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.doubaoBookCacheProgressHeading > span {
-  display: grid;
+  flex-direction: column;
   gap: 2px;
 }
 
-.doubaoBookCacheProgressHeading strong {
-  font-size: 10px;
+.doubaoCookieMetrics em,
+.doubaoCookieDetail em {
+  font-style: normal;
+  font-size: 10.5px;
+  color: var(--text-muted);
 }
 
-.doubaoBookCacheProgressHeading > strong:last-child {
-  color: var(--dw-info);
-  font: 600 11px "JetBrains Mono", Consolas, monospace;
+.doubaoCookieMetrics strong,
+.doubaoCookieDetail strong {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
-.doubaoBookCacheProgressHeading small {
-  max-width: 420px;
+.doubaoCookieActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.doubaoCookieActions > button,
+.doubaoLimitInput > button {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 11.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.doubaoCookieActions > button.danger {
+  border-color: rgba(220, 76, 76, 0.30);
+  color: #cf3e3e;
+}
+
+.doubaoLimitInput {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.doubaoLimitInput input {
+  width: 56px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+}
+
+.doubaoDangerLink {
+  align-self: flex-start;
+  border: 0;
+  background: transparent;
+  color: #cf3e3e;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  padding: 4px 2px;
+}
+
+/* ============================================================================
+   模式 5：运行维护与本地文档 / 缓存管理
+   ============================================================================ */
+.doubaoMaintenanceLayout,
+.doubaoCacheLayout {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: 12px;
+  padding-right: 2px;
+  scrollbar-width: thin;
+}
+
+.doubaoDocsPanel,
+.doubaoCacheSummary,
+.doubaoCacheBooksPanel,
+.doubaoTaskPanel {
+  grid-column: 1 / -1;
+}
+
+.doubaoSettingsGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.doubaoDeviceValues {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.doubaoDeviceValues > label:not(.doubaoCheck) {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--surface-well);
+  font-size: 12px;
+}
+
+.doubaoDeviceValues code {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--text);
   overflow: hidden;
-  color: var(--dw-muted);
-  font-size: 8px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.doubaoBookCacheProgressMeta {
-  flex-wrap: wrap;
-  gap: 9px;
-  color: var(--dw-muted);
-  font-size: 8px;
-}
-
-.doubaoCacheLayout {
+.doubaoDeviceValues > label button {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--muted);
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(340px, 0.7fr);
-  gap: 14px;
-  align-items: start;
+  place-items: center;
+  cursor: pointer;
 }
 
+.doubaoDocsToolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.doubaoDocsToolbar > label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text-muted);
+}
+
+.doubaoDocsToolbar > label input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.doubaoDocsLayout {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 12px;
+  min-height: 260px;
+}
+
+.doubaoDocList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.doubaoDocList > button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.doubaoDocList > button.active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.doubaoDocList > button > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.doubaoDocList strong {
+  font-size: 12.5px;
+}
+
+.doubaoDocList small {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.doubaoDocContent {
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  max-height: 320px;
+  overflow: hidden;
+}
+
+.doubaoDocContent > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.doubaoDocContent > pre {
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  color: var(--text);
+}
+
+.doubaoSafetyCard ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+/* 缓存管理与预制任务 */
 .doubaoCacheSummary {
-  grid-column: 1 / -1;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
 }
 
 .doubaoCacheSummary article {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: 38px minmax(0, 1fr);
+  display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 12px;
-  border: 1px solid var(--dw-line);
-  border-radius: 9px;
-  background: var(--dw-panel);
-  box-shadow: var(--dw-shadow-soft);
+  gap: 11px;
+  padding: 12px 14px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: var(--surface-card);
 }
 
 .doubaoCacheSummary article > span {
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
   display: grid;
   place-items: center;
-  border-radius: 8px;
-  color: var(--dw-accent);
-  background: var(--dw-accent-soft);
-}
-
-.doubaoCacheSummary strong,
-.doubaoCacheSummary small {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
 }
 
 .doubaoCacheSummary strong {
-  font-family: "JetBrains Mono", Consolas, monospace;
+  display: block;
   font-size: 17px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
 }
 
 .doubaoCacheSummary small {
-  margin-top: 2px;
-  color: var(--dw-muted);
-  font-size: 10px;
+  font-size: 11.5px;
+  color: var(--text-muted);
 }
 
-.doubaoTaskPanel,
-.doubaoCacheBooksPanel {
+.doubaoTaskList,
+.doubaoCachedBookGrid {
   display: grid;
-  gap: 13px;
-}
-
-.doubaoTaskList {
-  max-height: calc(100dvh - 240px);
-  display: grid;
-  align-content: start;
-  gap: 9px;
-}
-
-.doubaoTaskCard {
-  min-width: 0;
-  display: grid;
-  gap: 9px;
-  padding: 11px;
-  border: 1px solid var(--dw-line);
-  border-radius: 9px;
-  background: var(--dw-panel-subtle);
-}
-
-.doubaoTaskCard.processing {
-  border-color: color-mix(in srgb, var(--dw-info) 26%, transparent);
-}
-
-.doubaoTaskHeader {
-  min-width: 0;
-  display: flex;
-  align-items: flex-start;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   gap: 10px;
 }
 
-.doubaoTaskHeader > div {
+.doubaoTaskCard,
+.doubaoCachedBookGrid article {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+}
+
+.doubaoCachedBookGrid article {
+  flex-direction: row;
+  align-items: center;
+}
+
+.doubaoCachedBookGrid article > div:nth-child(2) {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
-.doubaoTaskHeader strong,
-.doubaoTaskHeader > div > span {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.doubaoTaskHeader strong {
-  font-size: 12px;
-}
-
-.doubaoTaskHeader > div > span {
-  margin-top: 3px;
-  color: var(--dw-muted);
-  font-family: "JetBrains Mono", Consolas, monospace;
-  font-size: 9px;
-}
-
-.doubaoProgress {
-  height: 7px;
-  overflow: hidden;
-  border-radius: 99px;
-  background: var(--dw-bg-soft);
-}
-
-.doubaoProgress > span {
-  display: block;
-  height: 100%;
-  min-width: 2px;
-  border-radius: inherit;
-  background: var(--dw-accent);
-  transition: width 300ms ease;
-}
-
-.doubaoTaskMeta {
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 7px;
-  color: var(--dw-muted);
-  font-size: 9px;
-}
-
-.doubaoTaskActions button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.doubaoTaskChapterDetails {
-  display: grid;
+.doubaoCachedBookActions {
+  display: flex;
   gap: 6px;
-  padding: 8px;
-  border: 1px solid var(--dw-line);
-  border-radius: 8px;
-  background: var(--dw-panel-solid);
 }
 
-.doubaoTaskChapter {
-  min-width: 0;
-  display: grid;
-  gap: 6px;
-  padding: 8px;
-  border: 1px solid var(--dw-line);
-  border-radius: 7px;
-  background: var(--dw-panel-subtle);
-}
-
-.doubaoTaskChapter.failed {
-  border-color: color-mix(in srgb, var(--dw-danger) 28%, transparent);
-}
-
-.doubaoTaskChapterHeading {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: 25px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 7px;
-}
-
-.doubaoTaskChapterHeading > span:first-child,
-.doubaoCacheChapterList > article > span {
-  width: 25px;
-  height: 25px;
-  display: grid;
-  place-items: center;
-  border-radius: 6px;
-  color: var(--dw-muted);
-  background: var(--dw-bg-soft);
-  font-family: "JetBrains Mono", Consolas, monospace;
-  font-size: 9px;
-}
-
-.doubaoTaskChapterHeading > div,
-.doubaoTaskChapterHeading strong,
-.doubaoTaskChapterHeading small {
-  min-width: 0;
-  display: block;
-}
-
-.doubaoTaskChapterHeading strong {
-  overflow: hidden;
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.doubaoTaskChapterHeading small {
-  margin-top: 2px;
-  color: var(--dw-muted);
-  font-size: 8px;
-}
-
-.doubaoTaskChapterError {
-  margin: 0;
-  color: var(--dw-danger);
-  font-size: 9px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-
+.doubaoTaskHeader,
+.doubaoTaskMeta,
+.doubaoTaskActions,
+.doubaoTaskChapterHeading,
 .doubaoTaskChapterActions {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
-}
-
-.doubaoTaskChapterActions button,
-.doubaoCacheChapterList article button {
-  min-height: 25px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  border: 1px solid var(--dw-line);
-  border-radius: 6px;
-  padding: 0 6px;
-  color: var(--dw-text-soft);
-  background: var(--dw-panel-solid);
-  cursor: pointer;
-  font-size: 9px;
-}
-
-.doubaoTaskChapterActions button.danger,
-.doubaoCacheChapterList article button.danger {
-  color: var(--dw-danger);
-}
-
-.doubaoTaskChapterActions button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.doubaoCacheChapterPreview {
-  min-width: 0;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  overflow: hidden;
-  border: 1px solid var(--dw-line);
-  border-radius: 7px;
-  background: var(--dw-panel-subtle);
-}
-
-.doubaoCacheChapterPreview > header,
-.doubaoCacheInspector > header {
-  min-width: 0;
-  display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 8px 9px;
-  border-bottom: 1px solid var(--dw-line);
+  gap: 6px;
 }
 
-.doubaoCacheChapterPreview header > div,
-.doubaoCacheInspector header > div,
-.doubaoCacheChapterPreview strong,
-.doubaoCacheChapterPreview small,
-.doubaoCacheInspector header strong,
-.doubaoCacheInspector header small {
-  min-width: 0;
-  display: block;
+.doubaoTaskMeta {
+  font-size: 11.5px;
+  color: var(--text-muted);
 }
 
-.doubaoCacheChapterPreview strong,
-.doubaoCacheInspector header strong {
-  overflow: hidden;
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.doubaoCacheChapterPreview small,
-.doubaoCacheInspector header small {
-  margin-top: 2px;
-  color: var(--dw-muted);
-  font-size: 8px;
-}
-
-.doubaoCacheChapterPreview pre {
-  max-height: 220px;
-  margin: 0;
-  padding: 9px;
-  overflow: auto;
-  color: var(--dw-text-soft);
-  font: 9px/1.65 "JetBrains Mono", Consolas, monospace;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.doubaoCachedBookGrid {
-  display: grid;
-  gap: 8px;
-}
-
-.doubaoCachedBookGrid > article {
-  min-width: 0;
-  display: flex;
+.doubaoTaskActions > button,
+.doubaoTaskChapterActions > button {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 11.5px;
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px;
-  border: 1px solid var(--dw-line);
-  border-radius: 9px;
-  background: var(--dw-panel-subtle);
+  gap: 4px;
+  cursor: pointer;
 }
 
-.doubaoCachedBookGrid > article.selected {
-  border-color: color-mix(in srgb, var(--dw-accent) 34%, transparent);
-  background: var(--dw-accent-soft);
-}
-
-.doubaoCachedBookGrid article > div {
-  flex: 1;
-}
-
-.doubaoCachedBookGrid strong,
-.doubaoCachedBookGrid small,
-.doubaoCachedBookGrid article > div > span {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.doubaoCachedBookGrid .doubaoCachedBookActions {
-  flex: 0 0 auto;
+.doubaoTaskChapterDetails {
   display: flex;
-  gap: 5px;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.doubaoTaskChapter {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-well);
+}
+
+.doubaoTaskChapterError {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: #cf3e3e;
 }
 
 .doubaoCacheInspector {
-  min-width: 0;
-  display: grid;
-  overflow: hidden;
-  border: 1px solid var(--dw-line);
-  border-radius: 9px;
-  background: var(--dw-panel-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.doubaoCacheInspector > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 
 .doubaoCacheInspectorBody {
-  min-height: 300px;
   display: grid;
-  grid-template-columns: minmax(210px, 0.75fr) minmax(260px, 1.25fr);
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 10px;
 }
 
 .doubaoCacheChapterList {
-  max-height: 430px;
-  display: grid;
-  align-content: start;
-  gap: 5px;
-  padding: 8px;
-  overflow: auto;
-  border-right: 1px solid var(--dw-line);
-  scrollbar-width: thin;
-}
-
-.doubaoCacheChapterList > article {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: 25px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 7px;
-  padding: 6px;
-  border: 1px solid var(--dw-line);
-  border-radius: 7px;
-  background: var(--dw-panel-solid);
-}
-
-.doubaoCacheChapterList article > div:nth-child(2),
-.doubaoCacheChapterList strong,
-.doubaoCacheChapterList small {
-  min-width: 0;
-  display: block;
-}
-
-.doubaoCacheChapterList strong {
-  overflow: hidden;
-  font-size: 9px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.doubaoCacheChapterList small {
-  margin-top: 2px;
-  overflow: hidden;
-  color: var(--dw-muted);
-  font-size: 8px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.doubaoCacheChapterList article > div:last-child {
   display: flex;
-  gap: 4px;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
 }
 
-.doubaoCacheChapterPreview.standalone {
-  min-height: 0;
-  border: 0;
-  border-radius: 0;
-}
-
-.doubaoCacheChapterPreview.standalone pre {
-  max-height: 430px;
-}
-
-.doubaoCachedBookGrid strong {
-  font-size: 11px;
-}
-
-.doubaoCachedBookGrid small,
-.doubaoCachedBookGrid article > div > span {
-  margin-top: 3px;
-  color: var(--dw-muted);
-  font-size: 9px;
-}
-
-.doubaoMaintenanceLayout {
+.doubaoCacheChapterList article {
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(300px, 0.75fr);
-  gap: 14px;
-  align-items: start;
-}
-
-.doubaoRuntimeSettings,
-.doubaoDeviceCard,
-.doubaoDocsPanel,
-.doubaoSafetyCard {
-  display: grid;
-  gap: 14px;
-}
-
-.doubaoSettingsGrid .doubaoField {
-  padding: 10px;
-  border: 1px solid var(--dw-line);
-  border-radius: 8px;
-  background: var(--dw-panel-subtle);
-}
-
-.doubaoDeviceValues {
-  display: grid;
-  gap: 9px;
-}
-
-.doubaoDeviceValues > label:not(.doubaoCheck) {
-  min-width: 0;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
   gap: 8px;
-  padding: 8px;
-  border: 1px solid var(--dw-line);
-  border-radius: 8px;
-  background: var(--dw-panel-subtle);
-}
-
-.doubaoDeviceValues label > span:first-child {
-  width: 62px;
-  flex: 0 0 62px;
-  color: var(--dw-muted);
-  font-size: 9px;
-}
-
-.doubaoDeviceValues code {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  color: var(--dw-text-soft);
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.doubaoDeviceValues button {
-  width: 27px;
-  height: 27px;
-  flex-basis: 27px;
-}
-
-.doubaoDeviceValues > .doubaoSecondaryButton {
-  width: fit-content;
-}
-
-.doubaoDocsPanel {
-  grid-column: 1 / -1;
-}
-
-.doubaoDocsToolbar {
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.doubaoDocsToolbar label {
-  min-width: 0;
-  flex: 1 1 240px;
-  gap: 8px;
-  padding-left: 10px;
-  border: 1px solid var(--dw-line-strong);
-  border-radius: 8px;
-  color: var(--dw-muted);
-  background: var(--dw-panel-solid);
-}
-
-.doubaoDocsToolbar > .doubaoGhostButton,
-.doubaoDocsToolbar > .doubaoSecondaryButton {
-  flex: 0 0 auto;
-}
-
-.doubaoDocsToolbar input {
-  border: 0;
-  padding-left: 0;
-  background: transparent;
-}
-
-.doubaoDocsLayout {
-  min-height: 360px;
-  max-height: 500px;
-  display: grid;
-  grid-template-columns: minmax(220px, 0.55fr) minmax(0, 1.45fr);
-  border: 1px solid var(--dw-line);
+  padding: 7px 9px;
   border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+}
+
+.doubaoCacheChapterPreview {
+  display: flex;
+  flex-direction: column;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  max-height: 260px;
   overflow: hidden;
 }
 
-.doubaoDocList {
-  display: grid;
-  align-content: start;
-  gap: 3px;
-  padding: 8px;
-  border-right: 1px solid var(--dw-line);
-  background: var(--dw-panel-subtle);
+.doubaoCacheChapterPreview > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 11px;
+  border-bottom: 1px solid var(--line);
 }
 
-.doubaoDocList > .doubaoEmptyState {
-  min-height: 190px;
-  padding: 16px 8px;
-}
-
-.doubaoDocList button {
-  min-width: 0;
-  width: 100%;
-  gap: 8px;
-  padding: 8px;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  text-align: left;
-  background: transparent;
-  cursor: pointer;
-}
-
-.doubaoDocList button:hover,
-.doubaoDocList button.active {
-  border-color: var(--dw-line);
-  background: var(--dw-panel-solid);
-}
-
-.doubaoDocList button > svg {
-  flex: 0 0 auto;
-  color: var(--dw-accent);
-}
-
-.doubaoDocList button > span {
-  min-width: 0;
-}
-
-.doubaoDocList strong,
-.doubaoDocList small {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.doubaoDocList strong {
-  font-size: 10px;
-}
-
-.doubaoDocList small {
-  margin-top: 3px;
-  color: var(--dw-muted);
-  font-size: 8px;
-}
-
-.doubaoDocContent {
-  min-width: 0;
-  min-height: 0;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  background: var(--dw-panel-solid);
-}
-
-.doubaoDocContent header {
-  padding: 11px 13px;
-  border-bottom: 1px solid var(--dw-line);
-}
-
-.doubaoDocContent header strong,
-.doubaoDocContent header span {
-  display: block;
-}
-
-.doubaoDocContent header strong {
-  font-size: 12px;
-}
-
-.doubaoDocContent header span {
-  margin-top: 3px;
-  color: var(--dw-muted);
-  font-size: 9px;
-}
-
-.doubaoDocContent pre {
+.doubaoCacheChapterPreview > pre {
   margin: 0;
-  padding: 14px;
-  color: var(--dw-text-soft);
-  font-family: "Segoe UI", sans-serif;
-  font-size: 11px;
-  line-height: 1.75;
+  padding: 10px 12px;
+  overflow: auto;
+  font-size: 11.5px;
+  line-height: 1.55;
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
-.doubaoSafetyCard ul {
-  margin: 0;
-  padding-left: 18px;
-  color: var(--dw-text-soft);
-  font-size: 10px;
-  line-height: 1.8;
-}
-
-.doubaoSafetyCard .doubaoSecondaryButton {
-  width: fit-content;
-}
-
-@media (max-width: 1240px) {
-  .doubaoWorkspaceHeader {
-    grid-template-columns: minmax(205px, 0.65fr) minmax(440px, 1.45fr) auto;
-    padding: 0 15px;
-    gap: 10px;
-  }
-
-  .doubaoHealth {
-    display: none;
-  }
-
-  .doubaoTabs button {
-    padding: 0 9px;
-  }
-
-  .doubaoReaderLayout {
-    grid-template-columns: minmax(220px, 0.5fr) minmax(440px, 1fr);
-  }
-
-  .doubaoReaderRight {
-    grid-column: 1 / -1;
-    grid-template-columns: minmax(320px, 0.7fr) minmax(0, 1.3fr);
-    grid-template-rows: minmax(260px, auto);
-  }
-}
-
-@media (max-width: 1500px) and (min-width: 1241px) {
-  .doubaoHealth {
-    display: none;
-  }
-}
-
-@media (max-width: 980px) {
-  .doubaoWorkspace {
-    overflow: auto;
-    padding: 12px;
-    gap: 12px;
-  }
-
-  .doubaoWorkspaceHeader {
-    position: sticky;
-    top: 0;
-    z-index: 3;
-    flex-basis: auto;
-    grid-template-columns: minmax(200px, 1fr) auto;
-    min-height: 70px;
-    padding: 9px 12px;
-  }
-
-  .doubaoTabs {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    justify-self: stretch;
-    max-width: none;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .doubaoTabs::-webkit-scrollbar {
-    display: none;
-  }
-
-  .doubaoTabs button {
-    flex: 1 0 auto;
-  }
-
-  .doubaoWorkspaceBody {
-    flex: 0 0 auto;
-    min-height: calc(100dvh - 130px);
-    overflow: visible;
-  }
-
+/* 响应式回退 */
+@media (max-width: 1120px) {
+  .doubaoModeCards.landing,
   .doubaoSynthesisLayout,
-  .doubaoAccountsLayout,
-  .doubaoReaderLayout,
   .doubaoRealtimeLayout,
-  .doubaoCacheLayout,
-  .doubaoMaintenanceLayout {
-    grid-template-columns: 1fr;
-  }
-
-  .doubaoSynthesisLayout,
   .doubaoReaderLayout,
-  .doubaoRealtimeLayout {
-    height: auto;
-  }
-
-  .doubaoVoiceBrowser {
-    min-height: 520px;
-  }
-
-  .doubaoCookiePool,
-  .doubaoDocsPanel {
-    grid-column: auto;
-  }
-
-  .doubaoCookieList {
-    grid-template-columns: 1fr;
-    max-height: none;
-  }
-
-  .doubaoCookieList.list .doubaoCookieCard {
-    grid-template-columns: 1fr;
-  }
-
+  .doubaoAccountsLayout,
+  .doubaoMaintenanceLayout,
+  .doubaoDocsLayout,
   .doubaoCacheInspectorBody {
     grid-template-columns: 1fr;
   }
 
-  .doubaoCacheChapterList {
-    max-height: 280px;
-    border-right: 0;
-    border-bottom: 1px solid var(--dw-line);
-  }
-
-  .doubaoReaderRight {
-    grid-column: auto;
-    grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(280px, auto);
-    overflow: visible;
-  }
-
-  .doubaoReaderSidebar,
-  .doubaoChapterWorkspace {
-    min-height: 580px;
-  }
-
   .doubaoCacheSummary {
-    grid-column: auto;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .doubaoTaskList {
-    max-height: none;
-  }
-}
-
-@media (max-width: 640px) {
-  .doubaoWorkspace {
-    padding: 8px;
-    gap: 8px;
-  }
-
-  .doubaoWorkspaceHeader {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .doubaoBrand > div > span,
-  .doubaoHeaderActions .doubaoIconButton:first-of-type {
-    display: none;
-  }
-
-  .doubaoWorkspaceBody {
-    padding: 10px;
-  }
-
-  .doubaoPanel {
-    border-radius: 9px;
-  }
-
-  .doubaoComposer,
-  .doubaoVoiceBrowser,
-  .doubaoQrPanel,
-  .doubaoCookieEditor,
-  .doubaoCookiePool,
-  .doubaoReaderSidebar,
-  .doubaoChapterWorkspace,
-  .doubaoConfigCard,
-  .doubaoPreviewCard,
-  .doubaoTaskPanel,
-  .doubaoCacheBooksPanel,
-  .doubaoRuntimeSettings,
-  .doubaoDeviceCard,
-  .doubaoDocsPanel,
-  .doubaoSafetyCard,
-  .doubaoRealtimeSettings,
-  .doubaoRealtimeConversation {
-    padding: 12px;
-  }
-
-  .doubaoParameterGrid,
-  .doubaoFormGrid,
-  .doubaoSettingsGrid,
-  .doubaoCacheSummary,
-  .doubaoDocsLayout,
-  .doubaoQrBody:has(.doubaoQrImage) {
-    grid-template-columns: 1fr;
-  }
-
-  .doubaoQrImage {
-    width: min(210px, 100%);
-    justify-self: center;
-  }
-
-  .doubaoAudioResult {
-    grid-template-columns: 58px minmax(0, 1fr);
-  }
-
-  .doubaoAudioResult .doubaoSecondaryButton {
-    grid-column: 1 / -1;
-  }
-
-  .doubaoCookieMetrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .doubaoServerForm {
-    grid-template-columns: minmax(0, 1fr) 82px;
-  }
-
-  .doubaoPrefetchBar {
-    align-items: flex-start;
-  }
-
-  .doubaoPrefetchBar .doubaoPrimaryButton {
-    width: 100%;
-  }
-
-  .doubaoDocsLayout {
-    max-height: none;
-  }
-
-  .doubaoDocList {
-    max-height: 220px;
-    border-right: 0;
-    border-bottom: 1px solid var(--dw-line);
-  }
-
-  .doubaoDocContent {
-    min-height: 340px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .doubaoWorkspace *,
-  .doubaoWorkspace *::before,
-  .doubaoWorkspace *::after {
-    scroll-behavior: auto !important;
-    transition-duration: 1ms !important;
-    animation-duration: 1ms !important;
-  }
-}
-
-/* The workspace is also used inline in the main workbench, not only as a full-screen view. */
-.mainStage.workspaceMainStage .doubaoWorkspace {
-  position: absolute;
-  inset: 4px;
-  gap: 10px;
-  padding: 8px;
-  border: 1px solid color-mix(in srgb, var(--line) 80%, white);
-  border-radius: 15px;
-  background: linear-gradient(145deg, color-mix(in srgb, var(--panel) 92%, white), color-mix(in srgb, var(--app-bg) 88%, var(--panel)));
-  box-shadow: var(--shadow-soft), var(--inner);
-}
-
-.mainStage.workspaceMainStage .doubaoWorkspaceHeader {
-  flex-basis: 72px;
-  grid-template-columns: minmax(215px, 0.68fr) minmax(500px, 1.55fr) minmax(190px, 0.62fr);
-  padding: 0 20px;
-  border-color: color-mix(in srgb, var(--dw-line) 74%, white);
-  background: linear-gradient(100deg, color-mix(in srgb, var(--accent) 8%, var(--dw-panel-solid)), var(--dw-panel-solid));
-}
-
-.mainStage.workspaceMainStage .doubaoBrandIcon {
-  width: 44px;
-  height: 44px;
-  flex-basis: 44px;
-  border-radius: 12px;
-}
-
-.mainStage.workspaceMainStage .doubaoTabs {
-  padding: 5px;
-  border: 1px solid color-mix(in srgb, var(--dw-line) 55%, transparent);
-}
-
-.mainStage.workspaceMainStage .doubaoTabs button {
-  height: 40px;
-  padding: 0 13px;
-}
-
-.mainStage.workspaceMainStage .doubaoWorkspaceBody {
-  padding: 0 2px 2px;
-}
-
-.mainStage.workspaceMainStage .doubaoPanel {
-  border-color: color-mix(in srgb, var(--dw-line) 72%, white);
-}
-
-@media (max-width: 1280px) {
-  .mainStage.workspaceMainStage .doubaoWorkspaceHeader {
-    grid-template-columns: minmax(190px, 0.65fr) minmax(0, 1.35fr) auto;
-  }
-
-  .mainStage.workspaceMainStage .doubaoTabs button {
-    padding: 0 9px;
-  }
-}
-
-@media (max-width: 980px) {
-  .mainStage.workspaceMainStage .doubaoWorkspace {
-    inset: 0;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-  }
-}
-
-/* Doubao owns a local material palette, so it needs an explicit dark counterpart. */
-:root[data-theme="dark"] .doubaoWorkspace {
-  --dw-bg: #0d1113;
-  --dw-bg-soft: #1b2227;
-  --dw-panel: rgba(25, 31, 36, 0.96);
-  --dw-panel-solid: #20272c;
-  --dw-panel-subtle: #171d21;
-  --dw-text: #edf1f3;
-  --dw-text-soft: #b5c0c7;
-  --dw-muted: #8998a2;
-  --dw-line: rgba(191, 202, 210, 0.15);
-  --dw-line-strong: rgba(191, 202, 210, 0.24);
-  --dw-accent: var(--accent);
-  --dw-accent-strong: var(--accent-dark);
-  --dw-accent-soft: var(--accent-soft);
-  --dw-info: #83b7d3;
-  --dw-info-soft: rgba(43, 78, 97, 0.52);
-  --dw-warn: #e5b66d;
-  --dw-warn-soft: rgba(104, 75, 34, 0.46);
-  --dw-danger: #eb9494;
-  --dw-danger-soft: rgba(111, 49, 49, 0.46);
-  --dw-shadow: 0 14px 30px rgba(0, 0, 0, 0.26);
-  --dw-shadow-soft: 0 8px 20px rgba(0, 0, 0, 0.2);
-  --dw-inner: inset 0 1px 0 rgba(255, 255, 255, 0.045), inset 0 -1px 0 rgba(0, 0, 0, 0.34);
-  background: radial-gradient(circle at 18% 0%, color-mix(in srgb, var(--dw-accent) 6%, transparent), transparent 32%), var(--dw-bg);
-}
-
-:root[data-theme="dark"] .doubaoWorkspaceHeader {
-  border-color: var(--dw-line);
-  background: #171d21;
-  box-shadow: var(--dw-shadow-soft), var(--dw-inner);
-}
-
-:root[data-theme="dark"] .doubaoBrandIcon,
-:root[data-theme="dark"] .doubaoIconButton,
-:root[data-theme="dark"] .doubaoAudioPlayButton {
-  color: var(--dw-accent-strong);
-  background: linear-gradient(145deg, #283137, #1b2227);
-  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.22), var(--dw-inner);
-}
-
-:root[data-theme="dark"] .doubaoSecondaryButton {
-  color: var(--dw-text-soft);
-  background: #222a2f;
-  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.18), var(--dw-inner);
-}
-
-:root[data-theme="dark"] .doubaoAudioResult {
-  border-color: var(--dw-line);
-  background: #1a2025;
-  box-shadow: var(--dw-inner);
-}
-
-:root[data-theme="dark"] .doubaoVoiceAvatar {
-  color: #b7d9e7;
-  background: #20333c;
-}
-
-:root[data-theme="dark"] .doubaoVoiceAvatar.female {
-  color: #edbdc8;
-  background: #36262c;
-}
-
-:root[data-theme="dark"] .mainStage.workspaceMainStage .doubaoWorkspace {
-  border-color: var(--dw-line);
-  background: linear-gradient(145deg, #151b1f, #0f1316);
-}
-
-:root[data-theme="dark"] .mainStage.workspaceMainStage .doubaoWorkspaceHeader {
-  border-color: var(--dw-line);
-  background: linear-gradient(100deg, color-mix(in srgb, var(--dw-accent) 8%, transparent), #1a2025 42%);
-}
-
-:root[data-theme="dark"] .mainStage.workspaceMainStage .doubaoPanel {
-  border-color: var(--dw-line);
-  background: #1a2025;
-  box-shadow: var(--dw-shadow-soft), var(--dw-inner);
-}
-
-/* v2 workspace surface: a calmer control-room layout shared with the task and
-   asset centers. The provider-specific controls remain unchanged; this layer
-   only improves hierarchy, grouping, and themeable surfaces. */
-.doubaoWorkspace {
-  gap: 12px;
-  padding: 14px;
-  background: var(--dw-bg);
-}
-
-.doubaoWorkspaceHeader {
-  flex-basis: 64px;
-  grid-template-columns: minmax(205px, 0.72fr) minmax(0, 1.8fr) auto;
-  gap: 14px;
-  padding: 0 16px;
-  border-color: var(--dw-line);
-  border-radius: 12px;
-  background: var(--dw-panel-solid);
-  box-shadow: var(--dw-shadow-soft), var(--dw-inner);
-}
-
-.doubaoBrand { gap: 10px; }
-.doubaoBrandIcon {
-  width: 38px;
-  height: 38px;
-  flex-basis: 38px;
-  border-radius: 10px;
-  color: var(--dw-accent-strong);
-  background: color-mix(in srgb, var(--dw-accent) 13%, var(--dw-panel-solid));
-  box-shadow: var(--dw-inner);
-}
-.doubaoBrand strong { font-size: 18px; letter-spacing: -0.01em; }
-.doubaoBrand > div > span { margin-top: 3px; font-size: 10px; }
-
-.doubaoTabs {
-  justify-self: center;
-  max-width: none;
-  gap: 8px;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-.doubaoTabGroup {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--dw-line);
-  border-radius: 9px;
-  background: var(--dw-panel-subtle);
-}
-.doubaoTabGroupLabel {
-  padding: 0 6px 0 7px;
-  color: var(--dw-muted);
-  font-size: 9px;
-  font-weight: 760;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.doubaoTabs button {
-  height: 32px;
-  gap: 6px;
-  padding: 0 10px;
-  border-radius: 7px;
-  font-size: 11px;
-  font-weight: 700;
-}
-.doubaoTabs button.active {
-  color: var(--dw-accent-strong);
-  background: var(--dw-panel-solid);
-  box-shadow: 0 3px 8px color-mix(in srgb, var(--dw-shadow) 20%, transparent), var(--dw-inner);
-}
-
-.doubaoHeaderActions { gap: 6px; }
-.doubaoHealth { margin-right: 2px; font-size: 10px; }
-.doubaoIconButton {
-  width: 34px;
-  height: 34px;
-  flex-basis: 34px;
-  border: 1px solid var(--dw-line);
-  border-radius: 8px;
-  background: var(--dw-panel-subtle);
-  box-shadow: none;
-}
-.doubaoIconButton:hover { transform: none; background: var(--dw-panel-solid); }
-
-.doubaoFeedback {
-  min-height: 34px;
-  border-color: var(--dw-line);
-  border-radius: 9px;
-  box-shadow: none;
-}
-
-.doubaoWorkspaceContext {
-  flex: 0 0 auto;
-  min-width: 0;
-  min-height: 48px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 8px 13px;
-  border: 1px solid var(--dw-line);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--dw-panel-solid) 74%, var(--dw-panel-subtle));
-}
-.doubaoWorkspaceContextTitle,
-.doubaoWorkspaceContextState { min-width: 0; display: flex; align-items: center; gap: 9px; }
-.doubaoWorkspaceContextTitle > span {
-  padding: 4px 6px;
-  border-radius: 5px;
-  color: var(--dw-accent-strong);
-  background: var(--dw-accent-soft);
-  font-size: 9px;
-  font-weight: 780;
-  letter-spacing: 0.06em;
-}
-.doubaoWorkspaceContextTitle strong { color: var(--dw-text); font-size: 13px; }
-.doubaoWorkspaceContextTitle small { overflow: hidden; color: var(--dw-muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-.doubaoWorkspaceContextState { flex: 0 0 auto; color: var(--dw-muted); font-size: 10px; }
-.doubaoWorkspaceContextState > span:first-child { display: inline-flex; align-items: center; gap: 5px; font-weight: 720; }
-.doubaoWorkspaceContextState i { width: 6px; height: 6px; border-radius: 50%; background: var(--dw-muted); }
-.doubaoWorkspaceContextState > span.ready { color: var(--dw-accent-strong); }
-.doubaoWorkspaceContextState > span.ready i { background: var(--dw-accent); }
-.doubaoWorkspaceContextState > span.offline { color: var(--dw-warn); }
-.doubaoWorkspaceContextState > span.offline i { background: var(--dw-warn); }
-
-.doubaoWorkspaceBody { padding-right: 0; }
-.doubaoPanel {
-  border-color: var(--dw-line);
-  border-radius: 11px;
-  background: var(--dw-panel);
-  box-shadow: var(--dw-shadow-soft), var(--dw-inner);
-}
-.doubaoPrimaryButton {
-  border: 1px solid color-mix(in srgb, var(--dw-accent-strong) 24%, transparent);
-  border-radius: 8px;
-  background: var(--dw-accent-strong);
-  box-shadow: none;
-}
-.doubaoSecondaryButton {
-  border: 1px solid var(--dw-line);
-  border-radius: 8px;
-  background: var(--dw-panel-solid);
-  box-shadow: none;
-}
-.doubaoGhostButton { border-radius: 8px; }
-.doubaoPrimaryButton:hover:not(:disabled),
-.doubaoSecondaryButton:hover:not(:disabled),
-.doubaoGhostButton:hover:not(:disabled) { transform: translateY(-1px); }
-.doubaoField input,
-.doubaoField textarea,
-.doubaoField select,
-.doubaoVoiceFilters input,
-.doubaoVoiceFilters select,
-.doubaoRotationBar input,
-.doubaoLimitInput input,
-.doubaoDocsToolbar input { background: var(--dw-panel-solid); }
-
-.mainStage.workspaceMainStage .doubaoWorkspace {
-  inset: 4px;
-  gap: 10px;
-  padding: 10px;
-  border-color: var(--dw-line);
-  border-radius: 12px;
-  background: var(--dw-bg);
-  box-shadow: none;
-}
-.mainStage.workspaceMainStage .doubaoWorkspaceHeader {
-  flex-basis: 64px;
-  grid-template-columns: minmax(205px, 0.72fr) minmax(0, 1.8fr) auto;
-  padding: 0 16px;
-  border-color: var(--dw-line);
-  background: var(--dw-panel-solid);
-}
-.mainStage.workspaceMainStage .doubaoTabs { padding: 0; border: 0; background: transparent; box-shadow: none; }
-.mainStage.workspaceMainStage .doubaoTabs button { height: 32px; padding: 0 10px; }
-.mainStage.workspaceMainStage .doubaoPanel { border-color: var(--dw-line); background: var(--dw-panel); box-shadow: var(--dw-shadow-soft), var(--dw-inner); }
-
-@media (max-width: 980px) {
-  .doubaoWorkspace { padding: 10px; }
-  .doubaoWorkspaceContext { align-items: flex-start; flex-direction: column; gap: 6px; }
-  .doubaoWorkspaceContextState { width: 100%; justify-content: space-between; }
-  .doubaoTabGroupLabel { display: none; }
-}
-
-@media (max-width: 640px) {
-  .doubaoWorkspace { padding: 8px; gap: 8px; }
-  .doubaoWorkspaceHeader { padding: 8px 10px; border-radius: 10px; }
-  .doubaoWorkspaceContext { padding: 9px 10px; }
-  .doubaoWorkspaceContextTitle small { display: none; }
-  .doubaoTabs { gap: 5px; }
-  .doubaoTabs button { padding: 0 8px; }
-}
-
-/* Production modes are the primary navigation; account and maintenance stay
-   available as compact utilities in the header. */
-.doubaoWorkspace {
-  gap: 10px;
-}
-
-.doubaoWorkspaceHeader {
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 12px;
-}
-
-.doubaoHeaderActions {
-  gap: 6px;
-}
-
-.doubaoUtilityButton {
-  height: 34px;
-  gap: 6px;
-  padding: 0 10px;
-  border: 1px solid var(--dw-line);
-  border-radius: 8px;
-  color: var(--dw-muted);
-  background: var(--dw-panel-subtle);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  white-space: nowrap;
-  font-size: 11px;
-  font-weight: 720;
-  transition: color 150ms ease, background 150ms ease, transform 150ms ease;
-}
-
-.doubaoUtilityButton:hover,
-.doubaoUtilityButton.active {
-  color: var(--dw-accent-strong);
-  background: var(--dw-accent-soft);
-  transform: translateY(-1px);
-}
-
-.doubaoModeCards {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.doubaoModeCard {
-  min-width: 0;
-  min-height: 72px;
-  padding: 10px 12px;
-  border: 1px solid var(--dw-line);
-  border-radius: 11px;
-  color: var(--dw-muted);
-  background: color-mix(in srgb, var(--dw-panel-solid) 72%, var(--dw-panel-subtle));
-  box-shadow: var(--dw-inner);
-  cursor: pointer;
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  text-align: left;
-  transition: border-color 160ms ease, background 160ms ease, color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
-}
-
-.doubaoModeCard:hover {
-  color: var(--dw-text);
-  border-color: color-mix(in srgb, var(--dw-accent) 35%, var(--dw-line));
-  transform: translateY(-1px);
-}
-
-.doubaoModeCard.active {
-  color: var(--dw-text);
-  border-color: color-mix(in srgb, var(--dw-accent) 48%, var(--dw-line));
-  background: color-mix(in srgb, var(--dw-accent-soft) 76%, var(--dw-panel-solid));
-  box-shadow: 0 8px 18px color-mix(in srgb, var(--dw-accent) 12%, transparent), var(--dw-inner);
-}
-
-.doubaoModeCardIcon {
-  width: 36px;
-  height: 36px;
-  display: grid;
-  place-items: center;
-  border-radius: 10px;
-  color: var(--dw-accent-strong);
-  background: color-mix(in srgb, var(--dw-accent) 14%, var(--dw-panel-solid));
-}
-
-.doubaoModeCardIcon.realtime {
-  color: var(--dw-info);
-  background: color-mix(in srgb, var(--dw-info-soft) 70%, var(--dw-panel-solid));
-}
-
-.doubaoModeCardIcon.reader {
-  color: #8a7041;
-  background: color-mix(in srgb, #f2e4c5 72%, var(--dw-panel-solid));
-}
-
-.doubaoModeCardCopy {
-  min-width: 0;
-  display: grid;
-  gap: 3px;
-}
-
-.doubaoModeCardCopy strong,
-.doubaoModeCardCopy small {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.doubaoModeCardCopy strong {
-  color: currentColor;
-  font-size: 13px;
-}
-
-.doubaoModeCardCopy small {
-  color: var(--dw-muted);
-  font-size: 10px;
-}
-
-.doubaoModeCardState {
-  min-width: 31px;
-  padding: 4px 6px;
-  border-radius: 999px;
-  color: var(--dw-muted);
-  background: color-mix(in srgb, var(--dw-line) 42%, transparent);
-  font-size: 9px;
-  font-weight: 760;
-  text-align: center;
-}
-
-.doubaoModeCard.active .doubaoModeCardState {
-  color: var(--dw-accent-strong);
-  background: color-mix(in srgb, var(--dw-accent) 16%, transparent);
-}
-
-.mainStage.workspaceMainStage .doubaoWorkspaceHeader {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-
-.mainStage.workspaceMainStage .doubaoModeCards {
-  gap: 9px;
-}
-
-@media (max-width: 760px) {
-  .doubaoWorkspaceHeader {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .doubaoUtilityButton span {
-    display: none;
-  }
-
-  .doubaoUtilityButton {
-    width: 34px;
-    padding: 0;
-    justify-content: center;
-  }
-
-  .doubaoModeCards {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* Two-stage cloud TTS navigation: choose a mode first, then enter its workspace. */
-.doubaoModeStage {
-  position: relative;
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.doubaoModeLanding,
-.doubaoModeDetail {
-  position: absolute;
-  inset: 0;
-  min-height: 0;
-  transition: opacity 220ms ease, transform 280ms cubic-bezier(.2, .8, .2, 1);
-}
-
-/* `inert` blocks keyboard and assistive-technology focus while the other
-   stage is animating. Keep the pointer fallback for older Chromium hosts. */
-.doubaoModeLanding[inert],
-.doubaoModeDetail[inert] {
-  pointer-events: none;
-}
-
-.doubaoModeLanding {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 24px;
-  padding: 20px clamp(18px, 4vw, 64px) 52px;
-}
-
-.doubaoLandingIntro {
-  display: grid;
-  gap: 7px;
-  text-align: center;
-}
-
-.doubaoLandingEyebrow {
-  color: var(--dw-accent-strong);
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: .18em;
-  opacity: .78;
-}
-
-.doubaoLandingIntro h1 {
-  margin: 0;
-  color: var(--dw-text);
-  font-size: clamp(24px, 3vw, 34px);
-  letter-spacing: -.035em;
-}
-
-.doubaoLandingIntro p {
-  margin: 0;
-  color: var(--dw-muted);
-  font-size: 13px;
-}
-
-.doubaoModeDetail {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(16px) scale(.985);
-}
-
-.doubaoModeStage.landing .doubaoModeLanding {
-  opacity: 1;
-  transform: translateY(0) scale(1);
-}
-
-.doubaoModeStage.landing .doubaoModeDetail {
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(16px) scale(.985);
-}
-
-.doubaoModeStage.detail .doubaoModeLanding {
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(-14px) scale(.985);
-}
-
-.doubaoModeStage.detail .doubaoModeDetail {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translateY(0) scale(1);
-}
-
-.doubaoDetailHeader {
-  min-height: 38px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 0 2px;
-}
-
-.doubaoBackButton {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 30px;
-  padding: 0 8px 0 4px;
-  border: 0;
-  border-radius: 7px;
-  color: var(--dw-muted);
-  background: transparent;
-  cursor: pointer;
-  font-size: 11px;
-  font-weight: 720;
-  transition: color 150ms ease, background 150ms ease;
-}
-
-.doubaoBackButton:hover {
-  color: var(--dw-accent-strong);
-  background: var(--dw-accent-soft);
-}
-
-.doubaoDetailTitle {
-  display: grid;
-  gap: 1px;
-  min-width: 0;
-}
-
-.doubaoDetailTitle strong {
-  color: var(--dw-text);
-  font-size: 15px;
-  letter-spacing: -.01em;
-}
-
-.doubaoDetailTitle span {
-  color: var(--dw-muted);
-  font-size: 10px;
-}
-
-.doubaoModeCards.landing {
-  width: min(100%, 1320px);
-  margin-inline: auto;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-}
-
-.doubaoModeCards.landing .doubaoModeCard {
-  min-height: 168px;
-  padding: 20px;
-  grid-template-columns: 48px minmax(0, 1fr);
-  grid-template-rows: auto 1fr auto;
-  align-items: start;
-  gap: 14px 13px;
-  border-radius: 16px;
-  background: linear-gradient(145deg, color-mix(in srgb, var(--dw-panel-solid) 90%, white), color-mix(in srgb, var(--dw-panel-subtle) 65%, var(--dw-panel-solid)));
-}
-
-/* Keep the primary synthesis controls discoverable in a short desktop window.
-   The body remains scrollable for the audio preview, while the action row stays
-   anchored to the visible work area instead of being clipped below the fold. */
-@media (min-width: 981px) and (max-width: 1399px) {
-  .doubaoModeDetail .doubaoWorkspaceBody {
-    scroll-padding-bottom: 58px;
-  }
-
-  .doubaoModeDetail .doubaoComposerFooter {
-    position: sticky;
-    z-index: 2;
-    bottom: 0;
-    margin-inline: -4px;
-    padding: 8px 4px;
-    background: linear-gradient(180deg, color-mix(in srgb, var(--dw-panel) 0%, transparent), var(--dw-panel) 32%);
-  }
-}
-
-/* A short desktop window should keep the whole compose decision together:
-   text, two tonal controls, then the generate action. Preview/history can
-   remain below the fold, but never the primary action itself. */
-@media (min-width: 720px) and (max-width: 1399px) and (max-height: 760px) {
-  .doubaoModeDetail .doubaoComposer {
-    grid-template-rows: auto minmax(88px, 1fr) auto auto auto;
-    gap: 10px;
-  }
-
-  .doubaoModeDetail .doubaoTextField textarea {
-    min-height: 88px;
-    line-height: 1.65;
-  }
-
-  .doubaoModeDetail .doubaoParameterGrid {
-    gap: 14px;
-    padding: 9px 11px;
-  }
-
-  .doubaoModeDetail .doubaoComposerFooter {
-    position: static;
-    margin-inline: 0;
-    padding: 0;
-    background: transparent;
-  }
-}
-
-.doubaoModeCards.landing .doubaoModeCardIcon {
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
-  grid-row: 1 / span 2;
-}
-
-.doubaoModeCards.landing .doubaoModeCardCopy {
-  align-self: center;
-  gap: 6px;
-}
-
-.doubaoModeCards.landing .doubaoModeCardCopy strong {
-  font-size: 17px;
-  letter-spacing: -.02em;
-}
-
-.doubaoModeCards.landing .doubaoModeCardCopy small {
-  overflow: visible;
-  text-overflow: clip;
-  white-space: normal;
-  font-size: 11px;
-  line-height: 1.55;
-}
-
-.doubaoModeCards.landing .doubaoModeCardState {
-  grid-column: 1 / -1;
-  justify-self: start;
-  min-width: auto;
-  padding: 6px 11px;
-  border: 1px solid color-mix(in srgb, var(--dw-accent) 38%, var(--dw-line));
-  color: var(--dw-accent-strong);
-  background: color-mix(in srgb, var(--dw-accent) 14%, var(--dw-panel-solid));
-  box-shadow: var(--dw-inner);
-  font-size: 10px;
-  transition: color 160ms ease, border-color 160ms ease, background 160ms ease, transform 160ms ease;
-}
-
-.doubaoModeCards.landing .doubaoModeCard:hover .doubaoModeCardState,
-.doubaoModeCards.landing .doubaoModeCard:focus-visible .doubaoModeCardState {
-  border-color: color-mix(in srgb, var(--dw-accent) 62%, var(--dw-line));
-  color: var(--dw-text);
-  background: color-mix(in srgb, var(--dw-accent) 24%, var(--dw-panel-solid));
-  transform: translateX(2px);
-}
-
-.doubaoModeCards.compact {
-  gap: 8px;
-}
-
-.doubaoModeCards.compact .doubaoModeCard {
-  min-height: 52px;
-}
-
-.doubaoModeDetail > .doubaoModeCards.compact {
-  flex: 0 0 auto;
-}
-
-.doubaoModeDetail .doubaoWorkspaceBody {
-  flex: 1 1 auto;
-}
-
-@media (max-width: 760px) {
-  .doubaoModeLanding {
-    gap: 18px;
-    padding: 20px 8px;
-  }
-
-  .doubaoModeCards.landing {
-    grid-template-columns: 1fr;
-  }
-
-  .doubaoModeCards.landing .doubaoModeCard {
-    min-height: 118px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .doubaoModeLanding,
-  .doubaoModeDetail {
-    transition-duration: 1ms;
-  }
-}
-
-@media (max-width: 720px) {
-  .doubaoShortcutHint {
-    display: none;
-  }
-}
-
-/* The landing page is a decision surface, so keep a small amount of live
-   context beside the three entry points instead of leaving the lower half
-   visually empty. Values come from the existing cloud state; no decorative
-   counters are invented. */
-.doubaoModeCardMeta {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--dw-accent-strong);
-  font-size: 10px;
-  font-style: normal;
-  font-weight: 720;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.doubaoModeCards.compact .doubaoModeCardMeta {
-  display: none;
-}
-
-.doubaoLandingStatus {
-  width: min(100%, 1320px);
-  margin-inline: auto;
-  padding: 8px 11px;
-  border: 1px solid color-mix(in srgb, var(--dw-line) 72%, transparent);
-  border-radius: 10px;
-  color: var(--dw-muted);
-  background: color-mix(in srgb, var(--dw-panel-solid) 54%, transparent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 7px 16px;
-  font-size: 10px;
-}
-
-.doubaoLandingStatusItem {
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  white-space: nowrap;
-}
-
-.doubaoLandingStatusItem > i {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: currentColor;
-}
-
-.doubaoLandingStatusItem.ready {
-  color: var(--dw-accent-strong);
-}
-
-.doubaoLandingStatusItem.warning {
-  color: var(--dw-warn);
-}
-
-@media (max-width: 760px) {
-  .doubaoLandingStatus {
-    justify-content: flex-start;
   }
 }

@@ -110,42 +110,91 @@ export function AudioWaveform({
       canvas.height = Math.max(1, Math.floor(height * pixelRatio));
       context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
       context.clearRect(0, 0, width, height);
+      const cs = getComputedStyle(document.documentElement);
+      const ac = cs.getPropertyValue("--accent").trim() || "#4f7cff";
+      const ac2 = cs.getPropertyValue("--accent-2").trim() || "#22d3ee";
+      const ac3 = cs.getPropertyValue("--accent-3").trim() || "#8b5cf6";
+      const wellBg = cs.getPropertyValue("--surface-well").trim() || (theme === "dark" ? "#101522" : "#e9eff8");
+
+      const grad = context.createLinearGradient(0, 0, width, 0);
+      grad.addColorStop(0, ac2);
+      grad.addColorStop(0.5, ac);
+      grad.addColorStop(1, ac3);
+
       const palette = theme === "dark"
         ? {
-            background: "#101923",
-            waveform: "rgba(132, 157, 174, 0.44)",
-            selectedWaveform: "rgba(99, 201, 139, 0.84)",
-            selectionMask: "rgba(2, 8, 13, 0.42)",
-            selectionHandle: "rgba(116, 222, 157, 0.94)",
-            progress: "rgba(148, 193, 221, 0.9)"
+            background: wellBg,
+            waveform: "rgba(148, 163, 194, 0.28)",
+            selectionMask: "rgba(6, 10, 18, 0.48)",
+            selectionHandle: ac,
+            progress: ac
           }
         : {
-            background: "rgba(222, 231, 239, 0.68)",
-            waveform: "rgba(115, 137, 157, 0.44)",
-            selectedWaveform: "rgba(69, 157, 101, 0.82)",
-            selectionMask: "rgba(54, 68, 82, 0.15)",
-            selectionHandle: "rgba(44, 127, 77, 0.9)",
-            progress: "rgba(39, 76, 104, 0.92)"
+            background: wellBg,
+            waveform: "rgba(100, 118, 152, 0.26)",
+            selectionMask: "rgba(20, 32, 56, 0.14)",
+            selectionHandle: ac,
+            progress: ac
           };
       context.fillStyle = palette.background;
       context.fillRect(0, 0, width, height);
 
       const selectedStart = startRatio * width;
       const selectedEnd = endRatio * width;
+      const padX = 8;
+      const usableW = Math.max(1, width - padX * 2);
+
       if (peaks.length > 0) {
-        const barWidth = Math.max(1, width / peaks.length - 1);
-        for (let index = 0; index < peaks.length; index += 1) {
-          const ratio = index / Math.max(1, peaks.length - 1);
-          const x = ratio * width;
-          const amplitude = Math.max(0, Math.min(1, peaks[index] ?? 0));
-          const barHeight = Math.max(1, amplitude * Math.max(4, height - 12));
+        // Sample down to crisp bar count for Vinyl Studio rounded bars
+        const barCount = Math.min(peaks.length, Math.max(48, Math.floor(usableW / 5)));
+        const step = usableW / barCount;
+        const barWidth = Math.max(2, step * 0.56);
+        const midY = editableSelection ? height * 0.5 : height * 0.6;
+
+        for (let barIdx = 0; barIdx < barCount; barIdx += 1) {
+          const sampleIndex = Math.min(peaks.length - 1, Math.floor((barIdx / barCount) * peaks.length));
+          const ratio = barIdx / Math.max(1, barCount - 1);
+          const x = padX + barIdx * step;
+          const amplitude = Math.max(0.1, Math.min(1, peaks[sampleIndex] ?? 0));
           const insideSelection = x >= selectedStart && x <= selectedEnd;
-          context.fillStyle = insideSelection ? palette.selectedWaveform : palette.waveform;
-          context.fillRect(x, (height - barHeight) / 2, barWidth, barHeight);
+          const isPlayed = editableSelection ? insideSelection : (currentRatio > 0 ? ratio <= currentRatio : true);
+
+          if (editableSelection) {
+            const barHeight = Math.max(3, amplitude * Math.max(6, height - 14));
+            context.fillStyle = insideSelection ? grad : palette.waveform;
+            context.beginPath();
+            if (typeof context.roundRect === "function") {
+              context.roundRect(x, midY - barHeight / 2, barWidth, barHeight, 99);
+            } else {
+              context.rect(x, midY - barHeight / 2, barWidth, barHeight);
+            }
+            context.fill();
+          } else {
+            const topH = Math.max(3, amplitude * Math.max(6, height * 0.48));
+            const refH = topH * 0.42;
+            context.fillStyle = isPlayed ? grad : palette.waveform;
+            context.beginPath();
+            if (typeof context.roundRect === "function") {
+              context.roundRect(x, midY - topH, barWidth, topH, 99);
+            } else {
+              context.rect(x, midY - topH, barWidth, topH);
+            }
+            context.fill();
+
+            context.globalAlpha = isPlayed ? 0.30 : 0.12;
+            context.beginPath();
+            if (typeof context.roundRect === "function") {
+              context.roundRect(x, midY + 2, barWidth, refH, 99);
+            } else {
+              context.rect(x, midY + 2, barWidth, refH);
+            }
+            context.fill();
+            context.globalAlpha = 1;
+          }
         }
       } else {
         context.fillStyle = palette.waveform;
-        context.fillRect(0, Math.floor(height / 2), width, 1);
+        context.fillRect(padX, Math.floor(height / 2), usableW, 1.5);
       }
 
       if (editableSelection) {
@@ -153,14 +202,17 @@ export function AudioWaveform({
         context.fillRect(0, 0, selectedStart, height);
         context.fillRect(selectedEnd, 0, Math.max(0, width - selectedEnd), height);
         context.fillStyle = palette.selectionHandle;
-        context.fillRect(selectedStart - 1, 0, 2, height);
-        context.fillRect(selectedEnd - 1, 0, 2, height);
+        context.fillRect(selectedStart - 1.5, 0, 3, height);
+        context.fillRect(selectedEnd - 1.5, 0, 3, height);
       }
 
       if (currentRatio > 0) {
-        const currentX = currentRatio * width;
+        const currentX = editableSelection ? currentRatio * width : padX + currentRatio * usableW;
         context.fillStyle = palette.progress;
-        context.fillRect(currentX - 1, 0, 2, height);
+        context.shadowColor = ac;
+        context.shadowBlur = 8;
+        context.fillRect(currentX - 1, 4, 2.5, Math.max(2, height - 8));
+        context.shadowBlur = 0;
       }
     };
     const queueDraw = () => {
@@ -169,10 +221,16 @@ export function AudioWaveform({
     };
     const resizeObserver = new ResizeObserver(queueDraw);
     resizeObserver.observe(canvas);
+    const attrObserver = new MutationObserver(queueDraw);
+    attrObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-accent", "data-theme"]
+    });
     queueDraw();
     return () => {
       cancelAnimationFrame(frameId);
       resizeObserver.disconnect();
+      attrObserver.disconnect();
     };
   }, [currentRatio, editableSelection, endRatio, peaks, startRatio, theme]);
 

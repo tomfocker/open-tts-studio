@@ -1,9 +1,10 @@
 import type { CSSProperties } from "react";
 
-import voiceAvatarPack from "../assets/voice-avatar-pack.jpg";
+import voiceAvatarPack from "../assets/voice-avatar-pack-cutout.webp";
 import type { AccentTheme, AppTheme, ControlPromptPreset, VoiceAvatar, VoicePreset } from "../app-types";
 import type { GlobalLlmSettings } from "../types";
 
+export const VOICE_AVATAR_PACK_URL = voiceAvatarPack;
 export const VOICE_AVATAR_STORAGE_KEY = "open-tts-studio.voice-avatars";
 export const VOICE_FAVORITES_STORAGE_KEY = "open-tts-studio.voice-favorites";
 export const VOICE_AVATAR_COLUMNS = 4;
@@ -14,12 +15,34 @@ export const APP_THEME_STORAGE_KEY = "open-tts-studio.theme";
 export const APP_ACCENT_STORAGE_KEY = "open-tts-studio.accent";
 
 export const accentThemeOptions: Array<{ id: AccentTheme; label: string; description: string; preview: string }> = [
-  { id: "emerald", label: "翡翠绿", description: "克制、清晰", preview: "#4fba6f" },
-  { id: "azure", label: "雾霭蓝", description: "冷静、专注", preview: "#3b9fd3" },
-  { id: "violet", label: "暮光紫", description: "沉稳、柔和", preview: "#8a72d4" },
-  { id: "amber", label: "琥珀橙", description: "温暖、有力", preview: "#d68a36" },
-  { id: "rose", label: "蔷薇红", description: "鲜明、克制", preview: "#d6647b" }
+  { id: "azure", label: "星海青蓝", description: "品牌同源、通透", preview: "linear-gradient(135deg, #22d3ee, #4f7cff, #8b5cf6)" },
+  { id: "emerald", label: "翡翠薄荷", description: "清爽、灵动", preview: "linear-gradient(135deg, #34d399, #10b981, #06b6d4)" },
+  { id: "violet", label: "柔雾丁香", description: "柔和、潮酷", preview: "linear-gradient(135deg, #818cf8, #8b5cf6, #ec4899)" },
+  { id: "amber", label: "暖阳琥珀", description: "元气、温暖", preview: "linear-gradient(135deg, #fbbf24, #f97316, #f43f5e)" },
+  { id: "rose", label: "樱莓甜酷", description: "鲜明、摩登", preview: "linear-gradient(135deg, #fb7185, #ec4899, #8b5cf6)" }
 ];
+
+const VOICE_AVATAR_AURAS = [
+  "rgba(139, 92, 246, 0.24)",
+  "rgba(249, 115, 22, 0.24)",
+  "rgba(236, 72, 153, 0.22)",
+  "rgba(234, 179, 8, 0.24)",
+  "rgba(244, 63, 94, 0.22)",
+  "rgba(251, 146, 60, 0.24)",
+  "rgba(59, 130, 246, 0.24)",
+  "rgba(20, 184, 166, 0.24)"
+];
+
+export function voiceAvatarAuraFor(voice: VoicePreset | undefined, avatars: Record<string, VoiceAvatar>): string {
+  if (!voice) {
+    return VOICE_AVATAR_AURAS[0];
+  }
+  const avatar = voiceAvatarFor(voice, avatars);
+  const idx = avatar.kind === "pack"
+    ? avatar.index
+    : Array.from(voice.id).reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
+  return VOICE_AVATAR_AURAS[Math.abs(idx) % VOICE_AVATAR_AURAS.length];
+}
 
 export function readVoiceAvatars(): Record<string, VoiceAvatar> {
   try {
@@ -80,9 +103,9 @@ export function readAppTheme(): AppTheme {
 export function readAccentTheme(): AccentTheme {
   try {
     const storedAccent = window.localStorage.getItem(APP_ACCENT_STORAGE_KEY);
-    return accentThemeOptions.some((option) => option.id === storedAccent) ? storedAccent as AccentTheme : "emerald";
+    return accentThemeOptions.some((option) => option.id === storedAccent) ? storedAccent as AccentTheme : "azure";
   } catch {
-    return "emerald";
+    return "azure";
   }
 }
 

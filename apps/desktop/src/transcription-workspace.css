@@ -1,26 +1,31 @@
+/* ============================================================================
+   OpenTTS Studio · 音视频转写工作台 — Vinyl Studio v3.2 全新重写
+   100% 共享主站柔雾云瓷日光 × 深邃星云暗夜 × 5 套限定主题色 Token
+   ============================================================================ */
+
 .transcriptionOverlay {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
-  display: grid;
-  place-items: center;
-  padding: 22px;
-  background: rgba(23, 34, 44, 0.36);
-  backdrop-filter: blur(5px);
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .transcriptionWorkspace {
-  width: min(1280px, calc(100vw - 44px));
-  max-height: min(790px, calc(100dvh - 44px));
-  min-height: 540px;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--line) 86%, white);
-  border-radius: 16px;
   color: var(--text);
-  background: color-mix(in srgb, var(--panel) 92%, white);
-  box-shadow: var(--shadow), var(--inner);
+  background: transparent;
+  box-sizing: border-box;
 }
 
 .transcriptionWorkspace *,
@@ -29,96 +34,96 @@
   box-sizing: border-box;
 }
 
-.transcriptionWorkspace button,
-.transcriptionWorkspace select {
-  color: inherit;
-  font: inherit;
+.transcriptionHiddenInput {
+  display: none;
 }
 
-.transcriptionHeader,
-.transcriptionHeading,
-.transcriptionHeadingIcon,
-.transcriptionSectionHeading,
-.transcriptionSectionHeading > div,
-.transcriptionJobStatus,
-.transcriptionStatusPill,
-.transcriptionActions,
-.transcriptionFeedback,
-.transcriptionBackendField small,
-.transcriptionHistoryList button,
-.transcriptionFooter {
+/* 顶栏 */
+.transcriptionHeader {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
-}
-
-.transcriptionHeader {
-  min-width: 0;
   justify-content: space-between;
-  gap: 16px;
-  padding: 16px 18px;
-  border-bottom: 1px solid var(--line);
-  background: color-mix(in srgb, var(--panel-strong) 88%, transparent);
-}
-
-.transcriptionHeading {
-  min-width: 0;
-  gap: 11px;
-}
-
-.transcriptionHeadingIcon {
-  width: 39px;
-  height: 39px;
-  flex: 0 0 39px;
-  justify-content: center;
-  border-radius: 11px;
-  color: var(--accent-dark);
-  background: color-mix(in srgb, var(--accent) 13%, var(--panel-strong));
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface-card);
   box-shadow: var(--inner);
 }
 
-.transcriptionHeading strong,
-.transcriptionHeading span,
-.transcriptionSectionHeading strong,
-.transcriptionSectionHeading small {
-  display: block;
+.transcriptionHeading {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.transcriptionHeadingIcon {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-dark);
+}
+
+.transcriptionHeading > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
 }
 
 .transcriptionHeading strong {
-  font-size: 17px;
-  line-height: 1.1;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  color: var(--text);
 }
 
-.transcriptionHeading span,
-.transcriptionSectionHeading small {
-  margin-top: 3px;
-  color: var(--muted);
-  font-size: 11px;
+.transcriptionHeading span {
+  font-size: 11.5px;
+  color: var(--text-muted);
 }
 
 .transcriptionIconButton {
   width: 34px;
   height: 34px;
-  display: grid;
-  flex: 0 0 34px;
-  place-items: center;
+  padding: 0;
+  border-radius: 10px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  background: var(--surface-control);
   color: var(--muted);
-  background: var(--panel-strong);
+  display: inline-grid;
+  place-items: center;
   cursor: pointer;
-  transition: color 150ms ease, border-color 150ms ease, transform 150ms ease;
+  box-shadow: var(--inner);
+  transition: transform 150ms var(--vs-spring), border-color 150ms ease, color 150ms ease, background 150ms ease;
 }
 
 .transcriptionIconButton:hover:not(:disabled) {
-  color: var(--accent-dark);
-  border-color: color-mix(in srgb, var(--accent) 46%, var(--line));
   transform: translateY(-1px);
+  border-color: var(--accent-border);
+  color: var(--accent-dark);
+  background: var(--surface-control-hover);
 }
 
+.transcriptionIconButton:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+/* 三栏主体：左配置(306px) + 中结果舞台(1fr) + 右最近任务(258px) */
 .transcriptionBody {
+  flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(260px, 0.68fr) minmax(380px, 1.32fr) minmax(205px, 0.5fr);
+  grid-template-columns: 306px minmax(0, 1fr) 258px;
+  gap: 12px;
   overflow: hidden;
 }
 
@@ -127,699 +132,727 @@
 .transcriptionHistory {
   min-width: 0;
   min-height: 0;
-  padding: 18px;
-}
-
-.transcriptionSetup,
-.transcriptionHistory {
-  background: color-mix(in srgb, var(--panel) 82%, var(--app-bg));
-}
-
-.transcriptionSetup {
-  display: grid;
-  align-content: start;
-  gap: 16px;
-  border-right: 1px solid var(--line);
-}
-
-.transcriptionResult {
-  display: grid;
-  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
-  align-content: start;
-  gap: 13px;
-  overflow: auto;
-  background: color-mix(in srgb, var(--panel-strong) 76%, transparent);
-}
-
-.transcriptionHistory {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   gap: 12px;
-  border-left: 1px solid var(--line);
+  padding: 14px 15px;
+  border-radius: 15px;
+  border: 1px solid var(--line);
+  background: var(--surface-card);
+  box-shadow: var(--inner);
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .transcriptionSectionHeading {
-  min-width: 0;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
-.transcriptionSectionHeading > div {
+.transcriptionSectionHeading > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 9px;
   min-width: 0;
-  gap: 8px;
-}
-
-.transcriptionSectionHeading svg {
-  flex: 0 0 auto;
   color: var(--accent-dark);
 }
 
-.transcriptionSectionHeading strong,
-.transcriptionSectionHeading small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.transcriptionSectionHeading > div:first-child > span {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
 }
 
 .transcriptionSectionHeading strong {
-  font-size: 13px;
-}
-
-.transcriptionPicker {
-  width: 100%;
-  min-height: 104px;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  column-gap: 10px;
-  align-items: center;
-  padding: 14px;
-  border: 1px dashed color-mix(in srgb, var(--accent) 38%, var(--line));
-  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 800;
   color: var(--text);
-  text-align: left;
-  background: color-mix(in srgb, var(--accent) 7%, var(--panel-strong));
-  cursor: pointer;
-  transition: border-color 160ms ease, background 160ms ease, transform 160ms ease;
 }
 
-.transcriptionPicker > svg {
-  grid-row: 1 / span 2;
-  color: var(--accent-dark);
-}
-
-.transcriptionPicker > span,
-.transcriptionPicker > small {
-  min-width: 0;
+.transcriptionSectionHeading small {
+  font-size: 11.5px;
+  color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.transcriptionPicker > span {
-  font-size: 12px;
-  font-weight: 720;
-}
-
-.transcriptionPicker > small {
-  margin-top: 3px;
-  color: var(--muted);
-  font-size: 10px;
+/* 左侧媒体上传拖放感大卡 */
+.transcriptionPicker {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 124px;
+  padding: 16px 14px;
+  border-radius: 14px;
+  border: 1.5px dashed var(--border-strong);
+  background: var(--surface-well);
+  color: var(--text);
+  text-align: center;
+  cursor: pointer;
+  transition: transform 180ms var(--vs-spring), border-color 160ms ease, background 160ms ease;
 }
 
 .transcriptionPicker:hover:not(:disabled) {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, var(--panel-strong));
   transform: translateY(-1px);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
 }
 
-.transcriptionHiddenInput {
-  position: absolute;
-  width: 1px;
-  height: 1px;
+.transcriptionPicker > svg {
+  color: var(--accent-dark);
+}
+
+.transcriptionPicker > span {
+  font-size: 13px;
+  font-weight: 700;
+  max-width: 100%;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transcriptionPicker > small {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+/* 导出类型单选卡 */
+.transcriptionFormatPicker {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.transcriptionFormatPicker legend {
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.transcriptionFormatPicker label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--muted);
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
+}
+
+.transcriptionFormatPicker label input {
+  position: absolute;
   opacity: 0;
   pointer-events: none;
 }
 
-.transcriptionFormatPicker {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.transcriptionFormatPicker legend,
-.transcriptionBackendField > span {
-  margin-bottom: 7px;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.transcriptionFormatPicker label {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 7px;
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  color: var(--muted);
-  background: var(--panel-strong);
-  cursor: pointer;
-}
-
-.transcriptionFormatPicker input {
-  position: absolute;
-  opacity: 0;
+.transcriptionFormatPicker label:hover {
+  border-color: var(--accent-border);
+  color: var(--text);
 }
 
 .transcriptionFormatPicker label.active {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
   color: var(--accent-dark);
-  background: color-mix(in srgb, var(--accent) 10%, var(--panel-strong));
 }
 
-.transcriptionFormatPicker strong,
-.transcriptionFormatPicker small {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.transcriptionFormatPicker strong {
-  font-size: 11px;
-}
-
-.transcriptionFormatPicker small {
-  margin-top: 2px;
-  color: var(--muted);
-  font-size: 9px;
-}
-
-.transcriptionBackendField {
+.transcriptionFormatPicker label > span {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
   min-width: 0;
-  display: grid;
+}
+
+.transcriptionFormatPicker label strong {
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.transcriptionFormatPicker label.active strong {
+  color: var(--accent-dark);
+}
+
+.transcriptionFormatPicker label small {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+/* 引擎选择 */
+.transcriptionBackendField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.transcriptionBackendField > span {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
 }
 
 .transcriptionBackendField select {
-  width: 100%;
   height: 36px;
-  padding: 0 9px;
+  padding: 0 11px;
+  border-radius: 10px;
   border: 1px solid var(--line);
-  border-radius: 9px;
   background: var(--panel-strong);
+  color: var(--text);
+  font-size: 12.5px;
+  font-family: inherit;
 }
 
-.transcriptionBackendField small {
+:root[data-theme="dark"] .transcriptionBackendField select {
+  background: var(--surface-well);
+}
+
+.transcriptionBackendField select:focus {
+  outline: none;
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.transcriptionBackendField > small {
+  display: flex;
+  align-items: flex-start;
   gap: 5px;
-  margin-top: 7px;
-  color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.45;
+  color: var(--text-muted);
 }
 
-.transcriptionBackendField small svg {
-  flex: 0 0 auto;
-  color: var(--accent-dark);
+.transcriptionBackendField > small.transcriptionBackendUnavailable {
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid rgba(217, 155, 58, 0.34);
+  background: rgba(217, 155, 58, 0.10);
+  color: #a86214;
 }
 
-.transcriptionBackendField small.transcriptionBackendUnavailable {
-  color: #ad4949;
+:root[data-theme="dark"] .transcriptionBackendField > small.transcriptionBackendUnavailable {
+  color: #f6d8a8;
 }
 
-.transcriptionBackendField small.transcriptionBackendUnavailable svg {
-  color: #ad4949;
-}
-
-.transcriptionPrimaryButton,
-.transcriptionActions button {
-  min-height: 36px;
+/* 主按钮（全站统一 38px 柔雾渐变） */
+.transcriptionPrimaryButton {
+  margin-top: auto;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 11px;
+  border: 0;
+  background: var(--accent-grad);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
-  border-radius: 9px;
   cursor: pointer;
-  font-size: 12px;
-  font-weight: 720;
-  transition: transform 150ms ease, border-color 150ms ease, background 150ms ease;
+  box-shadow: 0 8px 18px -6px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.30);
+  transition: transform 150ms var(--vs-spring), filter 150ms ease;
 }
 
-.transcriptionPrimaryButton {
-  border: 0;
-  color: white;
-  background: linear-gradient(135deg, var(--accent), var(--accent-dark));
-  box-shadow: 0 9px 18px color-mix(in srgb, var(--accent) 26%, transparent);
-}
-
-.transcriptionPrimaryButton:hover:not(:disabled),
-.transcriptionActions button:hover:not(:disabled) {
+.transcriptionPrimaryButton:hover:not(:disabled) {
   transform: translateY(-1px);
+  filter: brightness(1.04);
 }
 
-.transcriptionPrimaryButton:disabled,
-.transcriptionActions button:disabled,
-.transcriptionPicker:disabled {
-  cursor: default;
-  opacity: 0.52;
+.transcriptionPrimaryButton:disabled {
+  background: var(--surface-well);
+  color: var(--text-muted);
+  border: 1px solid var(--line);
+  box-shadow: none;
+  cursor: not-allowed;
 }
 
+/* 中栏：转写结果主舞台 */
 .transcriptionJobStatus {
+  display: flex;
   flex-wrap: wrap;
-  gap: 7px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
   color: var(--muted);
-  font-size: 10px;
 }
 
 .transcriptionStatusPill {
-  gap: 4px;
-  padding: 4px 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
   border-radius: 999px;
-  font-size: 10px;
-  font-weight: 720;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 700;
 }
 
-.transcriptionStatusPill.queued,
+.transcriptionStatusPill.completed,
 .transcriptionStatusPill.running {
-  color: #496f92;
-  background: rgba(70, 118, 154, 0.13);
-}
-
-.transcriptionStatusPill.completed {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
   color: var(--accent-dark);
-  background: color-mix(in srgb, var(--accent) 15%, transparent);
 }
 
-.transcriptionStatusPill.failed,
-.transcriptionStatusPill.cancelled {
-  color: #b14f4f;
-  background: rgba(177, 79, 79, 0.12);
+.transcriptionStatusPill.failed {
+  border-color: rgba(220, 76, 76, 0.34);
+  background: rgba(220, 76, 76, 0.11);
+  color: #c93b3b;
 }
 
 .transcriptionProgress {
-  height: 6px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--surface-well);
   overflow: hidden;
-  border-radius: 99px;
-  background: color-mix(in srgb, var(--line) 52%, transparent);
 }
 
 .transcriptionProgress > span {
   display: block;
   height: 100%;
-  border-radius: inherit;
-  background: var(--accent);
-  transition: width 220ms ease;
+  border-radius: 999px;
+  background: var(--accent-grad);
+  transition: width 260ms ease;
 }
 
 .transcriptionFeedback {
-  gap: 7px;
-  padding: 9px 10px;
-  border-radius: 9px;
-  font-size: 11px;
-  line-height: 1.45;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .transcriptionFeedback.error {
-  color: #ad4949;
-  background: rgba(177, 79, 79, 0.11);
+  border: 1px solid rgba(220, 76, 76, 0.34);
+  background: rgba(220, 76, 76, 0.10);
+  color: #c93b3b;
 }
 
 .transcriptionFeedback.warning {
-  color: #9c6b2b;
-  background: rgba(168, 113, 42, 0.11);
+  border: 1px solid rgba(217, 155, 58, 0.34);
+  background: rgba(217, 155, 58, 0.10);
+  color: #a86214;
+}
+
+:root[data-theme="dark"] .transcriptionFeedback.error { color: #fda4a4; }
+:root[data-theme="dark"] .transcriptionFeedback.warning { color: #f6d8a8; }
+
+.transcriptionAiToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+}
+
+.transcriptionAiToolbar > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent-dark);
+}
+
+.transcriptionAiToolbar button {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.transcriptionAiToolbar button:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  color: var(--accent-dark);
+  background: var(--surface-control-hover);
+}
+
+.transcriptionAiToolbar button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.transcriptionTranslateControl {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+}
+
+.transcriptionTranslateControl select {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 12px;
+}
+
+:root[data-theme="dark"] .transcriptionTranslateControl select {
+  background: var(--surface-control);
 }
 
 .transcriptionTextResult {
-  min-height: 130px;
-  margin: 0;
-  padding: 13px;
+  flex: 1;
+  min-height: 190px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: 13px;
   border: 1px solid var(--line);
-  border-radius: 11px;
-  background: color-mix(in srgb, var(--panel) 64%, var(--panel-strong));
+  background: var(--panel-strong);
+}
+
+:root[data-theme="dark"] .transcriptionTextResult {
+  background: var(--surface-well);
 }
 
 .transcriptionTextResultHeader {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 7px;
+  gap: 8px;
 }
 
 .transcriptionTextResultHeader > div {
-  min-width: 0;
-  display: grid;
-  gap: 2px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
 }
 
 .transcriptionTextResultHeader strong {
+  font-size: 12.5px;
   color: var(--text);
-  font-size: 11px;
 }
 
 .transcriptionTextResultHeader span {
-  color: var(--muted);
-  font-size: 10px;
+  font-size: 11.5px;
+  color: var(--text-muted);
 }
 
 .transcriptionTextReset {
-  flex: 0 0 auto;
-  min-height: 26px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--muted);
+  font-size: 11.5px;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 0 7px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  color: var(--muted);
-  background: var(--panel-strong);
+  gap: 4px;
   cursor: pointer;
-  font: inherit;
-  font-size: 10px;
-}
-
-.transcriptionTextReset:hover,
-.transcriptionTextReset:focus-visible {
-  color: var(--accent-dark);
-  border-color: var(--accent);
-}
-
-.transcriptionTextReset:focus-visible {
-  outline: 2px solid var(--accent-focus);
-  outline-offset: 1px;
 }
 
 .transcriptionTextEditor {
-  width: 100%;
+  flex: 1;
   min-height: 150px;
-  max-height: 360px;
-  resize: vertical;
-  display: block;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  outline: 0;
-  color: var(--text);
-  background: transparent;
-  font: 13px/1.8 "Segoe UI", sans-serif;
-  white-space: pre-wrap;
-  overflow: auto;
-  overflow-wrap: anywhere;
-}
-
-.transcriptionTextEditor:focus-visible {
-  outline: 2px solid var(--accent-focus);
-  outline-offset: 3px;
-  border-radius: 4px;
-}
-
-.transcriptionTextEditor::placeholder {
-  color: var(--muted);
-}
-
-.transcriptionExportHint {
-  display: block;
-  margin-top: 6px;
-  color: var(--muted);
-  font-size: 10px;
-}
-
-.transcriptionTextResult pre {
-  margin: 0;
-  color: var(--text);
-  font: 13px/1.8 "Segoe UI", sans-serif;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.transcriptionCuePreview {
-  display: grid;
-  gap: 5px;
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--panel) 47%, transparent);
-}
-
-.transcriptionCuePreview span {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: 58px minmax(0, 1fr);
-  gap: 8px;
-  font-size: 11px;
-  line-height: 1.45;
-}
-
-.transcriptionCuePreview code {
-  color: var(--accent-dark);
-  font: 10px/1.5 Consolas, monospace;
-}
-
-.transcriptionCuePreview small {
-  color: var(--muted);
-  font-size: 10px;
-}
-
-.transcriptionEmptyState {
-  min-height: 250px;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 8px;
-  padding: 28px;
-  color: var(--muted);
-  text-align: center;
-}
-
-.transcriptionEmptyState svg {
-  color: var(--accent-dark);
-}
-
-.transcriptionEmptyState strong {
-  color: var(--text);
-  font-size: 13px;
-}
-
-.transcriptionEmptyState span {
-  max-width: 270px;
-  font-size: 11px;
-  line-height: 1.55;
-}
-
-.transcriptionActions {
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.transcriptionActions button {
-  padding: 0 11px;
-  border: 1px solid var(--line);
-  color: var(--text);
-  background: var(--panel-strong);
-}
-
-.transcriptionActions button.primary {
-  border-color: transparent;
-  color: white;
-  background: var(--accent-dark);
-}
-
-.transcriptionActions.secondary {
-  margin-top: auto;
-}
-
-.transcriptionActions button.danger {
-  color: #ad4949;
-}
-
-.transcriptionHistoryList {
-  min-height: 0;
-  display: grid;
-  align-content: start;
-  gap: 5px;
-  overflow: auto;
-}
-
-.transcriptionHistoryList button {
   width: 100%;
-  min-width: 0;
-  gap: 8px;
-  padding: 8px;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  color: var(--text);
-  text-align: left;
+  border: 0;
   background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.65;
+  resize: none;
+  outline: none;
+}
+
+.transcriptionTransformPreview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.transcriptionTransformPreview > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.transcriptionTransformPreview > header > div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.transcriptionTransformPreview > header button {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
   cursor: pointer;
 }
 
-.transcriptionHistoryList button:hover,
-.transcriptionHistoryList button.active {
-  border-color: var(--line);
-  background: var(--panel-strong);
+.transcriptionTransformPreview > header button.primary {
+  border: 0;
+  background: var(--accent-grad);
+  color: #ffffff;
 }
 
-.transcriptionHistoryList button > span:last-child {
+.transcriptionTransformPreview > pre {
+  margin: 0;
+  max-height: 140px;
+  overflow: auto;
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  color: var(--text);
+}
+
+.transcriptionCuePreview {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 11px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  font-size: 12px;
+}
+
+.transcriptionCuePreview > span {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--text);
+}
+
+.transcriptionCuePreview code {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 11px;
+  color: var(--accent-dark);
+  flex-shrink: 0;
+}
+
+.transcriptionCuePreview > small {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.transcriptionActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.transcriptionActions > button {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  box-shadow: var(--inner);
+  transition: transform 150ms var(--vs-spring), border-color 150ms ease, color 150ms ease;
+}
+
+.transcriptionActions > button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--accent-border);
+  color: var(--accent-dark);
+}
+
+.transcriptionActions > button.primary {
+  border: 0;
+  background: var(--accent-grad);
+  color: #ffffff;
+  box-shadow: 0 6px 14px -5px var(--accent-glow);
+}
+
+.transcriptionActions > button.danger {
+  border-color: rgba(220, 76, 76, 0.34);
+  color: #cf3e3e;
+}
+
+.transcriptionActions > button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.transcriptionExportHint {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.transcriptionEmptyState {
+  flex: 1;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--vs-stage-bg);
+  background-image: radial-gradient(var(--vs-dot) 1.1px, transparent 1.1px);
+  background-size: 20px 20px;
+  color: var(--text-muted);
+  padding: 24px;
+}
+
+.transcriptionEmptyState > svg {
+  color: var(--accent);
+  opacity: 0.8;
+}
+
+.transcriptionEmptyState strong {
+  font-size: 15px;
+  color: var(--text);
+}
+
+.transcriptionEmptyState span {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* 右栏：最近转写历史 */
+.transcriptionHistoryList {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.transcriptionHistoryList > button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease, transform 150ms var(--vs-spring);
+}
+
+.transcriptionHistoryList > button:hover {
+  transform: translateY(-1px);
+  border-color: var(--accent-border);
+}
+
+.transcriptionHistoryList > button.active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.transcriptionHistoryDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: var(--text-muted);
+}
+
+.transcriptionHistoryDot.completed { background: var(--accent); }
+.transcriptionHistoryDot.running { background: var(--accent-2); }
+.transcriptionHistoryDot.failed { background: #d9534f; }
+
+.transcriptionHistoryList > button > span:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
 }
 
-.transcriptionHistoryList strong,
-.transcriptionHistoryList small {
-  display: block;
+.transcriptionHistoryList strong {
+  font-size: 12.5px;
+  font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.transcriptionHistoryList strong {
-  font-size: 11px;
-}
-
 .transcriptionHistoryList small {
-  margin-top: 3px;
-  color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
+  color: var(--text-muted);
 }
-
-.transcriptionHistoryDot {
-  width: 7px;
-  height: 7px;
-  flex: 0 0 7px;
-  border-radius: 50%;
-  background: var(--muted);
-}
-
-.transcriptionHistoryDot.running,
-.transcriptionHistoryDot.queued { background: #4b7598; }
-.transcriptionHistoryDot.completed { background: var(--accent); }
-.transcriptionHistoryDot.failed,
-.transcriptionHistoryDot.cancelled { background: #b14f4f; }
 
 .transcriptionHistoryEmpty {
-  padding: 12px 4px;
-  color: var(--muted);
-  font-size: 10px;
-  line-height: 1.55;
+  padding: 18px 12px;
+  border-radius: 11px;
+  background: var(--surface-well);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
 }
 
 .transcriptionFooter {
-  gap: 7px;
-  min-height: 42px;
-  padding: 10px 18px;
-  border-top: 1px solid var(--line);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
   color: var(--accent-dark);
-  background: color-mix(in srgb, var(--accent) 8%, var(--panel-strong));
-  font-size: 11px;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .transcriptionFooter.error {
-  color: #ad4949;
-  background: rgba(177, 79, 79, 0.1);
+  border-color: rgba(220, 76, 76, 0.34);
+  background: rgba(220, 76, 76, 0.10);
+  color: #c93b3b;
 }
 
-.transcriptionAiToolbar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 11px 0 8px;
-}
-.transcriptionAiToolbar > span { display: inline-flex; align-items: center; gap: 5px; margin-right: 3px; color: var(--muted); font-size: 11px; font-weight: 720; }
-.transcriptionAiToolbar > button,
-.transcriptionTranslateControl button,
-.transcriptionTransformPreview button { min-height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: 7px; color: var(--text); background: var(--panel-strong); display: inline-flex; align-items: center; gap: 5px; cursor: pointer; font: inherit; font-size: 11px; }
-.transcriptionAiToolbar button:hover:not(:disabled),
-.transcriptionTransformPreview button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-dark); }
-.transcriptionAiToolbar button:disabled,
-.transcriptionTransformPreview button:disabled { cursor: wait; opacity: .6; }
-.transcriptionTranslateControl { display: inline-flex; align-items: stretch; gap: 4px; }
-.transcriptionTranslateControl select { min-height: 28px; border: 1px solid var(--line); border-radius: 7px; padding: 0 5px; color: var(--text); background: var(--panel-strong); font: inherit; font-size: 11px; }
-.transcriptionTransformPreview { margin: 9px 0; padding: 11px 12px; border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line)); border-radius: 9px; background: color-mix(in srgb, var(--accent) 7%, var(--panel-strong)); }
-.transcriptionTransformPreview header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-.transcriptionTransformPreview header > div:first-child { display: grid; gap: 2px; }
-.transcriptionTransformPreview strong { color: var(--accent-dark); font-size: 12px; }
-.transcriptionTransformPreview small { color: var(--muted); font-size: 10px; }
-.transcriptionTransformPreview header > div:last-child { display: flex; gap: 5px; }
-.transcriptionTransformPreview pre { max-height: 210px; margin: 9px 0 0; overflow: auto; color: var(--text); font: inherit; font-size: 12px; line-height: 1.6; white-space: pre-wrap; }
-
-@media (max-width: 1050px) {
-  .transcriptionWorkspace { max-height: calc(100dvh - 24px); }
-  .transcriptionOverlay { padding: 12px; }
+@media (max-width: 1120px) {
   .transcriptionBody {
-    grid-template-columns: minmax(250px, 0.7fr) minmax(0, 1.3fr);
-    overflow: auto;
+    grid-template-columns: 1fr;
   }
-  .transcriptionHistory {
-    grid-column: 1 / -1;
-    grid-template-rows: auto auto;
-    border-top: 1px solid var(--line);
-    border-left: 0;
-  }
-  .transcriptionHistoryList {
-    grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
-    overflow: visible;
-  }
-}
-
-@media (max-width: 690px) {
-  body:has(.transcriptionOverlay) { overflow-x: hidden; }
-  .transcriptionOverlay { place-items: stretch; padding: 0; }
-  .transcriptionWorkspace {
-    width: 100%;
-    max-height: none;
-    min-height: 100dvh;
-    display: block;
-    overflow: auto;
-    border: 0;
-    border-radius: 0;
-  }
-  .transcriptionBody { display: block; min-height: 0; overflow: visible; }
-  .transcriptionSetup { border-right: 0; border-bottom: 1px solid var(--line); }
-  .transcriptionResult { min-height: 510px; overflow: visible; }
-  .transcriptionHistory { grid-template-rows: auto auto; border-left: 0; border-top: 1px solid var(--line); }
-  .transcriptionHistoryList { grid-template-columns: 1fr; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .transcriptionWorkspace *,
-  .transcriptionWorkspace *::before,
-  .transcriptionWorkspace *::after { transition-duration: 1ms !important; }
-}
-
-/* Embedded workbench treatment: retains the task layout while presenting it as a focused canvas. */
-.mainStage.workspaceMainStage .transcriptionOverlay {
-  padding: 8px;
-  border: 1px solid color-mix(in srgb, var(--line) 80%, white);
-  border-radius: 15px;
-  background: linear-gradient(145deg, color-mix(in srgb, var(--panel) 92%, white), color-mix(in srgb, var(--app-bg) 88%, var(--panel)));
-  box-shadow: var(--shadow-soft), var(--inner);
-}
-
-.mainStage.workspaceMainStage .transcriptionWorkspace {
-  border: 0;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--panel) 91%, white);
-  box-shadow: none;
-}
-
-.mainStage.workspaceMainStage .transcriptionHeader {
-  padding: 17px 20px;
-  background: linear-gradient(100deg, color-mix(in srgb, var(--accent) 8%, var(--panel-strong)), color-mix(in srgb, var(--panel-strong) 91%, white));
-}
-
-.mainStage.workspaceMainStage .transcriptionHeadingIcon {
-  width: 42px;
-  height: 42px;
-  flex-basis: 42px;
-  border-radius: 12px;
-}
-
-.mainStage.workspaceMainStage .transcriptionBody {
-  background: color-mix(in srgb, var(--app-bg) 30%, var(--panel));
-}
-
-.mainStage.workspaceMainStage .transcriptionSetup,
-.mainStage.workspaceMainStage .transcriptionHistory {
-  padding: 19px;
-}
-
-.mainStage.workspaceMainStage .transcriptionResult {
-  padding: 20px;
-}
-
-.mainStage.workspaceMainStage .transcriptionPicker,
-.mainStage.workspaceMainStage .transcriptionTextResult,
-.mainStage.workspaceMainStage .transcriptionEmptyState {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.56);
-}
-
-@media (max-width: 980px) {
-  .mainStage.workspaceMainStage .transcriptionOverlay { padding: 0; border: 0; border-radius: 0; }
-  .mainStage.workspaceMainStage .transcriptionWorkspace { border-radius: 0; }
 }
