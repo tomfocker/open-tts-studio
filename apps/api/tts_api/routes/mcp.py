@@ -25,6 +25,16 @@ from tts_api.config import get_app_version, get_settings, serialize_settings
 from tts_api.enhancement import AudioEnhancementError, get_audio_enhancement_runner, get_audio_enhancement_store
 from tts_api.jobs import get_job_runner, get_job_store, run_tracked_synthesis
 from tts_api.model_instances import list_model_instances
+from tts_api.model_provisioner import (
+    ProvisionDevice,
+    ProvisionError,
+    ProvisionJobRequest,
+    ProvisionMirror,
+    detect_provision_environment,
+    get_provision_runner,
+    get_provision_store,
+    list_provision_catalog,
+)
 from tts_api.registry import ModelRegistry
 from tts_api.routes.speech import synthesize_with_registered_adapter
 from tts_api.routes.tasks import list_tasks
@@ -213,7 +223,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "properties": {
                 "kind": {
                     "type": "string",
-                    "enum": ["recent", "speech", "alignment", "transcription", "enhancement", "separation"],
+                    "enum": ["recent", "speech", "alignment", "transcription", "enhancement", "separation", "provision"],
                     "default": "speech",
                 },
                 "job_id": {
@@ -335,6 +345,53 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     "type": "string",
                     "enum": ["mdx-vocals", "mdx-karaoke", "mdx23c-instvoc-hq"],
                     "default": "mdx-vocals",
+                },
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "list_installable_models",
+        "description": "检测本机显卡 CUDA、uv 与磁盘剩余空间，并列出支持一键下载适配的本地模型目录及最近安装任务。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "install_local_model",
+        "description": "一键在隔离 .venv 中下载适配本地语音模型（当前支持 voxcpm2），自动写入清单、激活并可选执行冒烟合成验证。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "model_id": {
+                    "type": "string",
+                    "default": "voxcpm2",
+                    "description": "待安装的模型 ID（如 voxcpm2）。",
+                },
+                "mirror": {
+                    "type": "string",
+                    "enum": ["auto", "modelscope", "hf_mirror", "huggingface"],
+                    "default": "auto",
+                    "description": "下载镜像源：auto 默认优先 ModelScope，失败自动回退 HF-Mirror。",
+                },
+                "device": {
+                    "type": "string",
+                    "enum": ["auto", "cuda", "cpu"],
+                    "default": "auto",
+                },
+                "target_dir": {
+                    "type": "string",
+                    "description": "可选自定义安装目录；留空时自动落入托管模型库且不覆盖旧版懒人包。",
+                },
+                "activate": {
+                    "type": "boolean",
+                    "default": True,
+                },
+                "run_smoke_test": {
+                    "type": "boolean",
+                    "default": True,
                 },
             },
             "additionalProperties": False,
@@ -647,6 +704,11 @@ def _handle_get_job_status(args: dict[str, Any]) -> dict[str, Any]:
         if job is None:
             raise ValueError(f"Unknown audio separation job: {job_id}")
         return job.model_dump(mode="json", exclude_none=True)
+    if kind == "provision":
+        job = get_provision_store().get(job_id)
+        if job is None:
+            raise ValueError(f"Unknown provision job: {job_id}")
+        return job.model_dump(mode="json", exclude_none=True)
     raise ValueError(f"Unsupported task kind: {kind}")
 
 
@@ -763,6 +825,32 @@ def _handle_separate_audio(args: dict[str, Any]) -> dict[str, Any]:
     return job.model_dump(mode="json", exclude_none=True)
 
 
+def _handle_list_installable_models(_args: dict[str, Any]) -> dict[str, Any]:
+    settings = get_settings()
+    return {
+        "environment": detect_provision_environment(settings).model_dump(mode="json"),
+        "catalog": [item.model_dump(mode="json") for item in list_provision_catalog(settings)],
+        "recent_jobs": [job.model_dump(mode="json", exclude_none=True) for job in get_provision_store(settings).list(limit=10)],
+    }
+
+
+def _handle_install_local_model(args: dict[str, Any]) -> dict[str, Any]:
+    settings = get_settings()
+    request = ProvisionJobRequest(
+        model_id=str(args.get("model_id") or "voxcpm2"),
+        mirror=ProvisionMirror(str(args.get("mirror") or "auto")),
+        device=ProvisionDevice(str(args.get("device") or "auto")),
+        target_dir=args.get("target_dir"),
+        activate=bool(args.get("activate", True)),
+        run_smoke_test=bool(args.get("run_smoke_test", True)),
+    )
+    try:
+        job = get_provision_runner(settings).enqueue(request)
+    except ProvisionError as exc:
+        raise ValueError(str(exc)) from exc
+    return job.model_dump(mode="json", exclude_none=True)
+
+
 TOOL_HANDLERS = {
     "check_health": _handle_check_health,
     "list_models": _handle_list_models,
@@ -773,6 +861,8 @@ TOOL_HANDLERS = {
     "transcribe_media": _handle_transcribe_media,
     "enhance_audio": _handle_enhance_audio,
     "separate_audio": _handle_separate_audio,
+    "list_installable_models": _handle_list_installable_models,
+    "install_local_model": _handle_install_local_model,
 }
 
 

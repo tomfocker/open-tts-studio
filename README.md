@@ -6,7 +6,7 @@ OpenTTS Studio 是一个 Windows 桌面端本地 TTS 工作台：统一管理可
 
 - 当前提供的语音引擎：IndexTTS2、VoxCPM2、GPT-SoVITS，以及独立维护的豆包 Web TTS 适配器。
 - 模型包统一放在项目根目录的 [`models`](models/README.md)；运行时、权重与懒人包文件均留在本机，不进入 Git。
-- 模型中心：目录选择、健康检查、启用/禁用、稳定包标记、维护备注和检查历史。
+- 模型中心与一键安装适配：支持目录登记、健康检查、稳定包标记与维护备注；新增跨环境一键模型安装器（Phase A 已支持 VoxCPM2 自管 `.venv` + 内置推理服务 + ModelScope / HF-Mirror 国内镜像断点下载 + 首次合成冒烟验证，且自动避让已有旧版懒人包）。
 - 运行时管理：按需启动、显示运行状态、空闲自动释放显存、手动停止；不会终止外部懒人包自行启动的服务。
 - 本地语音增强对比：DeepFilterNet3 与 MossFormer2_SE_48K 使用可选的独立 Python 运行时，串行清理同一条音视频素材并保留原文件；不上传媒体或自动下载模型。
 - 桌面端音色库：可将本地参考音频或生成结果一键加入音色库。
@@ -18,7 +18,7 @@ OpenTTS Studio 是一个 Windows 桌面端本地 TTS 工作台：统一管理可
 - 阅读集成：连接“阅读”Web 服务、生成实时/预制朗读配置、缓存整本正文、批量预制章节音频，并管理可暂停/恢复/取消/重试的持久任务。
 - 主动模型预热：手动切换模型后立即安全释放冲突显存并等待新模型就绪；IndexTTS2 提供温度、Top-P、Top-K、束搜索、重复惩罚和最大音频 Token 参数。
 - 本地 API：`/v1/audio/speech`、`/v1/tts/speech` 与标准 OpenAI 音频流入口 `/v1/openai/audio/speech`（以及 `/v1/audio/speech` 的 `stream: true` / `Accept: audio/*` / `?raw_audio=true`）；豆包支持自动解析 `style_id`、目录数字 ID 与音色名，并对 MP3/WAV 实测时长。
-- 原生本地 MCP Server：挂载在 `/mcp/`（Streamable HTTP JSON-RPC 2.0），直接向 Antigravity、Claude Code、Cursor 等 Agent 暴露语音合成（含后台异步任务与已授权角色服务端路由）、强制对齐、本地转写、语音增强、音频分轨与系统显存状态查询。
+- 原生本地 MCP Server：挂载在 `/mcp/`（Streamable HTTP JSON-RPC 2.0），直接向 Antigravity、Claude Code、Cursor 等 Agent 暴露语音合成（含后台异步任务与已授权角色服务端路由）、强制对齐、本地转写、语音增强、音频分轨、系统显存状态查询，以及跨环境本地模型一键安装（`list_installable_models` / `install_local_model`）。
 - 实时语音交互：桌面端“实时”工作台通过 `/v1/realtime` WebSocket 串接 Silero VAD、VoxCPM2 ASR、OpenAI 兼容 LLM 和 VoxCPM2 语音回复；支持文字输入、麦克风、逐句播放、上下文清除和开口打断。
 
 ## 实时语音交互

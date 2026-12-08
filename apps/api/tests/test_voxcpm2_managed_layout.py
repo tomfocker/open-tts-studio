@@ -1,0 +1,324 @@
+from __future__ import annotations
+
+from io import BytesIO
+import importlib.util
+from pathlib import Path
+import wave
+
+from fastapi.testclient import TestClient
+import numpy as np
+
+from tts_api.adapters import voxcpm2 as voxcpm2_module
+from tts_api.adapters.voxcpm2 import VoxCpm2ServiceManager
+from tts_api.adapters.whispera_streaming import WhisperaStreamingServiceManager
+from tts_api.config import Settings
+from tts_api.model_health import check_model_instance
+from tts_api.model_instances import ModelInstanceProfile, ModelInstanceStatus, RuntimeType
+from tts_api.model_layouts import resolve_indextts2_python, resolve_voxcpm2_layout
+
+
+def _load_voxcpm2_server_module():
+    script_path = Path(__file__).resolve().parents[1] / "tools" / "voxcpm2_server.py"
+    spec = importlib.util.spec_from_file_location("opentts_voxcpm2_server_test", script_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _create_managed_voxcpm2_root(root: Path) -> tuple[Path, Path]:
+    venv_python = root / ".venv" / "Scripts" / "python.exe"
+    venv_python.parent.mkdir(parents=True, exist_ok=True)
+    venv_python.write_text("", encoding="utf-8")
+    weights_dir = root / "weights" / "openbmb__VoxCPM2"
+    weights_dir.mkdir(parents=True, exist_ok=True)
+    (weights_dir / "config.json").write_text('{"architecture": "voxcpm2"}', encoding="utf-8")
+    return venv_python, weights_dir
+
+
+def _create_legacy_voxcpm2_root(root: Path) -> Path:
+    legacy_python = root / "MWAI" / "python.exe"
+    legacy_python.parent.mkdir(parents=True, exist_ok=True)
+    legacy_python.write_text("", encoding="utf-8")
+    (root / "api.py").write_text("# legacy lazy pack\n", encoding="utf-8")
+    (root / "models").mkdir(parents=True, exist_ok=True)
+    return legacy_python
+
+
+def test_resolve_voxcpm2_layout_and_health_dual_modes(tmp_path: Path):
+    managed_root = tmp_path / "VoxCPM2-managed"
+    venv_python, weights_dir = _create_managed_voxcpm2_root(managed_root)
+
+    managed_layout = resolve_voxcpm2_layout(managed_root)
+    assert managed_layout.mode == "managed"
+    assert managed_layout.python_executable == venv_python
+    assert managed_layout.weights_dir == weights_dir
+    assert managed_layout.legacy_api_script is None
+
+    managed_health = check_model_instance(
+        ModelInstanceProfile(
+            model_id="voxcpm2",
+            display_name="VoxCPM2",
+            runtime_type=RuntimeType.lazy_pack_api,
+            root_path=managed_root,
+            enabled=True,
+        )
+    )
+    assert managed_health.status == ModelInstanceStatus.ready
+    assert managed_health.repair_hint is None
+
+    legacy_root = tmp_path / "VoxCPM2-legacy"
+    legacy_python = _create_legacy_voxcpm2_root(legacy_root)
+    legacy_layout = resolve_voxcpm2_layout(legacy_root)
+    assert legacy_layout.mode == "legacy_lazy_pack"
+    assert legacy_layout.python_executable == legacy_python
+    assert legacy_layout.legacy_api_script == legacy_root / "api.py"
+
+    legacy_health = check_model_instance(
+        ModelInstanceProfile(
+            model_id="voxcpm2",
+            display_name="VoxCPM2",
+            runtime_type=RuntimeType.lazy_pack_api,
+            root_path=legacy_root,
+            enabled=True,
+        )
+    )
+    assert legacy_health.status == ModelInstanceStatus.ready
+
+    # Interrupted download: .venv + empty weights folder (no config.json) must NOT be ready.
+    incomplete_root = tmp_path / "VoxCPM2-incomplete"
+    incomplete_python = incomplete_root / ".venv" / "Scripts" / "python.exe"
+    incomplete_python.parent.mkdir(parents=True, exist_ok=True)
+    incomplete_python.write_text("", encoding="utf-8")
+    (incomplete_root / "weights" / "openbmb__VoxCPM2").mkdir(parents=True, exist_ok=True)
+
+    incomplete_layout = resolve_voxcpm2_layout(incomplete_root)
+    assert incomplete_layout.mode == "incomplete"
+    incomplete_health = check_model_instance(
+        ModelInstanceProfile(
+            model_id="voxcpm2",
+            display_name="VoxCPM2",
+            runtime_type=RuntimeType.lazy_pack_api,
+            root_path=incomplete_root,
+            enabled=True,
+        )
+    )
+    assert incomplete_health.status == ModelInstanceStatus.broken
+    assert incomplete_health.repair_hint is not None
+
+
+def test_indextts2_health_accepts_managed_venv_python(tmp_path: Path):
+    root = tmp_path / "IndexTTS2"
+    venv_python = root / ".venv" / "Scripts" / "python.exe"
+    venv_python.parent.mkdir(parents=True, exist_ok=True)
+    venv_python.write_text("", encoding="utf-8")
+    (root / "Index-TTS" / "checkpoints").mkdir(parents=True, exist_ok=True)
+
+    assert resolve_indextts2_python(root) == venv_python
+    health = check_model_instance(
+        ModelInstanceProfile(
+            model_id="indextts2",
+            display_name="IndexTTS2",
+            runtime_type=RuntimeType.worker_lazy_pack,
+            root_path=root,
+            enabled=True,
+        )
+    )
+    assert health.status == ModelInstanceStatus.ready
+
+
+def test_voxcpm2_service_manager_launches_managed_server_without_legacy_patches(tmp_path: Path, monkeypatch):
+    managed_root = tmp_path / "VoxCPM2-managed"
+    venv_python, weights_dir = _create_managed_voxcpm2_root(managed_root)
+    settings = Settings(
+        workspace_root=tmp_path,
+        voxcpm2_root=managed_root,
+        task_log_dir=tmp_path / "logs" / "tasks",
+        local_api_idle_timeout_seconds=0,
+    )
+
+    patch_called = {"asr": False, "compile": False}
+
+    def fail_asr(_root: Path):
+        patch_called["asr"] = True
+
+    def fail_compile(_root: Path):
+        patch_called["compile"] = True
+
+    monkeypatch.setattr(voxcpm2_module, "ensure_voxcpm2_asr_detached", fail_asr)
+    monkeypatch.setattr(voxcpm2_module, "ensure_voxcpm2_windows_compile_safe", fail_compile)
+
+    captured: dict = {}
+
+    class FakeProcess:
+        def poll(self):
+            return None
+
+        def terminate(self):
+            pass
+
+    def fake_popen(cmd, **kwargs):
+        captured["cmd"] = cmd
+        captured["kwargs"] = kwargs
+        return FakeProcess()
+
+    manager = VoxCpm2ServiceManager(settings=settings, popen=fake_popen)
+    manager.start()
+    try:
+        assert patch_called == {"asr": False, "compile": False}
+        assert captured["cmd"][0] == str(venv_python)
+        assert Path(captured["cmd"][1]).name == "voxcpm2_server.py"
+        assert "--model-dir" in captured["cmd"]
+        assert str(weights_dir) in captured["cmd"]
+        assert captured["kwargs"]["env"]["OPEN_TTS_VOXCPM2_MODEL_DIR"] == str(weights_dir)
+        assert captured["kwargs"]["env"]["HF_HOME"] == str(managed_root / "weights")
+        assert manager.status()["layout_mode"] == "managed"
+    finally:
+        manager.shutdown()
+
+
+def test_voxcpm2_service_manager_preserves_legacy_lazy_pack_launch(tmp_path: Path, monkeypatch):
+    legacy_root = tmp_path / "VoxCPM2-legacy"
+    legacy_python = _create_legacy_voxcpm2_root(legacy_root)
+    settings = Settings(
+        workspace_root=tmp_path,
+        voxcpm2_root=legacy_root,
+        task_log_dir=tmp_path / "logs" / "tasks",
+        local_api_idle_timeout_seconds=0,
+    )
+
+    patch_called = {"asr": False, "compile": False}
+    monkeypatch.setattr(voxcpm2_module, "ensure_voxcpm2_asr_detached", lambda _root: patch_called.__setitem__("asr", True))
+    monkeypatch.setattr(
+        voxcpm2_module,
+        "ensure_voxcpm2_windows_compile_safe",
+        lambda _root: patch_called.__setitem__("compile", True),
+    )
+
+    captured: dict = {}
+
+    class FakeProcess:
+        def poll(self):
+            return None
+
+        def terminate(self):
+            pass
+
+    def fake_popen(cmd, **kwargs):
+        captured["cmd"] = cmd
+        captured["kwargs"] = kwargs
+        return FakeProcess()
+
+    manager = VoxCpm2ServiceManager(settings=settings, popen=fake_popen)
+    manager.start()
+    try:
+        assert patch_called == {"asr": True, "compile": True}
+        assert captured["cmd"][:4] == [str(legacy_python), "-m", "uvicorn", "api:app"]
+        assert captured["kwargs"]["env"]["HF_HOME"] == str(legacy_root / "models")
+        assert manager.status()["layout_mode"] == "legacy_lazy_pack"
+    finally:
+        manager.shutdown()
+
+
+def test_whispera_streaming_manager_resolves_managed_voxcpm2(tmp_path: Path):
+    managed_root = tmp_path / "VoxCPM2-managed"
+    venv_python, weights_dir = _create_managed_voxcpm2_root(managed_root)
+    repo_root = Path(__file__).resolve().parents[3]
+    settings = Settings(
+        workspace_root=repo_root,
+        voxcpm2_root=managed_root,
+        task_log_dir=tmp_path / "logs" / "tasks",
+    )
+
+    manager = WhisperaStreamingServiceManager(settings=settings)
+    assert manager.python_executable == venv_python
+    assert manager.model_path == weights_dir
+    env = manager.build_environment()
+    assert env["HF_HOME"] == str(managed_root / "weights")
+
+
+def test_managed_voxcpm2_server_contract_and_modes():
+    server_mod = _load_voxcpm2_server_module()
+
+    calls: list[dict] = []
+
+    class FakeTtsModel:
+        sample_rate = 48000
+
+    class FakeVoxCpm:
+        tts_model = FakeTtsModel()
+
+        def generate(self, **kwargs):
+            calls.append(dict(kwargs))
+            return np.zeros(4800, dtype=np.float32)
+
+    runtime = server_mod._ManagedVoxCpm2Runtime(model_dir="unused", device="cpu", optimize=False)
+    # Prevent background lifespan loader from importing real voxcpm.
+    runtime.load = lambda: None  # type: ignore[method-assign]
+
+    app = server_mod.create_server_app(runtime)
+    with TestClient(app) as client:
+        # Before ready: health reports all_ready=False, /tts returns 503.
+        pre_health = client.get("/health")
+        assert pre_health.status_code == 200
+        assert pre_health.json()["models_loaded"]["all_ready"] is False
+        assert client.post("/tts", data={"text": "测试"}).status_code == 503
+
+        # Mark ready with fake model.
+        runtime.model = FakeVoxCpm()
+        runtime.sample_rate = 48000
+        runtime.ready = True
+
+        ready_health = client.get("/health")
+        assert ready_health.status_code == 200
+        assert ready_health.json()["models_loaded"]["all_ready"] is True
+        assert ready_health.json()["managed_server"] == "opentts"
+
+        # 1) Voice design mode
+        resp1 = client.post(
+            "/tts",
+            data={
+                "text": "你好世界",
+                "control_instruction": "温柔女声，语速偏慢",
+                "cfg_value": "2.5",
+                "inference_timesteps": "12",
+                "normalize": "true",
+                "denoise": "false",
+            },
+        )
+        assert resp1.status_code == 200
+        assert resp1.headers["content-type"].startswith("audio/wav")
+        with wave.open(BytesIO(resp1.content), "rb") as wf:
+            assert wf.getnchannels() == 1
+            assert wf.getsampwidth() == 2
+            assert wf.getframerate() == 48000
+            assert wf.getnframes() == 4800
+        assert calls[-1]["text"] == "(温柔女声，语速偏慢) 你好世界"
+        assert "reference_wav_path" not in calls[-1]
+        assert "prompt_wav_path" not in calls[-1]
+
+        # 2) Controllable cloning (audio without prompt_text keeps control_instruction)
+        resp2 = client.post(
+            "/tts",
+            data={"text": "克隆一句", "control_instruction": "播音腔"},
+            files={"prompt_audio": ("ref.wav", b"RIFFfakewav", "audio/wav")},
+        )
+        assert resp2.status_code == 200
+        assert calls[-1]["text"] == "(播音腔) 克隆一句"
+        assert calls[-1].get("reference_wav_path")
+        assert "prompt_wav_path" not in calls[-1]
+
+        # 3) Ultimate cloning (audio + prompt_text drops control_instruction prefix)
+        resp3 = client.post(
+            "/tts",
+            data={"text": "极致克隆", "control_instruction": "应被忽略", "prompt_text": "参考文本"},
+            files={"prompt_audio": ("ref.wav", b"RIFFfakewav", "audio/wav")},
+        )
+        assert resp3.status_code == 200
+        assert calls[-1]["text"] == "极致克隆"
+        assert calls[-1]["prompt_text"] == "参考文本"
+        assert calls[-1].get("prompt_wav_path")
+        assert calls[-1].get("reference_wav_path") == calls[-1]["prompt_wav_path"]
+
+        # 4) Empty text -> 400
+        assert client.post("/tts", data={"text": "   "}).status_code == 400

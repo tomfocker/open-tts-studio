@@ -15,8 +15,9 @@ from tts_api.jobs import get_job_runner
 from tts_api.projects import get_project_runner
 from tts_api.transcription import get_transcription_runner
 from tts_api.enhancement import get_audio_enhancement_runner
+from tts_api.model_provisioner import get_provision_runner
 from tts_api.separation import get_audio_separation_runner
-from tts_api.routes import alignments, audio_assets, doubao, doubao_books, doubao_legacy, doubao_realtime, enhancements, health, jobs, legado, llm, mcp, model_directories, model_instances, model_packages, models, outputs, projects, realtime, runtime, separations, settings as settings_routes, speech, system, tasks, transcriptions, voices
+from tts_api.routes import alignments, audio_assets, doubao, doubao_books, doubao_legacy, doubao_realtime, enhancements, health, jobs, legado, llm, mcp, model_directories, model_instances, model_packages, model_provisioning, models, outputs, projects, realtime, runtime, separations, settings as settings_routes, speech, system, tasks, transcriptions, voices
 
 
 def create_app() -> FastAPI:
@@ -30,6 +31,7 @@ def create_app() -> FastAPI:
         get_transcription_runner()
         get_audio_enhancement_runner()
         get_audio_separation_runner()
+        get_provision_runner()
         yield
         shutdown_indextts2_workers()
         shutdown_sensevoice_services()
@@ -84,6 +86,7 @@ def create_app() -> FastAPI:
     app.include_router(model_directories.router)
     app.include_router(model_instances.router)
     app.include_router(model_packages.router)
+    app.include_router(model_provisioning.router)
     app.include_router(tasks.router)
     app.include_router(doubao.router)
     app.include_router(doubao_books.router)

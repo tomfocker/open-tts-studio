@@ -6,6 +6,7 @@ from tts_api.adapters.base import TtsAdapter
 from tts_api.adapters.indextts2_worker import get_indextts2_worker_client
 from tts_api.audio import create_output_path, probe_audio_metadata
 from tts_api.config import Settings, get_settings
+from tts_api.model_layouts import resolve_indextts2_python
 from tts_api.schemas import SpeechRequest, SpeechResult
 
 
@@ -23,12 +24,13 @@ class IndexTts2Adapter(TtsAdapter):
     ):
         self.settings = settings or get_settings()
         self.lazy_pack_root = self.settings.indextts2_root
-        self.python_executable = python_executable or str(self.python_dir / "python.exe")
+        self.python_executable = python_executable or str(resolve_indextts2_python(self.lazy_pack_root))
         self.worker_client = worker_client
 
     @property
     def python_dir(self) -> Path:
-        return self.lazy_pack_root / "WPy64-310110" / "python-3.10.11.amd64"
+        exe = resolve_indextts2_python(self.lazy_pack_root)
+        return exe.parent.parent if exe.parent.name.lower() in {"scripts", "bin"} else exe.parent
 
     @property
     def ffmpeg_dir(self) -> Path:

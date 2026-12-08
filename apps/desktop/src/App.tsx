@@ -120,6 +120,7 @@ import {
 import { DoubaoWorkspace } from "./DoubaoWorkspace";
 import { EnhancementWorkspace } from "./EnhancementWorkspace";
 import { MediaSamplerWorkspace } from "./MediaSamplerWorkspace";
+import { ModelProvisionPanel } from "./components/ModelProvisionPanel";
 import { SeparationWorkspace } from "./SeparationWorkspace";
 import { RealtimeWorkspace } from "./RealtimeWorkspace";
 import { TranscriptionWorkspace } from "./TranscriptionWorkspace";
@@ -9365,6 +9366,11 @@ export function App() {
                   </label>
                 </div>
                 </details>
+                <ModelProvisionPanel
+                  onProvisionCompleted={() => {
+                    void Promise.all([loadModelInstances(), loadModelPackages(), loadSystemStatus()]);
+                  }}
+                />
                 <details className="settingsAdvancedDetails modelCenterDetails" data-settings-section="assets">
                   <summary>
                     <span className="settingsAdvancedIcon"><Settings size={16} strokeWidth={1.9} /></span>

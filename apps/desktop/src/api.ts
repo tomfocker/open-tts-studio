@@ -63,7 +63,11 @@ import type {
   GlobalLlmSettings,
   LlmPolishResult,
   LlmTextTransformOperation,
-  LlmTextTransformResult
+  LlmTextTransformResult,
+  ProvisionCatalogItem,
+  ProvisionEnvironment,
+  ProvisionJob,
+  ProvisionJobRequest
 } from "./types";
 
 declare global {
@@ -1246,4 +1250,54 @@ export async function testLegadoTtsConfig(configUrl: string): Promise<{ name: st
     throw new Error("配置响应缺少有效的 name 或 url 字段");
   }
   return { name: payload.name, streamUrl: payload.url };
+}
+
+
+async function provisionJson<T>(path: string, init?: RequestInit, timeoutMs = 15_000): Promise<T> {
+  const response = await fetchWithTimeout(`${getApiBase()}${path}`, init, timeoutMs);
+  if (!response.ok) {
+    let detail = `请求失败 (${response.status})`;
+    try {
+      const payload = (await response.json()) as { detail?: unknown };
+      if (typeof payload.detail === "string" && payload.detail.trim()) {
+        detail = payload.detail;
+      }
+    } catch {
+      // ignore invalid JSON error payload
+    }
+    throw new Error(detail);
+  }
+  return (await response.json()) as T;
+}
+
+export function fetchProvisionEnvironment(): Promise<ProvisionEnvironment> {
+  return provisionJson("/v1/model-provisioning/environment");
+}
+
+export function fetchProvisionCatalog(): Promise<ProvisionCatalogItem[]> {
+  return provisionJson("/v1/model-provisioning/catalog");
+}
+
+export function fetchProvisionJobs(): Promise<ProvisionJob[]> {
+  return provisionJson("/v1/model-provisioning/jobs");
+}
+
+export function startModelProvision(payload: ProvisionJobRequest): Promise<ProvisionJob> {
+  return provisionJson("/v1/model-provisioning/jobs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+}
+
+export function cancelModelProvision(jobId: string): Promise<ProvisionJob> {
+  return provisionJson(`/v1/model-provisioning/jobs/${encodeURIComponent(jobId)}/cancel`, {
+    method: "POST"
+  });
+}
+
+export function retryModelProvision(jobId: string): Promise<ProvisionJob> {
+  return provisionJson(`/v1/model-provisioning/jobs/${encodeURIComponent(jobId)}/retry`, {
+    method: "POST"
+  });
 }

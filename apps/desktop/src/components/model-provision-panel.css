@@ -1,0 +1,262 @@
+.provisionPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--border-subtle, rgba(128, 148, 168, 0.24));
+  background: var(--surface-card, rgba(255, 255, 255, 0.03));
+  margin-bottom: 12px;
+}
+
+.provisionPanelHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.provisionPanelTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.provisionPanelSubtitle {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  opacity: 0.8;
+}
+
+.provisionEnvGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.provisionEnvPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: rgba(120, 145, 170, 0.12);
+}
+
+.provisionWarnings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.provisionWarningRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #d68a36;
+}
+
+.provisionOptionsRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+.provisionCheckbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  padding: 8px 4px;
+  cursor: pointer;
+}
+
+.provisionErrorBanner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  background: rgba(214, 100, 123, 0.14);
+  color: #e26d85;
+}
+
+.provisionCatalogList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.provisionCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(128, 148, 168, 0.22);
+}
+
+.provisionCard.planned {
+  opacity: 0.78;
+}
+
+.provisionCardHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.provisionCardMeta {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.provisionBadge {
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.provisionBadge.ready {
+  background: rgba(79, 186, 111, 0.18);
+  color: #4fba6f;
+}
+
+.provisionBadge.legacy {
+  background: rgba(59, 159, 211, 0.18);
+  color: #3b9fd3;
+}
+
+.provisionBadge.planned {
+  background: rgba(138, 114, 212, 0.16);
+  color: #9b84e6;
+}
+
+.provisionBadge.missing {
+  background: rgba(214, 138, 54, 0.16);
+  color: #d68a36;
+}
+
+.provisionCardDesc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.provisionTargetPath {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 11.5px;
+  opacity: 0.82;
+}
+
+.provisionTargetPath em {
+  font-style: normal;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(59, 159, 211, 0.14);
+  color: #3b9fd3;
+}
+
+.provisionCardNote {
+  font-size: 11.5px;
+  opacity: 0.72;
+}
+
+.provisionJobBox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(120, 145, 170, 0.08);
+}
+
+.provisionJobTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+}
+
+.provisionJobTop strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.provisionProgressTrack {
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(120, 145, 170, 0.22);
+}
+
+.provisionProgressTrack span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent, #4fba6f);
+  transition: width 0.25s ease;
+}
+
+.provisionJobMessage {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.88;
+}
+
+.provisionJobError {
+  margin: 0;
+  font-size: 12px;
+  color: #e26d85;
+}
+
+.provisionSmokeAudio {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.provisionSmokeAudio audio {
+  height: 30px;
+}
+
+.provisionLogDetails summary {
+  cursor: pointer;
+  font-size: 11.5px;
+  opacity: 0.8;
+}
+
+.provisionLogDetails pre {
+  margin: 6px 0 0;
+  padding: 8px;
+  max-height: 160px;
+  overflow: auto;
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 1.4;
+  background: rgba(0, 0, 0, 0.24);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.provisionCardActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

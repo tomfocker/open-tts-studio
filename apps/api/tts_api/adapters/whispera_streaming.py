@@ -25,6 +25,7 @@ import numpy as np
 import websockets
 
 from tts_api.config import Settings, get_settings
+from tts_api.model_layouts import resolve_voxcpm2_layout
 
 
 class WhisperaStreamingUnavailable(RuntimeError):
@@ -84,6 +85,9 @@ class WhisperaStreamingServiceManager:
 
     @property
     def python_executable(self) -> Path:
+        layout = resolve_voxcpm2_layout(self.settings.voxcpm2_root)
+        if layout.python_executable is not None:
+            return layout.python_executable
         return self.settings.voxcpm2_root / "MWAI" / "python.exe"
 
     @property
@@ -96,6 +100,9 @@ class WhisperaStreamingServiceManager:
 
     @property
     def model_path(self) -> Path:
+        layout = resolve_voxcpm2_layout(self.settings.voxcpm2_root)
+        if layout.weights_dir is not None and (layout.weights_dir / "config.json").is_file():
+            return layout.weights_dir
         preferred = self.settings.voxcpm2_root / "models" / "openbmb__VoxCPM2"
         if preferred.is_dir():
             return preferred
@@ -118,15 +125,17 @@ class WhisperaStreamingServiceManager:
 
         environment = os.environ.copy()
         root = self.settings.voxcpm2_root
-        python_root = root / "MWAI"
+        layout = resolve_voxcpm2_layout(root)
+        python_root = layout.python_root or (root / "MWAI")
         prepend_paths = [
             str(python_root / "Lib" / "site-packages" / "torch" / "lib"),
             str(python_root / "Scripts"),
             str(python_root / "ffmpeg" / "bin"),
         ]
         environment["PATH"] = os.pathsep.join(prepend_paths + [environment.get("PATH", "")])
-        environment["HF_HOME"] = str(root / "models")
-        environment["TORCH_HOME"] = str(root / "models")
+        cache_root = root / ("weights" if layout.mode == "managed" else "models")
+        environment["HF_HOME"] = str(cache_root)
+        environment["TORCH_HOME"] = str(cache_root)
         environment["MODELSCOPE_CACHE"] = str(root)
         environment["HF_HUB_OFFLINE"] = "1"
         environment["TRANSFORMERS_OFFLINE"] = "1"

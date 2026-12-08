@@ -10,6 +10,7 @@ import httpx
 from tts_api.adapters.base import TtsAdapter
 from tts_api.audio import create_output_path, probe_audio_metadata, read_wav_metadata
 from tts_api.config import Settings, get_settings
+from tts_api.model_layouts import VoxCpm2Layout, resolve_voxcpm2_layout
 from tts_api.schemas import SpeechRequest, SpeechResult
 from tts_api.voxcpm2_patch import ensure_voxcpm2_asr_detached, ensure_voxcpm2_windows_compile_safe
 
@@ -50,11 +51,28 @@ class VoxCpm2ServiceManager:
         return f"http://{self.settings.voxcpm2_api_host}:{self.settings.voxcpm2_api_port}"
 
     @property
+    def layout(self) -> VoxCpm2Layout:
+        return resolve_voxcpm2_layout(self.settings.voxcpm2_root)
+
+    @property
+    def managed_server_script(self) -> Path:
+        workspace_candidate = self.settings.workspace_root / "apps" / "api" / "tools" / "voxcpm2_server.py"
+        if workspace_candidate.is_file():
+            return workspace_candidate
+        return Path(__file__).resolve().parents[2] / "tools" / "voxcpm2_server.py"
+
+    @property
     def python_executable(self) -> Path:
+        layout = self.layout
+        if layout.python_executable is not None:
+            return layout.python_executable
         return self.settings.voxcpm2_root / "MWAI" / "python.exe"
 
     @property
     def api_script(self) -> Path:
+        layout = self.layout
+        if layout.mode == "managed":
+            return self.managed_server_script
         return self.settings.voxcpm2_root / "api.py"
 
     @property
@@ -64,20 +82,28 @@ class VoxCpm2ServiceManager:
     def build_environment(self) -> dict[str, str]:
         environment = os.environ.copy()
         root = self.settings.voxcpm2_root
-        python_root = root / "MWAI"
+        layout = self.layout
+        python_root = layout.python_root or (root / "MWAI")
         prepend_paths = [
             str(python_root / "Lib" / "site-packages" / "torch" / "lib"),
             str(python_root / "Scripts"),
             str(python_root / "ffmpeg" / "bin"),
         ]
+        ffmpeg_parent = Path(self.settings.ffmpeg_path).parent
+        if ffmpeg_parent.is_dir():
+            prepend_paths.append(str(ffmpeg_parent))
         environment["PATH"] = os.pathsep.join(prepend_paths + [environment.get("PATH", "")])
-        environment["HF_HOME"] = str(root / "models")
-        environment["TORCH_HOME"] = str(root / "models")
+        cache_root = root / ("weights" if layout.mode == "managed" else "models")
+        environment["HF_HOME"] = str(cache_root)
+        environment["TORCH_HOME"] = str(cache_root)
         environment["MODELSCOPE_CACHE"] = str(root)
         environment["HF_HUB_OFFLINE"] = "1"
         environment["TRANSFORMERS_OFFLINE"] = "1"
         environment["PYTHONIOENCODING"] = "utf-8"
+        environment["OPEN_TTS_VOXCPM2_API_HOST"] = self.settings.voxcpm2_api_host
         environment["OPEN_TTS_VOXCPM2_API_PORT"] = str(self.settings.voxcpm2_api_port)
+        if layout.mode == "managed" and layout.weights_dir is not None:
+            environment["OPEN_TTS_VOXCPM2_MODEL_DIR"] = str(layout.weights_dir)
         # Keep the ordinary Vox path on the same Windows-safe TorchInductor
         # launcher as the tested realtime worker. The upstream model still
         # owns its compile and warm-up sequence.
@@ -124,28 +150,44 @@ class VoxCpm2ServiceManager:
     def start(self) -> None:
         if self.process is not None and self.process.poll() is None:
             return
+        layout = self.layout
         if not self.python_executable.exists():
             raise FileNotFoundError(f"VoxCPM2 Python not found: {self.python_executable}")
         if not self.api_script.exists():
             raise FileNotFoundError(f"VoxCPM2 API script not found: {self.api_script}")
-        ensure_voxcpm2_asr_detached(self.settings.voxcpm2_root)
-        ensure_voxcpm2_windows_compile_safe(self.settings.voxcpm2_root)
+        if layout.mode == "managed":
+            if layout.weights_dir is None or not (layout.weights_dir / "config.json").is_file():
+                raise FileNotFoundError(f"VoxCPM2 weights directory not found under: {self.settings.voxcpm2_root}")
+            command = [
+                str(self.python_executable),
+                str(self.managed_server_script),
+                "--host",
+                self.settings.voxcpm2_api_host,
+                "--port",
+                str(self.settings.voxcpm2_api_port),
+                "--model-dir",
+                str(layout.weights_dir),
+            ]
+        else:
+            ensure_voxcpm2_asr_detached(self.settings.voxcpm2_root)
+            ensure_voxcpm2_windows_compile_safe(self.settings.voxcpm2_root)
+            command = [
+                str(self.python_executable),
+                "-m",
+                "uvicorn",
+                "api:app",
+                "--host",
+                self.settings.voxcpm2_api_host,
+                "--port",
+                str(self.settings.voxcpm2_api_port),
+            ]
 
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         self._close_process_log()
         self._process_log_handle = self.log_path.open("a", encoding="utf-8")
         try:
             self.process = self.popen(
-                [
-                    str(self.python_executable),
-                    "-m",
-                    "uvicorn",
-                    "api:app",
-                    "--host",
-                    self.settings.voxcpm2_api_host,
-                    "--port",
-                    str(self.settings.voxcpm2_api_port),
-                ],
+                command,
                 cwd=str(self.settings.voxcpm2_root),
                 env=self.build_environment(),
                 stdin=subprocess.DEVNULL,
@@ -188,6 +230,7 @@ class VoxCpm2ServiceManager:
             "loaded": managed if healthy is None else healthy,
             "state": state,
             "health": "ok" if healthy is True else "unresponsive" if healthy is False else "not_checked",
+            "layout_mode": self.layout.mode,
             "api_base": self.api_base,
             "root": str(self.settings.voxcpm2_root),
             "last_started_at": self.started_at,
@@ -291,6 +334,7 @@ def get_voxcpm2_status(settings: Settings, probe_timeout_seconds: float | None =
             "model": "voxcpm2",
             "loaded": False,
             "state": "released",
+            "layout_mode": resolve_voxcpm2_layout(settings.voxcpm2_root).mode,
             "api_base": f"http://{settings.voxcpm2_api_host}:{settings.voxcpm2_api_port}",
             "root": str(settings.voxcpm2_root),
             "last_started_at": None,

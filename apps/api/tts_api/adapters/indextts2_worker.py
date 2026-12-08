@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Callable, TextIO
 
 from tts_api.config import Settings, get_settings
+from tts_api.model_layouts import resolve_indextts2_python
 from tts_api.schemas import SpeechRequest
 
 
@@ -24,7 +25,7 @@ class IndexTts2WorkerClient:
     ):
         self.settings = settings or get_settings()
         self.lazy_pack_root = self.settings.indextts2_root
-        self.python_executable = python_executable or str(self.python_dir / "python.exe")
+        self.python_executable = python_executable or str(resolve_indextts2_python(self.lazy_pack_root))
         self.popen = popen
         self.timer_factory = timer_factory
         self.now_factory = now_factory
@@ -42,7 +43,8 @@ class IndexTts2WorkerClient:
 
     @property
     def python_dir(self) -> Path:
-        return self.lazy_pack_root / "WPy64-310110" / "python-3.10.11.amd64"
+        exe = resolve_indextts2_python(self.lazy_pack_root)
+        return exe.parent.parent if exe.parent.name.lower() in {"scripts", "bin"} else exe.parent
 
     @property
     def ffmpeg_dir(self) -> Path:

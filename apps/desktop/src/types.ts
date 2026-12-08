@@ -1275,3 +1275,78 @@ export type DoubaoDocument = {
   content?: string;
   createdTime?: string;
 };
+
+
+export type ProvisionMirror = "auto" | "modelscope" | "hf_mirror" | "huggingface";
+export type ProvisionDevice = "auto" | "cuda" | "cpu";
+export type ProvisionJobStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
+
+export type ProvisionEnvironment = {
+  os_name: string;
+  python_executable: string;
+  python_version: string;
+  uv_available: boolean;
+  uv_path?: string | null;
+  nvidia_gpu_detected: boolean;
+  gpu_name?: string | null;
+  gpu_vram_mb?: number | null;
+  driver_version?: string | null;
+  cuda_version?: string | null;
+  recommended_torch_index: string;
+  model_store_root: string;
+  free_disk_gb?: number | null;
+  warnings: string[];
+};
+
+export type ProvisionCatalogItem = {
+  model_id: string;
+  display_name: string;
+  description: string;
+  installable: boolean;
+  phase: string;
+  strategy: string;
+  python_version?: string | null;
+  recommended_vram_gb: number;
+  estimated_disk_gb: number;
+  modelscope_repo?: string | null;
+  huggingface_repo?: string | null;
+  default_target_dir?: string | null;
+  current_layout_mode: string;
+  instance_status: string;
+  legacy_pack_protected: boolean;
+  note?: string | null;
+};
+
+export type ProvisionJobRequest = {
+  model_id: string;
+  mirror?: ProvisionMirror;
+  device?: ProvisionDevice;
+  target_dir?: string | null;
+  activate?: boolean;
+  run_smoke_test?: boolean;
+};
+
+export type ProvisionJob = {
+  id: string;
+  model_id: string;
+  display_name: string;
+  status: ProvisionJobStatus;
+  stage: string;
+  progress_percent: number;
+  mirror: ProvisionMirror;
+  device: ProvisionDevice;
+  target_dir: string;
+  activate: boolean;
+  run_smoke_test: boolean;
+  torch_index?: string | null;
+  log_file?: string | null;
+  recent_logs: string[];
+  events: TaskEvent[];
+  smoke_test_audio_url?: string | null;
+  smoke_test_duration_seconds?: number | null;
+  error?: string | null;
+  created_at: string;
+  started_at?: string | null;
+  completed_at?: string | null;
+  retry_of?: string | null;
+};

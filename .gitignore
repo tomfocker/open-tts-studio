@@ -29,6 +29,7 @@ data/config/user-settings.json
 data/config/voices.json
 data/config/projects.json
 data/config/model-packages.json
+data/config/model-provisions.json
 data/config/tasks.json
 data/config/alignments.json
 data/config/task-logs/

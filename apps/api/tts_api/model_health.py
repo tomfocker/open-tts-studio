@@ -6,6 +6,7 @@ from tts_api.model_instances import (
     ModelInstanceProfile,
     ModelInstanceStatus,
 )
+from tts_api.model_layouts import resolve_indextts2_python, resolve_voxcpm2_layout
 
 
 def _path_check(identifier: str, label: str, path: Path | None, must_be_dir: bool = False) -> ModelHealthCheck:
@@ -39,7 +40,9 @@ def _repair_hint(profile: ModelInstanceProfile, status: ModelInstanceStatus, che
     if profile.model_id == "gptsovits" and failed.id == "config":
         return "未找到 GPT_SoVITS/configs/tts_infer.yaml，请选择完整的 GPT-SoVITS 目录。"
     if profile.model_id == "voxcpm2" and failed.id == "python":
-        return "当前目录不像 VoxCPM2 懒人包，请重新选择包含 MWAI/python.exe 的目录。"
+        return "未找到 VoxCPM2 Python 运行时；可在模型中心一键安装自管环境，或选择包含 MWAI/python.exe 的懒人包目录。"
+    if profile.model_id == "voxcpm2" and failed.id in {"models", "weights"}:
+        return "未找到 VoxCPM2 权重目录（需包含 config.json）；可在模型中心一键下载适配，或检查模型目录。"
     if profile.model_id == "indextts2" and failed.id == "checkpoints":
         return "未找到 checkpoints，请选择完整的 IndexTTS2 目录。"
     if profile.model_id == "deepfilternet3":
@@ -52,7 +55,7 @@ def _repair_hint(profile: ModelInstanceProfile, status: ModelInstanceStatus, che
 def _check_indextts2(profile: ModelInstanceProfile) -> list[ModelHealthCheck]:
     root = profile.root_path
     source = root / "Index-TTS" if root else None
-    python_path = root / "WPy64-310110" / "python-3.10.11.amd64" / "python.exe" if root else None
+    python_path = resolve_indextts2_python(root) if root else None
     return [
         _path_check("root", "模型目录", root, must_be_dir=True),
         _path_check("python", "Python 运行时", python_path),
@@ -63,11 +66,38 @@ def _check_indextts2(profile: ModelInstanceProfile) -> list[ModelHealthCheck]:
 
 def _check_voxcpm2(profile: ModelInstanceProfile) -> list[ModelHealthCheck]:
     root = profile.root_path
+    if root is None:
+        return [
+            _path_check("root", "模型目录", None, must_be_dir=True),
+            _path_check("python", "Python 运行时", None),
+            _path_check("entrypoint", "API 启动脚本", None),
+            _path_check("models", "模型文件目录", None, must_be_dir=True),
+        ]
+    layout = resolve_voxcpm2_layout(root)
+    if layout.mode == "managed":
+        managed_server = Path(__file__).resolve().parents[1] / "tools" / "voxcpm2_server.py"
+        return [
+            _path_check("root", "模型目录", root, must_be_dir=True),
+            _path_check("python", "自管 Python 运行时", layout.python_executable),
+            _path_check("entrypoint", "内置 VoxCPM2 服务", managed_server),
+            _path_check("weights", "VoxCPM2 权重目录", layout.weights_dir, must_be_dir=True),
+        ]
+    if layout.mode == "legacy_lazy_pack" or (root / "MWAI").exists() or (root / "api.py").exists():
+        return [
+            _path_check("root", "模型目录", root, must_be_dir=True),
+            _path_check("python", "Python 运行时", root / "MWAI" / "python.exe"),
+            _path_check("entrypoint", "API 启动脚本", root / "api.py"),
+            _path_check("models", "模型文件目录", root / "models", must_be_dir=True),
+        ]
     return [
         _path_check("root", "模型目录", root, must_be_dir=True),
-        _path_check("python", "Python 运行时", root / "MWAI" / "python.exe" if root else None),
-        _path_check("entrypoint", "API 启动脚本", root / "api.py" if root else None),
-        _path_check("models", "模型文件目录", root / "models" if root else None, must_be_dir=True),
+        _path_check("python", "Python 运行时", layout.python_executable or (root / ".venv" / "Scripts" / "python.exe")),
+        _path_check(
+            "weights",
+            "VoxCPM2 权重配置",
+            (layout.weights_dir or (root / "weights" / "openbmb__VoxCPM2")) / "config.json",
+            must_be_dir=False,
+        ),
     ]
 
 

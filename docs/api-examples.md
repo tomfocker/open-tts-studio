@@ -371,10 +371,43 @@ Exposed MCP tools:
 - `list_models` — registered TTS models, accepted parameters, and local instance health
 - `list_voices` — authorized local voice metadata (without leaking private reference paths) and Doubao presets
 - `generate_speech` — sync or `async_job=true` synthesis with server-side authorized voice routing and optional Qwen3 forced alignment
-- `get_job_status` — unified lookup for `speech`, `alignment`, `transcription`, `enhancement`, `separation`, or `recent` tasks
+- `get_job_status` — unified lookup for `speech`, `alignment`, `transcription`, `enhancement`, `separation`, `provision`, or `recent` tasks
 - `get_alignment` — read Qwen3 character/segment forced-alignment timestamps
 - `transcribe_media` — stage a local audio/video file into SenseVoice (TXT) or Qwen3 (TXT + real token SRT)
 - `enhance_audio` — submit a local audio/video file to DeepFilterNet3 / MossFormer2_SE_48K
 - `separate_audio` — submit a local audio/video file to UVR MDX-Net two-stem separation
+- `list_installable_models` — probe host GPU/CUDA/uv/disk and list one-click installable local models & recent provision jobs
+- `install_local_model` — start an async one-click provision job (isolated `.venv` + CUDA PyTorch + China mirror weights + smoke synthesis test)
 
 Exposed read-only MCP resources: `opentts://status`, `opentts://models`, `opentts://voices`.
+
+## Cross-Environment Local Model Provisioning (Phase A: VoxCPM2)
+
+On a fresh Windows workstation, you no longer need to hunt for third-party lazy packs. OpenTTS Studio can probe your NVIDIA GPU / CUDA driver / `uv` / disk space, build an isolated per-model `.venv`, install CUDA-matched PyTorch, download official weights with resume support (ModelScope first in China, automatic fallback to HF-Mirror), register and activate the model, and run an end-to-end WAV synthesis smoke test — while protecting any existing legacy `MWAI/api.py` lazy pack from being overwritten.
+
+### Standalone CLI
+
+```powershell
+# 1. Read-only hardware & catalog probe
+.\apps\api\.venv\Scripts\python.exe apps\api\tools\provision_model.py --probe
+
+# 2. One-command VoxCPM2 install, activation, and smoke synthesis test
+.\apps\api\.venv\Scripts\python.exe apps\api\tools\provision_model.py voxcpm2 --mirror auto
+```
+
+### REST API (`/v1/model-provisioning/*`)
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8765/v1/model-provisioning/environment
+Invoke-RestMethod http://127.0.0.1:8765/v1/model-provisioning/catalog
+
+$job = Invoke-RestMethod -Method Post `
+  -Uri http://127.0.0.1:8765/v1/model-provisioning/jobs `
+  -ContentType "application/json" `
+  -Body (@{ model_id = "voxcpm2"; mirror = "auto"; device = "auto"; activate = $true; run_smoke_test = $true } | ConvertTo-Json)
+
+Invoke-RestMethod "http://127.0.0.1:8765/v1/model-provisioning/jobs/$($job.id)"
+# Optional: cancel or resume-retry
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/v1/model-provisioning/jobs/$($job.id)/cancel"
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/v1/model-provisioning/jobs/$($job.id)/retry"
+```
