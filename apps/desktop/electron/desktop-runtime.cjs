@@ -256,9 +256,25 @@ function synchronizeManagedStorageSettings(settingsFile, storageRoot, options = 
   return true;
 }
 
+function mergeLoopbackNoProxy(env = process.env) {
+  const existing = String(env?.NO_PROXY || env?.no_proxy || "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  const seen = new Set(existing.map((entry) => entry.toLowerCase()));
+  for (const host of ["127.0.0.1", "localhost", "::1"]) {
+    if (!seen.has(host)) {
+      existing.push(host);
+      seen.add(host);
+    }
+  }
+  return existing.join(",");
+}
+
 function buildBackendLaunchOptions(paths, port = DEFAULT_API_PORT) {
   const settings = typeof port === "object" ? port : resolveDesktopSettings(paths, { apiPort: port });
   const modelRoot = paths.modelStoreRoot;
+  const noProxy = mergeLoopbackNoProxy(process.env);
   return {
     filePath: paths.apiPython,
     args: [
@@ -273,6 +289,8 @@ function buildBackendLaunchOptions(paths, port = DEFAULT_API_PORT) {
     cwd: paths.apiDir,
     env: {
       ...process.env,
+      NO_PROXY: noProxy,
+      no_proxy: noProxy,
       PYTHONIOENCODING: "utf-8",
       OPEN_TTS_API_HOST: settings.apiHost,
       OPEN_TTS_API_PORT: String(settings.apiPort),
@@ -1011,6 +1029,7 @@ module.exports = {
   isBackendHealthy,
   isHttpOk,
   loadFrontend,
+  mergeLoopbackNoProxy,
   migrateLegacyManagedModelAssets,
   migrateManagedStorage,
   openLegadoImportUrl,

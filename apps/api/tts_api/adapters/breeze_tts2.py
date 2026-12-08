@@ -12,6 +12,7 @@ from typing import Callable
 import httpx
 
 from tts_api.adapters.base import TtsAdapter
+from tts_api.adapters.local_http import LOCAL_HTTP_CLIENT
 from tts_api.audio import create_output_path, probe_audio_metadata
 from tts_api.config import Settings, get_settings
 from tts_api.model_layouts import (
@@ -78,7 +79,7 @@ class BreezeTts2ServiceManager:
         self,
         settings: Settings | None = None,
         popen: Callable[..., subprocess.Popen] = subprocess.Popen,
-        http_client=httpx,
+        http_client=LOCAL_HTTP_CLIENT,
         startup_timeout_seconds: float = 600.0,
         timer_factory: Callable[[float, Callable[[], None]], threading.Timer] = threading.Timer,
         now_factory: Callable[[], float] = time.time,
@@ -437,7 +438,7 @@ class BreezeTts2Adapter(TtsAdapter):
     def __init__(
         self,
         settings: Settings | None = None,
-        http_client=httpx,
+        http_client=LOCAL_HTTP_CLIENT,
         service_manager=_DEFAULT_MANAGER,
         request_timeout_seconds: float = 180.0,
     ):

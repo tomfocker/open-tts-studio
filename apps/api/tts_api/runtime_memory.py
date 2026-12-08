@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import threading
 
 from tts_api.adapters.breeze_tts2 import get_breeze_tts2_service_manager, get_breeze_tts2_status, release_breeze_tts2_service
@@ -145,12 +146,18 @@ def runtime_workers(settings: Settings, detect_external: bool = False) -> dict[s
             "breeze_tts2": get_breeze_tts2_status(resolved),
             "sensevoice": get_sensevoice_status(sensevoice_settings),
         }
+    probe_fns = {
+        "voxcpm2": lambda: get_voxcpm2_service_manager(resolved).status(probe_timeout_seconds=0.25),
+        "gptsovits": lambda: get_gptsovits_service_manager(resolved).status(probe_timeout_seconds=0.25),
+        "breeze_tts2": lambda: get_breeze_tts2_service_manager(resolved).status(probe_timeout_seconds=0.25),
+        "sensevoice": lambda: get_sensevoice_service_manager(sensevoice_settings).status(probe_timeout_seconds=0.25),
+    }
+    with ThreadPoolExecutor(max_workers=len(probe_fns)) as executor:
+        futures = {name: executor.submit(fn) for name, fn in probe_fns.items()}
+        probed = {name: future.result() for name, future in futures.items()}
     return {
         "indextts2": get_indextts2_worker_client(resolved).status(),
-        "voxcpm2": get_voxcpm2_service_manager(resolved).status(probe_timeout_seconds=0.25),
-        "gptsovits": get_gptsovits_service_manager(resolved).status(probe_timeout_seconds=0.25),
-        "breeze_tts2": get_breeze_tts2_service_manager(resolved).status(probe_timeout_seconds=0.25),
-        "sensevoice": get_sensevoice_service_manager(sensevoice_settings).status(probe_timeout_seconds=0.25),
+        **probed,
     }
 
 

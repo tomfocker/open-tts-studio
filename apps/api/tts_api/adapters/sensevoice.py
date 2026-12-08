@@ -17,6 +17,7 @@ from typing import BinaryIO, Callable
 
 import httpx
 
+from tts_api.adapters.local_http import LOCAL_HTTP_CLIENT
 from tts_api.config import Settings, get_settings
 
 
@@ -28,7 +29,7 @@ class SenseVoiceServiceManager:
         self,
         settings: Settings | None = None,
         popen: Callable[..., subprocess.Popen] = subprocess.Popen,
-        http_client=httpx,
+        http_client=LOCAL_HTTP_CLIENT,
         startup_timeout_seconds: float = 90.0,
         timer_factory: Callable[[float, Callable[[], None]], threading.Timer] = threading.Timer,
         now_factory: Callable[[], float] = time.time,
@@ -341,7 +342,7 @@ class SenseVoiceTranscriber:
     def __init__(
         self,
         settings: Settings | None = None,
-        http_client=httpx,
+        http_client=LOCAL_HTTP_CLIENT,
         request_timeout_seconds: float = 120.0,
         service_manager: SenseVoiceServiceManager | None = None,
     ):

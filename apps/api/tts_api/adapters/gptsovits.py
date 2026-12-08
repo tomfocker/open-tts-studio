@@ -10,6 +10,7 @@ import httpx
 import yaml
 
 from tts_api.adapters.base import TtsAdapter
+from tts_api.adapters.local_http import LOCAL_HTTP_CLIENT
 from tts_api.audio import create_output_path, probe_audio_metadata
 from tts_api.config import Settings, get_settings
 from tts_api.schemas import SpeechRequest, SpeechResult
@@ -24,7 +25,7 @@ class GptSoVitsServiceManager:
         self,
         settings: Settings | None = None,
         popen: Callable[..., subprocess.Popen] = subprocess.Popen,
-        http_client=httpx,
+        http_client=LOCAL_HTTP_CLIENT,
         startup_timeout_seconds: float = 240.0,
         timer_factory: Callable[[float, Callable[[], None]], threading.Timer] = threading.Timer,
         now_factory: Callable[[], float] = time.time,
@@ -155,7 +156,7 @@ class GptSoVitsServiceManager:
             return None
         return gpt_path, sovits_path
 
-    def ensure_weight_pair(self, weight_pair: tuple[str, str], http_client=httpx) -> None:
+    def ensure_weight_pair(self, weight_pair: tuple[str, str], http_client=LOCAL_HTTP_CLIENT) -> None:
         if self.active_weight_pair == weight_pair:
             return
         gpt_path, sovits_path = weight_pair
@@ -328,7 +329,7 @@ class GptSoVitsAdapter(TtsAdapter):
     def __init__(
         self,
         settings: Settings | None = None,
-        http_client=httpx,
+        http_client=LOCAL_HTTP_CLIENT,
         service_manager=_DEFAULT_SERVICE_MANAGER,
     ):
         self.settings = settings or get_settings()

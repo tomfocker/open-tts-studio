@@ -11,6 +11,7 @@ const {
   createDesktopPaths,
   ensureBackend,
   isBackendHealthy,
+  mergeLoopbackNoProxy,
   migrateLegacyManagedModelAssets,
   migrateManagedStorage,
   remapManagedJsonFiles,
@@ -60,6 +61,18 @@ test("buildBackendLaunchOptions points at the bundled API environment", () => {
   assert.equal(launchOptions.cwd, path.join(workspaceRoot, "apps", "api"));
   assert.equal(launchOptions.env.PYTHONIOENCODING, "utf-8");
   assert.equal(launchOptions.env.OPEN_TTS_FFMPEG_PATH, resolveFfmpegPath(paths));
+  assert.match(launchOptions.env.NO_PROXY, /(^|,)127\.0\.0\.1(,|$)/);
+  assert.match(launchOptions.env.NO_PROXY, /(^|,)localhost(,|$)/);
+  assert.match(launchOptions.env.NO_PROXY, /(^|,)::1(,|$)/);
+  assert.equal(launchOptions.env.no_proxy, launchOptions.env.NO_PROXY);
+});
+
+test("mergeLoopbackNoProxy preserves existing entries without duplicating loopback hosts", () => {
+  assert.equal(mergeLoopbackNoProxy({}), "127.0.0.1,localhost,::1");
+  assert.equal(
+    mergeLoopbackNoProxy({ NO_PROXY: "10.0.0.0/8, Localhost , 192.168.0.0/16" }),
+    "10.0.0.0/8,Localhost,192.168.0.0/16,127.0.0.1,::1"
+  );
 });
 
 test("createDesktopPaths keeps packaged user data and model weights outside application resources", () => {

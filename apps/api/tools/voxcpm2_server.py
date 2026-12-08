@@ -252,7 +252,12 @@ class _ManagedVoxCpm2Runtime:
         return self._text_normalizer.normalize(cleaned)
 
     def _can_use_prompt_cache(self, denoise: bool) -> bool:
-        if self.prompt_cache_capacity <= 0 or denoise:
+        if self.prompt_cache_capacity <= 0:
+            return False
+        # When the managed server is loaded with ``load_denoiser=False``,
+        # ``denoise=True`` is a no-op and must not disable Prompt Cache for
+        # API/MCP callers that omit the ``denoise`` parameter.
+        if denoise and getattr(self.model, "denoiser", None) is not None:
             return False
         tts_model = getattr(self.model, "tts_model", None)
         return bool(

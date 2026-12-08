@@ -8,6 +8,7 @@ from typing import Callable
 import httpx
 
 from tts_api.adapters.base import TtsAdapter
+from tts_api.adapters.local_http import LOCAL_HTTP_CLIENT
 from tts_api.audio import create_output_path, probe_audio_metadata, read_wav_metadata
 from tts_api.config import Settings, get_settings
 from tts_api.model_layouts import VoxCpm2Layout, resolve_voxcpm2_layout
@@ -23,7 +24,7 @@ class VoxCpm2ServiceManager:
         self,
         settings: Settings | None = None,
         popen: Callable[..., subprocess.Popen] = subprocess.Popen,
-        http_client=httpx,
+        http_client=LOCAL_HTTP_CLIENT,
         startup_timeout_seconds: float = 600.0,
         timer_factory: Callable[[float, Callable[[], None]], threading.Timer] = threading.Timer,
         now_factory: Callable[[], float] = time.time,
@@ -373,7 +374,7 @@ class VoxCpm2Adapter(TtsAdapter):
         self,
         settings: Settings | None = None,
         python_executable: str = "python",
-        http_client=httpx,
+        http_client=LOCAL_HTTP_CLIENT,
         service_manager=_DEFAULT_SERVICE_MANAGER,
         request_timeout_seconds: float = 180.0,
     ):

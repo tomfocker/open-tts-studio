@@ -24,6 +24,7 @@ import httpx
 import numpy as np
 import websockets
 
+from tts_api.adapters.local_http import LOCAL_HTTP_CLIENT
 from tts_api.config import Settings, get_settings
 from tts_api.model_layouts import resolve_voxcpm2_layout
 
@@ -52,7 +53,7 @@ class WhisperaStreamingServiceManager:
         self,
         settings: Settings | None = None,
         popen=subprocess.Popen,
-        http_client=httpx,
+        http_client=LOCAL_HTTP_CLIENT,
         startup_timeout_seconds: float = 20.0,
         prewarm_timeout_seconds: float = 360.0,
         timer_factory=threading.Timer,
