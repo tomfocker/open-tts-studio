@@ -1,0 +1,1017 @@
+/* ============================================================================
+   OpenTTS Studio · 设置中心 — Vinyl Studio v3.2 精简重构样式
+   共享主站日光云瓷 × 深邃星云暗夜 × 5 套强调色 Token，彻底清除旧绿穿帮
+   ============================================================================ */
+
+.settingsOverlay .settingsCenterDialog {
+  width: min(920px, calc(100vw - 44px)) !important;
+  max-width: 920px !important;
+  max-height: min(88vh, 840px) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  border-radius: 20px !important;
+  border: 1px solid var(--line) !important;
+  background: var(--surface-card) !important;
+  box-shadow: 0 28px 70px -20px rgba(15, 23, 42, 0.34), var(--inner) !important;
+  overflow: hidden !important;
+}
+
+.scHeader {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 20px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-card);
+}
+
+.scHeaderCopy {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.scHeaderCopy strong {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.scHeaderCopy span {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* 顶部 4 张紧凑状态速览卡 */
+.scOverview {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px 20px;
+  background: var(--surface-well);
+  border-bottom: 1px solid var(--line);
+}
+
+.scOverviewCard {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-card);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 150ms ease, transform 150ms var(--vs-spring), background 150ms ease;
+}
+
+.scOverviewCard:hover {
+  transform: translateY(-1px);
+  border-color: var(--accent-border);
+  background: var(--surface-control-hover);
+}
+
+.scOverviewIcon {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: var(--surface-well);
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.scOverviewCard.ready .scOverviewIcon {
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.scOverviewCopy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.scOverviewCopy small {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.scOverviewCopy strong {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scOverviewCopy em {
+  font-size: 10.5px;
+  font-style: normal;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scOverviewArrow {
+  color: var(--text-muted);
+  opacity: 0.65;
+}
+
+/* 4 分区果冻胶囊导航条 */
+.scTabs {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 10px 20px;
+  background: var(--surface-card);
+  border-bottom: 1px solid var(--line);
+}
+
+.scTab {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: var(--surface-well);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.scTab:hover {
+  color: var(--text);
+  border-color: var(--line);
+}
+
+.scTab.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-dark);
+}
+
+/* 内容滚动区 */
+.scBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  scrollbar-width: thin;
+}
+
+.scIntroBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.scIntroBannerMain {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.scIntroBanner svg {
+  color: var(--accent-dark);
+  flex-shrink: 0;
+}
+
+.scIntroBannerBtn {
+  flex-shrink: 0;
+  height: 30px !important;
+  padding: 0 10px !important;
+  font-size: 11.5px !important;
+}
+
+/* 统一存储目录卡 */
+.scStorageRootBox {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--accent-border);
+  background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface-card));
+}
+
+.scStoragePathMain {
+  min-width: 0;
+  flex: 1 1 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.scStoragePathMain small {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.scStoragePathMain code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  word-break: break-all;
+}
+
+.scStorageActions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.scStorageActions button {
+  height: 33px !important;
+  padding: 0 12px !important;
+  font-size: 12px !important;
+}
+
+.scStorageSubGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.scStorageSubItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  min-width: 0;
+}
+
+.scStorageSubCopy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.scStorageSubCopy strong {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.scStorageSubCopy span {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scStorageSubCopy em {
+  font-size: 11px;
+  font-style: normal;
+  color: var(--text-muted);
+}
+
+.scStorageSubBtn {
+  flex-shrink: 0;
+  height: 29px !important;
+  padding: 0 9px !important;
+  font-size: 11.5px !important;
+}
+
+.scPendingRestartBox {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, #f59e0b 45%, transparent);
+  background: color-mix(in srgb, #f59e0b 11%, var(--surface-card));
+}
+
+.scPendingRestartCopy {
+  flex: 1 1 320px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.scPendingRestartCopy strong {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #b45309;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+:root[data-theme="dark"] .scPendingRestartCopy strong {
+  color: #fcd34d;
+}
+
+.scPendingRestartCopy span {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.scPendingRestartCopy code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 700;
+  word-break: break-all;
+}
+
+.scInlineControlRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 2px;
+}
+
+.scInlineControlCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.scInlineControlCopy strong {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.scInlineControlCopy small {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.scInlineSelect {
+  min-width: 210px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 12px;
+  padding: 0 10px;
+}
+
+:root[data-theme="dark"] .scInlineSelect {
+  background: var(--surface-well);
+}
+
+.scInlineHint {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+/* 标准设置卡片 */
+.scCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 15px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface-card);
+  box-shadow: var(--inner);
+}
+
+.scCardHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.scCardTitleWrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.scCardIcon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-dark);
+  flex-shrink: 0;
+}
+
+.scCardTitleWrap > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.scCardTitleWrap strong {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.scCardTitleWrap span {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+/* 状态徽章 */
+.scBadge {
+  flex-shrink: 0;
+  height: 25px;
+  padding: 0 10px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: var(--surface-well);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+.scBadge.ready {
+  background: color-mix(in srgb, #10b981 13%, var(--surface-card));
+  border-color: color-mix(in srgb, #10b981 30%, transparent);
+  color: #047857;
+}
+
+:root[data-theme="dark"] .scBadge.ready {
+  color: #6ee7b7;
+}
+
+.scBadge.warn {
+  background: color-mix(in srgb, #f59e0b 14%, var(--surface-card));
+  border-color: color-mix(in srgb, #f59e0b 32%, transparent);
+  color: #b45309;
+}
+
+:root[data-theme="dark"] .scBadge.warn {
+  color: #fcd34d;
+}
+
+.scBadge.loading {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-dark);
+}
+
+/* 表单行与控件 */
+.scRowGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.scField {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.scField > span {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.scField > small {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.scField input,
+.scField select,
+.scField textarea {
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 12.5px;
+  padding: 0 11px;
+  box-sizing: border-box;
+}
+
+.scField input,
+.scField select {
+  height: 36px;
+}
+
+.scField textarea {
+  padding: 8px 11px;
+  resize: vertical;
+  min-height: 58px;
+}
+
+:root[data-theme="dark"] .scField input,
+:root[data-theme="dark"] .scField select,
+:root[data-theme="dark"] .scField textarea {
+  background: var(--surface-well);
+}
+
+/* 开关行 */
+.scSwitchRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+}
+
+.scSwitchRow > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.scSwitchRow strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.scSwitchRow span {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.scToggleBtn {
+  flex-shrink: 0;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-card);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.scToggleBtn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-dark);
+}
+
+/* 空闲显存释放紧凑行 + 预设芯片 */
+.scIdleRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.scNumberBox {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+}
+
+:root[data-theme="dark"] .scNumberBox {
+  background: var(--surface-well);
+}
+
+.scNumberBox input {
+  width: 72px;
+  height: 100%;
+  border: 0 !important;
+  background: transparent !important;
+  padding: 0 !important;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+.scNumberBox span {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.scPresetChips {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.scChip {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.scChip:hover {
+  border-color: var(--accent-border);
+  color: var(--accent-dark);
+}
+
+.scChip.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-dark);
+  font-weight: 700;
+}
+
+/* 路径选择输入行 */
+.scPathRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.scPathRow input {
+  flex: 1;
+  min-width: 0;
+}
+
+.scPathRow button {
+  flex-shrink: 0;
+  height: 36px;
+}
+
+/* 折叠高级区 */
+.scFold {
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  overflow: hidden;
+}
+
+.scFold > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 13px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.scFold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.scFoldSummaryLeft {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.scFoldSummaryLeft svg {
+  color: var(--accent-dark);
+  flex-shrink: 0;
+}
+
+.scFoldSummaryLeft > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.scFoldSummaryLeft strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.scFoldSummaryLeft small {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.scFoldChevron {
+  color: var(--text-muted);
+  transition: transform 160ms ease;
+  flex-shrink: 0;
+}
+
+.scFold[open] > summary .scFoldChevron {
+  transform: rotate(180deg);
+}
+
+.scFoldBody {
+  padding: 12px 13px 13px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-card);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+/* 子模型状态芯片行 */
+.scStatusPills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.scStatusPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  color: var(--muted);
+}
+
+.scStatusPill .scDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #94a3b8;
+}
+
+.scStatusPill.ready {
+  background: color-mix(in srgb, #10b981 10%, var(--surface-card));
+  border-color: color-mix(in srgb, #10b981 28%, transparent);
+  color: var(--text);
+}
+
+.scStatusPill.ready .scDot {
+  background: #10b981;
+}
+
+/* 语音引擎精简卡片 */
+.scEngineGrid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.scEngineCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+}
+
+.scEngineTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.scEngineTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.scEngineTitle strong {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.scEngineSpecs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.scEngineSpecs span {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--surface-card);
+  border: 1px solid var(--line);
+}
+
+.scEngineRuntimeBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--surface-card);
+  border: 1px solid var(--line);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.scEngineRuntimeBar strong {
+  color: var(--text);
+}
+
+.scEngineRuntimeBar strong.live {
+  color: #047857;
+}
+
+:root[data-theme="dark"] .scEngineRuntimeBar strong.live {
+  color: #6ee7b7;
+}
+
+.scEngineActions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.scEngineActions button {
+  height: 32px !important;
+  font-size: 12px !important;
+  padding: 0 11px !important;
+}
+
+/* 主题切换段 */
+.scThemeModes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.scThemeModeBtn {
+  height: 40px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.scThemeModeBtn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-dark);
+}
+
+/* 按钮行 */
+.scActionRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.scHintNote {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: var(--surface-well);
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.scHintNote svg {
+  color: var(--accent-dark);
+  flex-shrink: 0;
+}
+
+/* 底部保存条 */
+.scFooter {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-card);
+}
+
+.scFooterState {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.scFooterDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #10b981;
+}
+
+.scFooterState.dirty {
+  color: var(--accent-dark);
+  font-weight: 700;
+}
+
+.scFooterState.dirty .scFooterDot {
+  background: #f59e0b;
+}
+
+.scFooterButtons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.scFooterButtons .secondaryAction:disabled,
+.scFooterButtons .primaryAction:disabled {
+  background: var(--surface-well) !important;
+  border: 1px solid var(--line) !important;
+  color: var(--text-muted) !important;
+  opacity: 0.62 !important;
+  box-shadow: none !important;
+}
+
+@media (max-width: 780px) {
+  .scOverview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .scTabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .scRowGrid,
+  .scStorageSubGrid {
+    grid-template-columns: 1fr;
+  }
+}

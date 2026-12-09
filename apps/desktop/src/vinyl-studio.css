@@ -1503,166 +1503,1505 @@ body {
   font-weight: 700;
 }
 
-/* 清透和谐黑胶声浪主舞台（不再铺满撞色粉红底！） */
+/* 单次模式：可扩展文字输入区 + 联动精简主舞台（同时彻底消除底部字数栏裁切） */
+.canvasPanel.singleCanvasPanel {
+  grid-template-rows: auto minmax(212px, 2.35fr) minmax(186px, 1fr) !important;
+  transition: grid-template-rows 280ms var(--vs-smooth);
+}
+
+.canvasPanel.singleCanvasPanel.editorExpanded {
+  grid-template-rows: auto minmax(154px, 0.6fr) minmax(276px, 2.45fr) !important;
+}
+
+.canvasPanel.singleCanvasPanel .editorDock {
+  padding: 8px 0 0 !important;
+  gap: 8px !important;
+}
+
+.canvasPanel.singleCanvasPanel .editorTools {
+  gap: 8px !important;
+}
+
+.canvasPanel.singleCanvasPanel .editorDock .targetText {
+  min-height: 76px;
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.canvasPanel.singleCanvasPanel .editorDock.expanded .targetText {
+  border-color: var(--accent-border) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent), var(--inner) !important;
+}
+
+.editorExpandBtn {
+  margin-right: auto;
+  padding: 0 11px !important;
+  color: var(--muted) !important;
+}
+
+.editorExpandBtn:hover:not(:disabled),
+.editorExpandBtn.active,
+:root[data-theme="dark"] .editorExpandBtn.active {
+  border-color: var(--accent-border) !important;
+  background: var(--accent-soft) !important;
+  color: var(--accent-dark) !important;
+}
+
+/* 实体黑胶声学主舞台 · Hi-Fi Vinyl Console */
 .taskCanvas,
 :root[data-theme="dark"] .taskCanvas {
-  border-radius: 16px !important;
-  border: 1px solid var(--line);
+  border-radius: 18px !important;
+  border: 1px solid var(--border-strong);
   background: var(--vs-stage-bg) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 12px 30px -22px rgba(24, 38, 60, 0.22) !important;
   position: relative;
+  overflow: visible;
+  z-index: 2;
 }
 
 :root[data-theme="dark"] .taskCanvas {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 18px 36px -22px rgba(0, 0, 0, 0.6) !important;
 }
 
 .vinylStageWrap {
   position: relative;
   width: 100%;
   height: 100%;
-  min-height: 196px;
-  padding: 16px 24px;
+  min-height: 0;
+  padding: 13px 20px 18px;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  overflow: visible;
+  box-sizing: border-box;
+  transition: padding 240ms var(--vs-smooth), gap 240ms var(--vs-smooth);
 }
 
-/* 仅保留极淡的当前主题色柔光与微点阵，零撞色 */
+.vinylStageWrap.isCompactStage {
+  padding: 9px 18px 10px;
+  gap: 6px;
+  justify-content: flex-start;
+}
+
+.vinylStageBackdrop {
+  position: absolute;
+  inset: 0;
+  border-radius: 17px;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* 细腻声学景深氛围光 + 极微建筑网格 */
 .vinylStageGlow {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(circle at 28% 50%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 46%),
-    radial-gradient(var(--vs-dot) 1.1px, transparent 1.1px);
-  background-size: 100% 100%, 20px 20px;
+    radial-gradient(ellipse 46% 68% at 24% 52%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 72%),
+    radial-gradient(ellipse 40% 56% at 84% 26%, color-mix(in srgb, var(--accent-2) 8%, transparent), transparent 70%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, transparent 28%, rgba(15, 23, 42, 0.025) 100%),
+    radial-gradient(var(--vs-dot) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 22px 22px;
   pointer-events: none;
+}
+
+:root[data-theme="dark"] .vinylStageGlow {
+  background:
+    radial-gradient(ellipse 48% 70% at 24% 52%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 74%),
+    radial-gradient(ellipse 42% 58% at 84% 26%, color-mix(in srgb, var(--accent-2) 10%, transparent), transparent 72%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.03) 0%, transparent 32%, rgba(0, 0, 0, 0.16) 100%),
+    radial-gradient(var(--vs-dot) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 22px 22px;
 }
 
 .vinylStageWatermark {
   position: absolute;
   right: 18px;
-  bottom: -10px;
+  bottom: 24px;
   font-family: "JetBrains Mono", Consolas, monospace;
-  font-size: 48px;
+  font-size: 46px;
   font-weight: 900;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.045em;
   line-height: 1;
   color: var(--text);
-  opacity: 0.038;
+  opacity: 0.032;
   pointer-events: none;
   user-select: none;
 }
 
-.vinylDiorama {
+/* 顶部精密控制条：模式切换 + 硬件遥测 */
+.vsStageTopBar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.vsStageTopLeft,
+.vsStageTopRight {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.vsModeRail {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+
+.vsModeChip {
+  height: 27px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background 150ms ease, color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.vsModeChip:hover:not(:disabled) {
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface-control) 65%, transparent);
+}
+
+.vsModeChip.active {
+  background: var(--panel-strong);
+  border-color: var(--accent-border);
+  color: var(--accent-dark);
+  font-weight: 700;
+  box-shadow: 0 2px 8px -4px var(--accent-glow), var(--inner);
+}
+
+:root[data-theme="dark"] .vsModeChip.active {
+  background: var(--accent-soft);
+}
+
+.vsModeDot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.35;
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+
+.vsModeChip.active .vsModeDot {
+  background: var(--accent);
+  opacity: 1;
+  box-shadow: 0 0 6px var(--accent-glow);
+}
+
+.vsModeStaticTag {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-size: 11.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.vsTelemetryPill {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: var(--inner);
+}
+
+.vsTelemetryLed {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  background: #94a3b8;
+  flex-shrink: 0;
+}
+
+.vsTelemetryPill.warm .vsTelemetryLed {
+  background: #10b981;
+  box-shadow: 0 0 7px rgba(16, 185, 129, 0.55);
+}
+
+.vsTelemetryPill.warming .vsTelemetryLed {
+  background: #f59e0b;
+  box-shadow: 0 0 7px rgba(245, 158, 11, 0.55);
+  animation: vsLedPulse 1.1s ease-in-out infinite;
+}
+
+.vsTelemetryPill.live {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.vsTelemetryPill.live .vsTelemetryLed {
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent-glow);
+  animation: vsLedPulse 0.9s ease-in-out infinite;
+}
+
+@keyframes vsLedPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.82); }
+}
+
+.vsTelemetrySep {
+  font-style: normal;
+  opacity: 0.45;
+}
+
+.vsTelemetryHz {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 10.5px;
+  opacity: 0.85;
+}
+
+.vsParamsAnchor {
+  position: relative;
+}
+
+.vsParamsShortcut {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: border-color 150ms ease, color 150ms ease, background 150ms ease;
+}
+
+.vsParamsShortcut:hover,
+.vsParamsShortcut.active {
+  border-color: var(--accent-border);
+  color: var(--accent-dark);
+  background: var(--accent-soft);
+}
+
+/* 顶部调参浮层：取代冗余的左侧参数设置页签 */
+.vsParamsPopover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 30;
+  width: 312px;
+  max-height: 290px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel-strong);
+  box-shadow: 0 18px 42px -14px rgba(15, 23, 42, 0.28), var(--inner);
+  overflow: hidden;
+  animation: vsPopoverIn 160ms var(--vs-smooth);
+}
+
+:root[data-theme="dark"] .vsParamsPopover {
+  background: #1d2635;
+  box-shadow: 0 22px 48px -14px rgba(0, 0, 0, 0.68), var(--inner);
+}
+
+@keyframes vsPopoverIn {
+  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.vsParamsPopoverHead {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-well);
+}
+
+.vsParamsPopoverHead > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.vsParamsPopoverHead strong {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.vsParamsPopoverHead span {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.vsParamsPopoverBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 11px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  scrollbar-width: thin;
+}
+
+.vsParamsPopoverBody .sliderField {
+  margin: 0;
+}
+
+.vsParamsPopoverBody .toggleRow {
+  margin: 0;
+}
+
+.vsParamsPopoverBody .indexAdvancedParameters {
+  margin: 0;
+}
+
+/* 左侧纯音色库计数角标 */
+.voiceCountBadge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-dark);
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+/* 中央双栏黑胶控制台 */
+.vsDeckMain {
   position: relative;
   z-index: 2;
   width: 100%;
-  max-width: 680px;
+  max-width: 820px;
+  margin: auto;
   display: grid;
-  grid-template-columns: 164px minmax(0, 1fr);
+  grid-template-columns: 206px minmax(0, 1fr);
   align-items: center;
+  gap: 28px;
+}
+
+.vsDeckMain.generating {
+  grid-template-columns: 186px minmax(0, 1fr);
   gap: 24px;
 }
 
-@media (max-width: 720px) {
-  .vinylDiorama {
+.vsDeckMain.mini {
+  grid-template-columns: 122px minmax(0, 1fr);
+  gap: 18px;
+  margin: auto 0;
+  max-width: none;
+}
+
+@media (max-width: 780px) {
+  .vsDeckMain,
+  .vsDeckMain.generating {
     grid-template-columns: 1fr;
     justify-items: center;
-    text-align: center;
+    gap: 14px;
   }
 }
 
-.vinylTurntable {
+/* 左侧：实体 LP 专辑封套 + 半滑出深纹黑胶唱片（零贴纸穿帮、零生硬唱臂） */
+.vsLpStage {
   position: relative;
-  width: 160px;
-  height: 160px;
+  width: 206px;
+  height: 152px;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.vsLpStage.compact {
+  width: 186px;
+  height: 138px;
+}
+
+.vsLpStage.mini {
+  width: 122px;
+  height: 86px;
+}
+
+.vsLpDiscWrap {
+  position: absolute;
+  top: 50%;
+  left: 62px;
+  transform: translateY(-50%) translateX(0);
+  transition: transform 520ms var(--vs-smooth);
+  z-index: 1;
+}
+
+.vsLpStage.compact .vsLpDiscWrap {
+  left: 54px;
+}
+
+.vsLpStage.mini .vsLpDiscWrap {
+  left: 36px;
+}
+
+.vsLpStage.isEngaged .vsLpDiscWrap {
+  transform: translateY(-50%) translateX(8px);
+}
+
+.vsLpStage.isActive .vsLpDiscWrap {
+  transform: translateY(-50%) translateX(16px);
+}
+
+.vsLpStage.mini.isEngaged .vsLpDiscWrap {
+  transform: translateY(-50%) translateX(5px);
+}
+
+.vsLpStage.mini.isActive .vsLpDiscWrap {
+  transform: translateY(-50%) translateX(10px);
+}
+
+.vsLpDisc {
+  position: relative;
+  width: 128px;
+  height: 128px;
+  border-radius: 999px;
+  overflow: hidden;
   display: grid;
   place-items: center;
+  background: radial-gradient(circle at 50% 50%, #242b38 0%, #151a23 48%, #0c1017 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 14px 26px -10px rgba(8, 12, 20, 0.48),
+    0 0 0 1px rgba(15, 23, 42, 0.35),
+    inset 0 0 18px rgba(0, 0, 0, 0.65);
+  animation: vsDiscSpin 22s linear infinite;
+  animation-play-state: paused;
 }
 
-.vinylRingCanvas {
+.vsLpStage.compact .vsLpDisc {
+  width: 116px;
+  height: 116px;
+}
+
+.vsLpStage.mini .vsLpDisc {
+  width: 74px;
+  height: 74px;
+}
+
+.vsLpStage.mini .vsLpDiscLabel {
+  width: 26px;
+  height: 26px;
+}
+
+.vsLpStage.mini .vsLpDiscLabelRing {
+  inset: 3px;
+}
+
+.vsLpStage.mini .vsLpDiscHole {
+  width: 5px;
+  height: 5px;
+}
+
+.vsLpDisc.spinning {
+  animation-play-state: running;
+}
+
+.vsLpDisc.fast {
+  animation-duration: 3.0s;
+  animation-play-state: running;
+  box-shadow:
+    0 14px 28px -8px var(--accent-glow),
+    0 0 0 1.5px var(--accent-border),
+    inset 0 0 18px rgba(0, 0, 0, 0.65);
+}
+
+.vsVinylGrooves {
+  position: absolute;
+  inset: 4px;
+  border-radius: 999px;
+  background: repeating-radial-gradient(
+    circle at 50% 50%,
+    rgba(255, 255, 255, 0.05) 0px,
+    rgba(255, 255, 255, 0.05) 0.7px,
+    transparent 1.4px,
+    transparent 3.3px
+  );
+}
+
+.vsVinylSheen {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-
-.vinylDisc {
-  position: absolute;
-  width: 112px;
-  height: 112px;
   border-radius: 999px;
-  background: var(--vs-vinyl-bg);
-  border: 1.5px solid var(--vs-vinyl-border);
-  box-shadow: 0 10px 24px -12px rgba(32, 50, 74, 0.24), inset 0 1px 2px rgba(255, 255, 255, 0.72);
-  animation: vsDiscSpin 16s linear infinite;
+  background: conic-gradient(
+    from 28deg,
+    transparent 0deg,
+    rgba(255, 255, 255, 0.17) 24deg,
+    color-mix(in srgb, var(--accent-2) 22%, rgba(255, 255, 255, 0.08)) 40deg,
+    transparent 68deg,
+    transparent 180deg,
+    rgba(255, 255, 255, 0.13) 206deg,
+    color-mix(in srgb, var(--accent) 18%, rgba(255, 255, 255, 0.06)) 224deg,
+    transparent 254deg,
+    transparent 360deg
+  );
+  mix-blend-mode: screen;
 }
 
-.vinylDisc::after {
-  content: "";
-  position: absolute;
-  inset: 34px;
+.vsLpDiscLabel {
+  position: relative;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
   border-radius: 999px;
-  background: var(--accent);
-  opacity: 0.16;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--accent-2) 48%, #ffffff) 0%, var(--accent) 58%, var(--accent-deep) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.34);
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.45);
 }
 
-.vinylDisc.fast {
-  animation-duration: 2.8s;
+.vsLpDiscLabelRing {
+  position: absolute;
+  inset: 5px;
+  border-radius: 999px;
+  border: 1px dashed rgba(255, 255, 255, 0.4);
+}
+
+.vsLpDiscHole {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #10141c;
+  border: 1.5px solid rgba(255, 255, 255, 0.6);
 }
 
 @keyframes vsDiscSpin {
   to { transform: rotate(360deg); }
 }
 
-.vinylHeroAvatar {
+/* 前方实体 LP 专辑封套：干净承托 3D 角色立绘或字体排版封面 */
+.vsLpSleeve {
   position: relative;
-  z-index: 3;
-  width: 102px;
-  height: 102px;
-  border-radius: 20px;
-  background-color: transparent;
-  background-repeat: no-repeat;
-  filter: drop-shadow(0 12px 16px rgba(20, 34, 56, 0.24));
-  animation: vsHeroFloat 3.4s ease-in-out infinite;
+  z-index: 2;
+  width: 140px;
+  height: 140px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid rgba(74, 96, 120, 0.22);
+  background: linear-gradient(155deg, #ffffff 0%, color-mix(in srgb, var(--accent-soft) 58%, #eef3f9) 100%);
+  box-shadow:
+    12px 14px 26px -10px rgba(15, 23, 42, 0.34),
+    0 4px 10px -6px rgba(15, 23, 42, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.94);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
 }
 
-.vinylHeroAvatar.grooving {
-  animation: vsHeroGroove 0.46s ease-in-out infinite alternate;
+.vsLpStage.compact .vsLpSleeve {
+  width: 128px;
+  height: 128px;
+  border-radius: 14px;
 }
 
-.vinylHeroFallback {
-  position: relative;
-  z-index: 3;
-  width: 68px;
-  height: 68px;
-  border-radius: 20px;
+.vsLpStage.mini .vsLpSleeve {
+  width: 82px;
+  height: 82px;
+  border-radius: 12px;
+}
+
+.vsLpStage.mini .vsLpPortraitFigure {
+  width: 66px;
+  height: 66px;
+  margin-top: 2px;
+}
+
+.vsLpStage.mini .vsLpPortraitShadow {
+  bottom: 6px;
+  width: 42px;
+  height: 7px;
+}
+
+.vsLpStage.mini .vsLpEmblemCover {
+  padding: 7px 7px 7px 10px;
+}
+
+.vsLpStage.mini .vsLpEmblemHeader {
+  font-size: 7.5px;
+}
+
+.vsLpStage.mini .vsLpEmblemBadge {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+
+.vsLpSleeve.isAuditioning {
+  border-color: var(--accent-border);
+  box-shadow:
+    12px 14px 26px -10px var(--accent-glow),
+    0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+/* LP 封套点击直接试听样音的柔和玻璃浮标 */
+.vsLpPlayOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  border: 0;
+  padding: 8px;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 180ms ease;
+}
+
+.vsLpPlayOverlay:hover,
+.vsLpPlayOverlay:focus-visible {
+  background: rgba(15, 23, 42, 0.14);
+}
+
+.vsLpPlayOverlay.playing {
+  align-items: flex-start;
+  justify-content: flex-end;
+}
+
+.vsLpPlayBadge {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
   display: grid;
   place-items: center;
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-border);
+  background: color-mix(in srgb, var(--panel-strong) 88%, transparent);
   color: var(--accent-dark);
-  animation: vsHeroFloat 3.4s ease-in-out infinite;
+  border: 1px solid var(--accent-border);
+  box-shadow: 0 8px 18px -6px rgba(15, 23, 42, 0.34);
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  transform: scale(0.86);
+  transition: opacity 180ms ease, transform 200ms var(--vs-spring), background 160ms ease, color 160ms ease;
 }
 
-@keyframes vsHeroFloat {
-  0%, 100% { transform: translateY(0) rotate(0deg); }
-  50% { transform: translateY(-5px) rotate(1.5deg); }
+.vsLpStage.mini .vsLpPlayBadge {
+  width: 28px;
+  height: 28px;
+}
+
+.vsLpPlayOverlay:hover .vsLpPlayBadge,
+.vsLpPlayOverlay:focus-visible .vsLpPlayBadge {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.vsLpPlayOverlay.playing .vsLpPlayBadge {
+  opacity: 1;
+  transform: scale(0.86);
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+  box-shadow: 0 6px 14px -4px var(--accent-glow);
+}
+
+.vsLpPlayOverlay.playing:hover .vsLpPlayBadge {
+  transform: scale(0.95);
+}
+
+:root[data-theme="dark"] .vsLpSleeve {
+  border-color: rgba(206, 222, 245, 0.18);
+  background: linear-gradient(155deg, #273347 0%, #192231 100%);
+  box-shadow:
+    14px 16px 30px -10px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+
+/* 左侧实体装订书脊折痕光效 */
+.vsLpSleeveSpine {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 7px;
+  z-index: 5;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.55) 0%, rgba(15, 23, 42, 0.08) 55%, transparent 100%);
+  border-right: 1px solid rgba(255, 255, 255, 0.25);
+  pointer-events: none;
+}
+
+:root[data-theme="dark"] .vsLpSleeveSpine {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.12) 0%, rgba(0, 0, 0, 0.28) 60%, transparent 100%);
+  border-right-color: rgba(255, 255, 255, 0.06);
+}
+
+.vsLpPortraitBackdrop {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 50% 34%, color-mix(in srgb, var(--stage-aura, var(--accent)) 28%, rgba(255, 255, 255, 0.72)) 0%, transparent 72%),
+    linear-gradient(180deg, transparent 58%, color-mix(in srgb, var(--accent) 10%, rgba(15, 23, 42, 0.07)) 100%);
+  pointer-events: none;
+}
+
+:root[data-theme="dark"] .vsLpPortraitBackdrop {
+  background:
+    radial-gradient(circle at 50% 34%, color-mix(in srgb, var(--stage-aura, var(--accent)) 34%, transparent) 0%, transparent 74%),
+    linear-gradient(180deg, transparent 58%, rgba(0, 0, 0, 0.34) 100%);
+}
+
+.vsLpPortraitFigure {
+  position: relative;
+  z-index: 2;
+  width: 96px;
+  height: 96px;
+  margin-top: -12px;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 10px 12px rgba(15, 23, 42, 0.22));
+  transition: transform 240ms var(--vs-smooth);
+}
+
+.vsLpStage.compact .vsLpPortraitFigure {
+  width: 86px;
+  height: 86px;
+}
+
+.vsLpPortraitFigure.grooving {
+  animation: vsHeroGroove 0.48s ease-in-out infinite alternate;
+}
+
+.vsLpPortraitShadow {
+  position: absolute;
+  bottom: 29px;
+  width: 58px;
+  height: 10px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(15, 23, 42, 0.22) 0%, transparent 72%);
+  z-index: 1;
+}
+
+.vsLpSleeveFooter {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  height: 26px;
+  padding: 0 9px 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: color-mix(in srgb, var(--panel-strong) 82%, transparent);
+  backdrop-filter: blur(8px);
+  border-top: 1px solid var(--line);
+}
+
+.vsLpSleeveTag {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vsLpSleeveCode {
+  flex-shrink: 0;
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--accent-dark);
+}
+
+/* 极简排版专辑封面（无角色 / 音色设计 / 纯文本模式） */
+.vsLpEmblemCover {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  padding: 11px 11px 10px 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-sizing: border-box;
+}
+
+.vsLpEmblemHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.vsLpEmblemCore {
+  display: grid;
+  place-items: center;
+}
+
+.vsLpEmblemBadge {
+  width: 54px;
+  height: 54px;
+  border-radius: 15px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-grad);
+  color: #ffffff;
+  box-shadow: 0 10px 20px -8px var(--accent-glow), inset 0 1px 2px rgba(255, 255, 255, 0.45);
+}
+
+.vsLpEmblemFoot {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.vsLpEmblemFoot strong {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1.2;
+}
+
+.vsLpEmblemFoot small {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 8.5px;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
 }
 
 @keyframes vsHeroGroove {
-  0% { transform: translateY(0) scale(1) rotate(-3deg); }
-  100% { transform: translateY(-7px) scale(1.05) rotate(3deg); }
+  0% { transform: translateY(0) scale(1); }
+  100% { transform: translateY(-4px) scale(1.03); }
 }
 
-.vinylDioramaInfo {
+/* 罕见兜底：仅当所选角色无参考原文且当前模式强制要求时显示的一键识别提示 */
+.vsMissingRefHint {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px 6px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(217, 155, 58, 0.42);
+  background: color-mix(in srgb, #f59e0b 9%, var(--surface-card));
+  color: var(--text);
+  font-size: 11.5px;
+}
+
+.vsMissingRefHint svg {
+  color: #d97706;
+  flex-shrink: 0;
+}
+
+.vsMissingRefHint span {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+}
+
+.vsRefRecognizeBtn {
+  flex-shrink: 0;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.vsRefRecognizeBtn:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  color: var(--accent-dark);
+}
+
+.vsRefRecognizeBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 右侧：导演台编辑区 */
+.vsDirectorPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.vsDeckMain.mini .vsDirectorPanel {
+  gap: 6px;
+}
+
+.vsDirectorHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.vsDeckMain.mini .vsDirectorHead {
+  align-items: center;
+}
+
+.vsDirectorTitleWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.vsDirectorActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.vsEyebrow {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-dark);
+}
+
+.vsHeroTitle {
+  margin: 0;
+  font-size: 23px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.18;
+  color: var(--text);
+}
+
+.vsDeckMain.mini .vsHeroTitle {
+  font-size: 17px;
+}
+
+.vsHeroSub {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.vsSamplePlayBtn {
+  flex-shrink: 0;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-control);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  box-shadow: var(--inner);
+  transition: transform 150ms var(--vs-spring), border-color 150ms ease, background 150ms ease, color 150ms ease;
+}
+
+.vsSamplePlayBtn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.vsSamplePlayBtn.playing {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+  box-shadow: 0 6px 14px -6px var(--accent-glow);
+}
+
+.vsSamplePlayBtn:disabled {
+  opacity: 0.58;
+  cursor: wait;
+}
+
+.vsHeroPlayBtn {
+  flex-shrink: 0;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  box-shadow: 0 6px 14px -8px var(--accent-glow), var(--inner);
+  transition: transform 150ms var(--vs-spring), background 150ms ease, color 150ms ease;
+}
+
+.vsHeroPlayBtn:hover,
+.vsHeroPlayBtn.playing {
+  transform: translateY(-1px);
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.vsDeckMain.mini .vsSamplePlayBtn,
+.vsDeckMain.mini .vsHeroPlayBtn {
+  height: 29px;
+  padding: 0 11px;
+  font-size: 11.5px;
+}
+
+.vsQuickCastBox.compact {
+  padding: 5px 7px;
+  border-radius: 11px;
+}
+
+.vsQuickCastBox.compact .vsQuickVoiceBtn {
+  height: 34px;
+  padding: 3px 8px 3px 5px;
+}
+
+.vsQuickCastBox.compact .vsQuickVoiceAvatar {
+  width: 26px;
+  height: 26px;
+}
+
+.vsDirectionDeck.compact {
+  padding: 5px 6px;
+  border-radius: 11px;
+}
+
+.vsDirectionDeck.compact .vsDirectionInputRow {
+  height: 31px;
+}
+
+/* 快捷登台角色条（未选角时直接一击上台） */
+.vsQuickCastBox {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding: 11px 13px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface-card);
+  box-shadow: var(--inner);
+}
+
+.vsQuickCastHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vsQuickCastHeader span {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.vsQuickCastHeader small {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.vsQuickCastGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(108px, 1fr));
+  gap: 8px;
+}
+
+.vsQuickVoiceBtn {
+  height: 44px;
+  padding: 4px 10px 4px 6px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
   min-width: 0;
+  transition: transform 150ms var(--vs-spring), border-color 150ms ease, background 150ms ease, box-shadow 150ms ease;
+}
+
+.vsQuickVoiceBtn:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent-border);
+  background: var(--surface-control-hover);
+  box-shadow: 0 8px 16px -10px var(--accent-glow);
+}
+
+.vsQuickVoiceAvatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  flex-shrink: 0;
+  background-color: var(--surface-well);
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 3px 5px rgba(15, 23, 42, 0.16));
+}
+
+.vsQuickVoiceName {
+  font-size: 12px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 内联导演指令与风格预设卡 */
+.vsDirectionDeck {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface-card);
+  box-shadow: var(--inner);
+}
+
+.vsDirectionInputRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 6px 0 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+:root[data-theme="dark"] .vsDirectionInputRow {
+  background: var(--surface-well);
+}
+
+.vsDirectionInputRow:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.vsDirectionIcon {
+  color: var(--accent-dark);
+  flex-shrink: 0;
+}
+
+.vsDirectionInputRow input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.vsDirectionInputRow input::placeholder {
+  color: var(--text-muted);
+}
+
+.vsDirectionClear {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.vsDirectionClear:hover {
+  background: var(--surface-well);
+  color: var(--text);
+}
+
+.vsDirectionPolishBtn {
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.vsDirectionPolishBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.vsPolishFeedback {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  color: #c83737;
+  background: rgba(220, 76, 76, 0.1);
+}
+
+:root[data-theme="dark"] .vsPolishFeedback {
+  color: #fca5a5;
+}
+
+.vsPolishBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 6px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.vsPolishBanner p {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.vsPolishBannerActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.vsPolishApplyBtn {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 0;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.vsPresetStrip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vsPresetChip {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+
+.vsPresetChip:hover {
+  border-color: var(--accent-border);
+  color: var(--accent-dark);
+}
+
+.vsPresetChip.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-dark);
+  font-weight: 700;
+}
+
+/* 三格精工规格条 */
+.vsStudioSpecGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.vsSpecCell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-card);
+  box-shadow: var(--inner);
+  min-width: 0;
+}
+
+.vsSpecCell span {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.vsSpecCell strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  min-width: 0;
+}
+
+.vsSpecCell strong em {
+  font-style: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vsSpecCell.ready {
+  border-color: color-mix(in srgb, var(--accent-border) 70%, var(--line));
+}
+
+.vsSpecCell.ready strong {
+  color: var(--text);
+}
+
+.vsSpecCell.ready svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+/* 底部声学地平线波带（锚定在背景层底部，不抢占紧凑态高度） */
+.vsAcousticHorizon {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  width: 100%;
+  height: 24px;
+  pointer-events: none;
+  transition: opacity 220ms ease, height 220ms ease;
+}
+
+.vinylStageWrap.isCompactStage .vsAcousticHorizon {
+  height: 15px;
+  opacity: 0.52;
+}
+
+.vinylStageWrap.isCompactStage .vinylStageWatermark {
+  font-size: 32px;
+  bottom: 10px;
+  opacity: 0.022;
+}
+
+.vsAcousticHorizon canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* 生成中状态头尾 */
+.vsGenHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.vsGenHeadCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.vsGenMetrics {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.vsGenMetrics small {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.vsGenFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .vinylPillRow {
@@ -1672,7 +3011,6 @@ body {
   gap: 6px;
 }
 
-/* 柔雾状态胶囊，优雅不扎眼 */
 .vinylPillGrad {
   padding: 3px 10px;
   border-radius: 999px;
@@ -1693,83 +3031,9 @@ body {
   color: var(--muted);
 }
 
-.vinylDioramaTitle {
-  margin: 0;
-  font-size: 21px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  line-height: 1.18;
-  color: var(--text);
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.vinylDioramaTitle small {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
-.vinylDioramaSub {
-  margin: 0;
-  font-size: 12.5px;
-  color: var(--muted);
-  line-height: 1.5;
-}
-
-.vinylReadyChips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  margin-top: 2px;
-}
-
-.vinylReadyChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 600;
-  background: var(--surface-control);
-  border: 1px solid var(--line);
-  color: var(--muted);
-}
-
-.vinylReadyChip.ready {
-  border-color: var(--accent-border);
-  color: var(--text);
-}
-
-.vinylReadyChip.ready svg {
-  color: var(--accent);
-}
-
-/* 生成中液态均衡器大屏 */
-.vinylGenStage {
-  position: relative;
-  z-index: 2;
-  width: 100%;
-  max-width: 660px;
-  display: grid;
-  grid-template-columns: 144px minmax(0, 1fr);
-  align-items: center;
-  gap: 20px;
-}
-
-@media (max-width: 680px) {
-  .vinylGenStage {
-    grid-template-columns: 1fr;
-    justify-items: center;
-  }
-}
-
 .vinylGenPercent {
   font-family: "JetBrains Mono", Consolas, monospace;
-  font-size: 34px;
+  font-size: 32px;
   font-weight: 800;
   line-height: 1;
   letter-spacing: -0.03em;
@@ -1777,11 +3041,11 @@ body {
 }
 
 .vinylGenEq {
-  height: 40px;
+  height: 36px;
   display: flex;
   align-items: flex-end;
-  gap: 4.5px;
-  margin: 10px 0;
+  gap: 4px;
+  margin: 4px 0;
 }
 
 .vinylGenEq span {
@@ -1793,7 +3057,7 @@ body {
 
 @keyframes vsEqBeat {
   0% { height: 14%; opacity: 0.35; }
-  100% { height: var(--h, 92%); opacity: 0.9; }
+  100% { height: var(--h, 92%); opacity: 0.92; }
 }
 
 .vinylGenTrack {
@@ -1882,29 +3146,114 @@ body {
   background: var(--accent-grad);
 }
 
-/* Breeze 快捷表情标签贴纸 */
-.editorStickers {
+/* Breeze 原生语气词可收起浮动选择器（默认收起，仅在支持模式显示） */
+.editorVocalAnchor {
+  position: relative;
   display: inline-flex;
-  align-items: center;
+}
+
+.editorVocalTrigger {
+  gap: 5px !important;
+  padding: 0 11px !important;
+}
+
+.editorVocalTrigger.active,
+:root[data-theme="dark"] .editorVocalTrigger.active {
+  border-color: var(--accent-border) !important;
+  background: var(--accent-soft) !important;
+  color: var(--accent-dark) !important;
+}
+
+.editorVocalChevron {
+  transition: transform 160ms ease;
+}
+
+.editorVocalChevron.open {
+  transform: rotate(180deg);
+}
+
+.editorVocalPopover {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  z-index: 35;
+  width: 288px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel-strong);
+  box-shadow: 0 18px 40px -14px rgba(15, 23, 42, 0.28), var(--inner);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  animation: vsVocalPopIn 160ms var(--vs-smooth);
+}
+
+:root[data-theme="dark"] .editorVocalPopover {
+  background: #1d2635;
+  box-shadow: 0 22px 46px -14px rgba(0, 0, 0, 0.7), var(--inner);
+}
+
+@keyframes vsVocalPopIn {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.editorVocalHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.editorVocalHeader strong {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.editorVocalHeader span {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.editorVocalGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.editorVocalGroup small {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.editorVocalChips {
+  display: flex;
+  flex-wrap: wrap;
   gap: 5px;
 }
 
 .editorStickerChip {
-  height: 28px;
-  padding: 0 9px;
+  height: 27px;
+  padding: 0 10px;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--surface-control);
-  color: var(--muted);
-  font-size: 11px;
+  color: var(--text);
+  font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: transform 150ms var(--vs-spring), border-color 150ms ease, color 150ms ease;
+  transition: transform 150ms var(--vs-spring), border-color 150ms ease, background 150ms ease, color 150ms ease;
 }
 
 .editorStickerChip:hover {
   transform: translateY(-1px);
   border-color: var(--accent-border);
+  background: var(--accent-soft);
   color: var(--accent-dark);
 }
 

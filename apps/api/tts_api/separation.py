@@ -283,6 +283,19 @@ class AudioSeparationJobStore:
                 return job
             return self._save_job(job.model_copy(update=changes))
 
+    def delete_terminal(self, job_id: str) -> dict[str, str]:
+        """Remove one finished audio-separation record without deleting output stems."""
+        with self._lock:
+            jobs = self._load()
+            job = jobs.get(job_id)
+            if job is None:
+                raise KeyError(job_id)
+            if job.status in {AudioSeparationStatus.queued, AudioSeparationStatus.running}:
+                raise RuntimeError("进行中的音频分轨任务不能移除记录。")
+            jobs.pop(job_id, None)
+            self._save(jobs)
+            return {"job_id": job_id}
+
     def _require(self, job_id: str) -> AudioSeparationJobInfo:
         job = self._load().get(job_id)
         if job is None:

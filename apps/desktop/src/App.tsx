@@ -21,6 +21,7 @@ import {
   LogOut,
   Maximize2,
   Mic2,
+  Minimize2,
   Minus,
   Info,
   Pause,
@@ -35,6 +36,7 @@ import {
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  Smile,
   Sparkles,
   Star,
   Moon,
@@ -66,8 +68,10 @@ import {
   createVoice,
   createBatchProject,
   deleteAudioAsset,
+  clearTaskRecords,
   deleteBatchProjectSegmentHistory,
   deleteSpeechJobHistoryRecord,
+  deleteTaskRecord,
   deleteVoice,
   deleteVoiceReference,
   exportVoicePackage,
@@ -125,7 +129,7 @@ import { DoubaoWorkspace } from "./DoubaoWorkspace";
 import { EnhancementWorkspace } from "./EnhancementWorkspace";
 import { MediaSamplerWorkspace, type MediaSamplerVoiceSample } from "./MediaSamplerWorkspace";
 import { LiveOscilloscope } from "./components/LiveOscilloscope";
-import { ModelProvisionPanel } from "./components/ModelProvisionPanel";
+import { SettingsCenterModal } from "./components/SettingsCenterModal";
 import { VinylStageHero } from "./components/VinylStageHero";
 import { SeparationWorkspace } from "./SeparationWorkspace";
 import { RealtimeWorkspace } from "./RealtimeWorkspace";
@@ -192,9 +196,9 @@ import {
   type AccentTheme,
   type AppTheme,
   type CloneMode,
+  type DesktopStorageInfo,
   type DrawCandidate,
   type DrawSession,
-  type ModelProfileDraft,
   type PendingModelSwitch,
   type PrimaryWorkspace,
   type ReferenceAudioEditorState,
@@ -311,6 +315,7 @@ import {
   settingsDraftHasChanges,
   supportsControlPrompt,
   supportsRequestCapability,
+  supportsVocalEventTags,
   taskEventStageLabel,
   taskHasMissingResult,
   taskResultContextLabel,
@@ -364,7 +369,6 @@ export function App() {
   const [voiceCleanApplyMode, setVoiceCleanApplyMode] = useState<"append" | "replace">("append");
   const [voiceCleanTrimSilence, setVoiceCleanTrimSilence] = useState(false);
   const [voiceManagerAudioVersion, setVoiceManagerAudioVersion] = useState(0);
-  const [leftRailTab, setLeftRailTab] = useState<"voices" | "params">("voices");
   const [cloneMode, setCloneMode] = useState<CloneMode>("可控克隆");
   const [input, setInput] = useState("你好，这是 IndexTTS2 的本地桌面软件测试。");
   const [controlPromptDrafts, setControlPromptDrafts] = useState<Record<string, string>>({});
@@ -393,6 +397,11 @@ export function App() {
   const [activeSpeechJob, setActiveSpeechJob] = useState<SpeechJob | null>(null);
   const [activeSpeechContext, setActiveSpeechContext] = useState<{ modelName: string; voiceName: string } | null>(null);
   const [drawMenuOpen, setDrawMenuOpen] = useState(false);
+  const [editorExpanded, setEditorExpanded] = useState(false);
+  const [vocalMenuOpen, setVocalMenuOpen] = useState(false);
+  const [stageSamplePlaying, setStageSamplePlaying] = useState(false);
+  const [stageSampleLoading, setStageSampleLoading] = useState(false);
+  const [stageSampleError, setStageSampleError] = useState<string | null>(null);
   const [drawSession, setDrawSession] = useState<DrawSession | null>(null);
   const [drawCandidates, setDrawCandidates] = useState<DrawCandidate[]>([]);
   const [selectedDrawCandidateId, setSelectedDrawCandidateId] = useState<string | null>(null);
@@ -410,6 +419,10 @@ export function App() {
   const seenResultDateGroupsRef = useRef<Set<string>>(new Set());
   const assetListPanelRef = useRef<HTMLElement | null>(null);
   const assetInspectorRef = useRef<HTMLElement | null>(null);
+  const assetCenterAudioRef = useRef<HTMLAudioElement | null>(null);
+  const assetAutoPlayIdRef = useRef<string | null>(null);
+  const [assetCenterPlayingId, setAssetCenterPlayingId] = useState<string | null>(null);
+  const [assetCenterAudioError, setAssetCenterAudioError] = useState<string | null>(null);
   const ebookInspectorSegmentsRef = useRef<HTMLDivElement | null>(null);
   const [bilibiliHistoryItems, setBilibiliHistoryItems] = useState<BilibiliMediaHistoryItem[]>([]);
   const [remoteTasks, setRemoteTasks] = useState<TaskSummary[]>([]);
@@ -439,6 +452,7 @@ export function App() {
   const [audioAssetPlaying, setAudioAssetPlaying] = useState(false);
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
   const [appSettings, setAppSettings] = useState<AppSettings | null>(null);
+  const [appSettingsLoading, setAppSettingsLoading] = useState(false);
   const [globalLlmSettings, setGlobalLlmSettings] = useState<GlobalLlmSettings>(defaultGlobalLlmSettings);
   const [savedGlobalLlmSettings, setSavedGlobalLlmSettings] = useState<GlobalLlmSettings>(defaultGlobalLlmSettings);
   const [globalLlmLoading, setGlobalLlmLoading] = useState(false);
@@ -453,8 +467,10 @@ export function App() {
   const [scriptRewriteResult, setScriptRewriteResult] = useState<LlmTextTransformResult | null>(null);
   const [scriptRewriteError, setScriptRewriteError] = useState<string | null>(null);
   const [modelInstances, setModelInstances] = useState<ModelInstanceProfile[]>([]);
-  const [modelPackages, setModelPackages] = useState<ModelPackageRecord[]>([]);
-  const [modelProfileDrafts, setModelProfileDrafts] = useState<Record<string, ModelProfileDraft>>({});
+  const [storageInfo, setStorageInfo] = useState<DesktopStorageInfo | null>(null);
+  const [storageActionPending, setStorageActionPending] = useState(false);
+  const [storageMessage, setStorageMessage] = useState<string | null>(null);
+  const [storageError, setStorageError] = useState<string | null>(null);
   const [settingsDraft, setSettingsDraft] = useState<SettingsDraft>(() => createSettingsDraft(null));
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("common");
@@ -480,14 +496,9 @@ export function App() {
   const [settingsMessage, setSettingsMessage] = useState<string | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [checkingModelId, setCheckingModelId] = useState<string | null>(null);
-  const [savingProfileModelId, setSavingProfileModelId] = useState<string | null>(null);
   const [runtimeActionModelId, setRuntimeActionModelId] = useState<string | null>(null);
   const [modelWarmupState, setModelWarmupState] = useState<ModelWarmupState | null>(null);
   const [modelHealthResults, setModelHealthResults] = useState<Record<string, ModelHealthResult>>({});
-  const [modelPackageModelId, setModelPackageModelId] = useState("indextts2");
-  const [modelPackageLabel, setModelPackageLabel] = useState("");
-  const [modelPackageNote, setModelPackageNote] = useState("");
-  const [modelPackageAction, setModelPackageAction] = useState<string | null>(null);
   const [voiceImporting, setVoiceImporting] = useState(false);
   const [voiceImportMenuOpen, setVoiceImportMenuOpen] = useState(false);
   const [referenceAudioEditor, setReferenceAudioEditor] = useState<ReferenceAudioEditorState | null>(null);
@@ -565,6 +576,10 @@ export function App() {
   const [resultWaveformStatus, setResultWaveformStatus] = useState<WaveformStatus>("idle");
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const drawMenuRef = useRef<HTMLDivElement | null>(null);
+  const vocalMenuRef = useRef<HTMLDivElement | null>(null);
+  const targetTextRef = useRef<HTMLTextAreaElement | null>(null);
+  const stageSampleAudioRef = useRef<HTMLAudioElement | null>(null);
+  const stageSampleObjectUrlRef = useRef<string | null>(null);
   const themeTransitionTimerRef = useRef<number | null>(null);
   const audioAssetRef = useRef<HTMLAudioElement | null>(null);
   const samplerVideoPreviewRef = useRef<HTMLVideoElement | null>(null);
@@ -776,6 +791,9 @@ export function App() {
   const effectiveReferenceText = referenceText.trim();
   const needsExtremeReferenceText = cloneModeNeedsReferenceText(cloneMode, selectedModelInfo);
   const showControlPrompt = supportsControlPrompt(selectedModelInfo, cloneMode);
+  const showVocalEventTags = supportsVocalEventTags(selectedModelInfo, cloneMode);
+  const isEditorExpanded = editorExpanded && !loading && drawCandidates.length === 0;
+  const canPlayStageVoiceSample = Boolean(!isDoubao && needsReferenceAudio && hasSelectedVoice && selectedVoiceReference?.referenceAudio);
   const controlPromptContextKey = `${selectedModel}:${cloneMode}`;
   const controlPrompt = controlPromptDrafts[controlPromptContextKey] ?? "";
   const controlPromptPresets = getControlPromptPresets(selectedModelInfo, cloneMode);
@@ -971,39 +989,22 @@ export function App() {
       results: []
     };
   }, [samplerPendingAction, samplerState]);
-  const bilibiliHistoryTasks = useMemo<TaskSummary[]>(() => bilibiliHistoryItems.map((item) => ({
-    id: `bilibili:${item.id}`,
-    source: "bilibili",
-    title: item.title ?? item.itemTitle ?? "B 站媒体下载",
-    status: item.exists ? "completed" : "failed",
-    stage: item.exists ? "downloaded" : "file_missing",
-    progress_percent: item.exists ? 100 : 0,
-    created_at: item.downloadedAt,
-    updated_at: item.downloadedAt,
-    completed_at: item.downloadedAt,
-    error: item.exists ? null : "历史下载文件已不存在。",
-    retryable: !item.exists,
-    cancelable: false,
-    events: [{
-      occurred_at: item.downloadedAt,
-      stage: item.exists ? "downloaded" : "file_missing",
-      message: item.exists ? "媒体下载已完成，可在成果中心继续取样或转写。" : "历史下载记录仍在，但本地媒体文件已不存在。",
-      level: item.exists ? "info" : "error"
-    }],
-    results: []
-  })), [bilibiliHistoryItems]);
   const taskCenterTasks = useMemo(() => {
     const ebookTasks = ebookPrefetchTasks.map(asEbookTaskSummary);
     const allTasks = samplerTask
-      ? [samplerTask, ...bilibiliHistoryTasks, ...ebookTasks, ...remoteTasks]
-      : [...bilibiliHistoryTasks, ...ebookTasks, ...remoteTasks];
+      ? [samplerTask, ...ebookTasks, ...remoteTasks]
+      : [...ebookTasks, ...remoteTasks];
     return [...allTasks].sort((left, right) => Date.parse(right.updated_at) - Date.parse(left.updated_at));
-  }, [bilibiliHistoryTasks, ebookPrefetchTasks, remoteTasks, samplerTask]);
+  }, [ebookPrefetchTasks, remoteTasks, samplerTask]);
   const taskCenterResults = useMemo<TaskCenterResult[]>(() => {
     const results: TaskCenterResult[] = [];
     const representedFilePaths = new Set<string>();
     for (const task of taskCenterTasks) {
       for (const result of task.results ?? []) {
+        // 已手动删除的实体文件不再在成果中心留死尸，避免成果库出现灰色空壳。
+        if (result.file_path && !result.exists) {
+          continue;
+        }
         if (result.file_path) {
           representedFilePaths.add(result.file_path);
         }
@@ -1048,6 +1049,9 @@ export function App() {
       });
     }
     for (const item of bilibiliHistoryItems) {
+      if (!item.exists) {
+        continue;
+      }
       results.push({
         id: `bilibili:${item.id}`,
         kind: "video",
@@ -1083,6 +1087,7 @@ export function App() {
         || (taskCenterResultFilter === "audio_family" && ["audio", "enhancement", "separation"].includes(result.kind))
         || (taskCenterResultFilter === "ebook" && result.kind === "ebook")
         || (taskCenterResultFilter === "documents" && ["transcript", "subtitle", "alignment"].includes(result.kind))
+        || (taskCenterResultFilter === "media_ebooks" && ["video", "ebook"].includes(result.kind))
         || (taskCenterResultFilter === "media" && ["audio", "enhancement", "separation", "video"].includes(result.kind));
       if (!matchesKind) {
         return false;
@@ -1264,22 +1269,42 @@ export function App() {
     || taskCenterStatusFilter !== "all"
     || taskCenterTaskSourceFilter !== "all"
   );
-  const clearableSpeechTasks = useMemo(
-    () => remoteTasks.filter(
-      (task) => ["speech", "realtime"].includes(task.source)
-        && ["succeeded", "failed", "cancelled"].includes(task.status)
-    ),
-    [remoteTasks]
+  const isTaskDeletable = (task: TaskSummary) =>
+    task.source !== "bilibili"
+    && !["queued", "running", "cancelling", "processing", "pending"].includes(task.status);
+  const clearableTasks = useMemo(
+    () => taskCenterTasks.filter(isTaskDeletable),
+    [taskCenterTasks]
   );
-  const visibleClearableSpeechTasks = useMemo(
-    () => visibleTaskCenterTasks.filter(
-      (task) => ["speech", "realtime"].includes(task.source)
-        && ["succeeded", "failed", "cancelled"].includes(task.status)
-    ),
+  const visibleClearableTasks = useMemo(
+    () => visibleTaskCenterTasks.filter(isTaskDeletable),
     [visibleTaskCenterTasks]
   );
-  const taskHistoryClearCandidates = taskCenterFiltersActive ? visibleClearableSpeechTasks : clearableSpeechTasks;
+  const taskHistoryClearCandidates = taskCenterFiltersActive ? visibleClearableTasks : clearableTasks;
   const taskHistoryClearScopeLabel = taskCenterFiltersActive ? "当前筛选" : "全部已结束";
+
+  useEffect(() => {
+    setAssetCenterAudioError(null);
+    const activeId = selectedTaskResult?.id ?? null;
+    if (!activeId) {
+      setAssetCenterPlayingId(null);
+      return;
+    }
+    if (assetAutoPlayIdRef.current === activeId) {
+      assetAutoPlayIdRef.current = null;
+      const frame = window.requestAnimationFrame(() => {
+        const audio = assetCenterAudioRef.current;
+        if (!audio) return;
+        audio.currentTime = 0;
+        void audio.play().catch((err) => {
+          setAssetCenterPlayingId(null);
+          setAssetCenterAudioError(err instanceof Error ? `无法播放：${err.message}` : "该音频暂无法在软件内播放。");
+        });
+      });
+      return () => window.cancelAnimationFrame(frame);
+    }
+    setAssetCenterPlayingId((current) => (current === activeId ? current : null));
+  }, [selectedTaskResult?.id]);
   const visibleAudioAssets = useMemo(() => {
     const search = audioLibrarySearch.trim().toLocaleLowerCase();
     return audioAssets.filter((asset) => {
@@ -1487,7 +1512,6 @@ export function App() {
         loadVoices(),
         loadSystemStatus(),
         loadModelInstances(),
-        loadModelPackages(),
         loadTaskSummaries(),
         loadDoubaoState()
       ]);
@@ -1764,7 +1788,6 @@ export function App() {
         loadSystemStatus(),
         loadAppSettings(),
         loadModelInstances(),
-        loadModelPackages(),
         loadTaskSummaries(),
         loadDoubaoState()
       ]);
@@ -3060,12 +3083,111 @@ export function App() {
   }
 
   async function loadAppSettings() {
+    setAppSettingsLoading(true);
     try {
       const loadedSettings = await fetchAppSettings();
       setAppSettings(loadedSettings);
       setSettingsDraft(createSettingsDraft(loadedSettings));
     } catch (err) {
       setBackendError(err instanceof Error ? `设置读取失败：${err.message}` : "设置读取失败，请稍后重试。");
+    } finally {
+      setAppSettingsLoading(false);
+    }
+  }
+
+  async function loadStorageInfo() {
+    if (!window.desktopStorage?.getInfo) {
+      return;
+    }
+    try {
+      const info = await window.desktopStorage.getInfo();
+      setStorageInfo(info);
+    } catch {
+      // Non-fatal: fallback to backend appSettings.storage_root
+    }
+  }
+
+  async function onChooseUnifiedStorageRoot() {
+    if (!window.desktopStorage?.chooseRoot) {
+      setStorageError("请在桌面软件中更换统一存储目录。");
+      return;
+    }
+    setStorageActionPending(true);
+    setStorageError(null);
+    setStorageMessage(null);
+    try {
+      const result = await window.desktopStorage.chooseRoot();
+      if (result.data) {
+        setStorageInfo(result.data);
+      }
+      if (result.cancelled) {
+        return;
+      }
+      if (!result.success) {
+        setStorageError(result.error ?? "无法设置新的统一存储目录。");
+        return;
+      }
+      if (result.data?.pendingRestartRoot) {
+        setStorageMessage(`已设置新目录 ${result.data.pendingRestartRoot}，重启软件后生效。`);
+      } else {
+        setStorageMessage("所选目录与当前统一存储目录相同，无需重启。");
+      }
+    } catch (err) {
+      setStorageError(err instanceof Error ? err.message : "更换统一存储目录失败。");
+    } finally {
+      setStorageActionPending(false);
+    }
+  }
+
+  async function onResetUnifiedStorageRoot() {
+    if (!window.desktopStorage?.resetDefault) {
+      return;
+    }
+    setStorageActionPending(true);
+    setStorageError(null);
+    setStorageMessage(null);
+    try {
+      const result = await window.desktopStorage.resetDefault();
+      if (result.data) {
+        setStorageInfo(result.data);
+      }
+      if (!result.success) {
+        setStorageError(result.error ?? "无法恢复默认存储目录。");
+        return;
+      }
+      setStorageMessage(
+        result.data?.pendingRestartRoot
+          ? `已恢复默认存储目录 ${result.data.defaultRoot}，重启软件后生效。`
+          : "当前已使用默认统一存储目录。"
+      );
+    } catch (err) {
+      setStorageError(err instanceof Error ? err.message : "恢复默认存储目录失败。");
+    } finally {
+      setStorageActionPending(false);
+    }
+  }
+
+  async function onRelaunchAppForStorage() {
+    if (!window.desktopStorage?.relaunch) {
+      return;
+    }
+    if (settingsDirty || globalLlmDirty) {
+      const confirmed = await requestConfirmation({
+        title: "直接重启软件？",
+        message: "设置中心里还有未保存的修改。是否放弃这些修改并立即重启以启用新的统一存储目录？",
+        confirmLabel: "立即重启",
+        tone: "danger"
+      });
+      if (!confirmed) {
+        return;
+      }
+    }
+    setStorageActionPending(true);
+    try {
+      await window.desktopStorage.relaunch();
+    } catch (err) {
+      setStorageError(err instanceof Error ? err.message : "自动重启失败，请手动关闭并重新打开软件。");
+      setStorageActionPending(false);
     }
   }
 
@@ -3073,13 +3195,6 @@ export function App() {
     try {
       const instances = await fetchModelInstances();
       setModelInstances(instances);
-      setModelProfileDrafts((drafts) => {
-        const next: Record<string, ModelProfileDraft> = {};
-        for (const instance of instances) {
-          next[instance.model_id] = drafts[instance.model_id] ?? createModelProfileDraft(instance);
-        }
-        return next;
-      });
       const untestedEnabledInstances = instances.filter((instance) => instance.enabled && instance.status === "untested");
       if (untestedEnabledInstances.length > 0 && !startupModelHealthCheckedRef.current) {
         startupModelHealthCheckedRef.current = true;
@@ -3095,27 +3210,10 @@ export function App() {
         });
         const refreshedInstances = await fetchModelInstances();
         setModelInstances(refreshedInstances);
-        setModelProfileDrafts((drafts) => {
-          const next: Record<string, ModelProfileDraft> = {};
-          for (const instance of refreshedInstances) {
-            next[instance.model_id] = drafts[instance.model_id] ?? createModelProfileDraft(instance);
-          }
-          return next;
-        });
       }
     } catch (err) {
       if (settingsOpen) {
         setSettingsError(err instanceof Error ? `模型状态读取失败：${err.message}` : "模型状态读取失败，请稍后重试。");
-      }
-    }
-  }
-
-  async function loadModelPackages() {
-    try {
-      setModelPackages(await fetchModelPackages());
-    } catch (err) {
-      if (settingsOpen) {
-        setSettingsError(err instanceof Error ? `模型包读取失败：${err.message}` : "模型包读取失败，请稍后重试。");
       }
     }
   }
@@ -3232,17 +3330,66 @@ export function App() {
     }
   }
 
-  function openAudioLibrary(selectedResultId?: string | null) {
+  function openAudioLibrary(selectedResultId?: string | null, autoPlay = false) {
     setAudioLibraryError(null);
     setAudioLibraryMessage(null);
     setTaskCenterError(null);
     setTaskCenterMessage(null);
+    setAssetCenterAudioError(null);
+    if (selectedResultId && autoPlay) {
+      assetAutoPlayIdRef.current = selectedResultId;
+    } else {
+      assetAutoPlayIdRef.current = null;
+    }
     setSelectedTaskResultId(selectedResultId ?? null);
     selectWorkspace("assets");
     void loadTaskSummaries();
     void loadBatchProjects();
     void loadAudioAssets();
     void loadBilibiliHistory();
+  }
+
+  async function onToggleAssetResultPlayback(target: TaskCenterResult) {
+    if (!target.url || !target.exists) {
+      setAssetCenterAudioError("该成果没有可直接试听的本地音频。");
+      return;
+    }
+    setAssetCenterAudioError(null);
+    if (selectedTaskResult?.id === target.id && assetCenterAudioRef.current) {
+      const audio = assetCenterAudioRef.current;
+      if (audio.paused) {
+        try {
+          await audio.play();
+        } catch (err) {
+          setAssetCenterPlayingId(null);
+          setAssetCenterAudioError(err instanceof Error ? `无法播放：${err.message}` : "该音频暂无法在软件内播放。");
+        }
+      } else {
+        audio.pause();
+      }
+      return;
+    }
+    assetAutoPlayIdRef.current = target.id;
+    setSelectedTaskResultId(target.id);
+  }
+
+  async function onCopyTaskResultText(target: TaskCenterResult) {
+    if (!target.text) {
+      setTaskCenterError("该成果没有可复制的文本内容。");
+      return;
+    }
+    try {
+      if (window.desktopClipboard?.writeText) {
+        await window.desktopClipboard.writeText(target.text);
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(target.text);
+      } else {
+        throw new Error("当前环境不支持写入剪贴板。");
+      }
+      setTaskCenterMessage(`已复制「${target.file_name}」的文本内容。`);
+    } catch (err) {
+      setTaskCenterError(err instanceof Error ? err.message : "复制文本失败");
+    }
   }
 
   async function onOpenAudioAsset(asset: AudioAsset) {
@@ -3970,11 +4117,14 @@ export function App() {
     setSettingsDraft(createSettingsDraft(appSettings));
     settingsNavigationTargetRef.current = null;
     setSettingsSection("common");
+    void loadStorageInfo();
+    void loadAppSettings();
     void loadGlobalLlmSettings();
     setSettingsError(null);
     setSettingsMessage(null);
+    setStorageError(null);
+    setStorageMessage(null);
     void loadModelInstances();
-    void loadModelPackages();
     setSettingsOpen(true);
   }
 
@@ -4001,8 +4151,11 @@ export function App() {
 
   function restoreSettingsDraft() {
     setSettingsDraft(createSettingsDraft(appSettings));
+    setGlobalLlmSettings(savedGlobalLlmSettings);
+    setGlobalLlmError(null);
+    setGlobalLlmMessage(null);
     setSettingsError(null);
-    setSettingsMessage("已恢复上次保存的设置。");
+    setSettingsMessage("已还原上次保存的设置。");
   }
 
   function navigateSettingsSection(section: SettingsSection, targetSelector?: string) {
@@ -4112,6 +4265,11 @@ export function App() {
   }
 
   async function onSaveSettings() {
+    if (!settingsDirty && globalLlmDirty) {
+      await onSaveGlobalLlmSettings();
+      return;
+    }
+
     if (!settingsDraft.api_host.trim()) {
       setSettingsError("监听地址不能为空");
       return;
@@ -4142,12 +4300,7 @@ export function App() {
         indextts2_idle_timeout_seconds: idleTimeouts[0],
         local_api_idle_timeout_seconds: idleTimeouts[1],
         asr_backend: settingsDraft.asr_backend,
-        audio_enhancement_python: settingsDraft.audio_enhancement_python.trim(),
         audio_enhancement_device: settingsDraft.audio_enhancement_device,
-        deepfilternet3_root: settingsDraft.deepfilternet3_root.trim(),
-        mossformer2_se_root: settingsDraft.mossformer2_se_root.trim(),
-        audio_separation_python: settingsDraft.audio_separation_python.trim(),
-        audio_separation_root: settingsDraft.audio_separation_root.trim(),
         audio_separation_device: settingsDraft.audio_separation_device,
         default_model_id: settingsDraft.default_model_id,
         prewarm_default_model_on_startup: settingsDraft.prewarm_default_model_on_startup
@@ -4157,10 +4310,12 @@ export function App() {
       if (localModels.some((model) => model.id === savedSettings.default_model_id)) {
         setSelectedModel(savedSettings.default_model_id);
       }
-      setSettingsMessage("设置已保存");
+      if (globalLlmDirty) {
+        await onSaveGlobalLlmSettings();
+      }
+      setSettingsMessage(globalLlmDirty ? "常规设置与 AI 文本助手配置均已保存" : "设置已保存");
       void loadSystemStatus();
       void loadModelInstances();
-      void loadModelPackages();
     } catch (err) {
       setSettingsError(err instanceof Error ? err.message : "保存失败");
     } finally {
@@ -4213,7 +4368,7 @@ export function App() {
       const importedSettings = await importSettingsBackup(backup);
       setAppSettings(importedSettings);
       setSettingsDraft(createSettingsDraft(importedSettings));
-      await Promise.all([loadModelInstances(), loadModelPackages(), loadSystemStatus()]);
+      await Promise.all([loadModelInstances(), loadSystemStatus()]);
       setSettingsMessage(`已导入设置备份：${selectedBackup.path}。如修改了 API 地址或端口，请重启软件。`);
     } catch (err) {
       setSettingsError(err instanceof Error ? err.message : "导入设置备份失败");
@@ -4238,83 +4393,6 @@ export function App() {
     }
   }
 
-  async function chooseDirectoryForSetting(field: "indextts2_root" | "voxcpm2_root" | "breeze_tts2_root" | "deepfilternet3_root" | "mossformer2_se_root" | "audio_separation_root") {
-    if (!window.desktopFiles?.selectDirectory) {
-      setSettingsError("当前预览环境不支持选择目录");
-      return;
-    }
-    setSettingsError(null);
-    try {
-      const directoryPath = await window.desktopFiles.selectDirectory();
-      if (!directoryPath) {
-        return;
-      }
-      setSettingsDraft((draft) => ({ ...draft, [field]: directoryPath }));
-    } catch (err) {
-      setSettingsError(err instanceof Error ? err.message : "选择目录失败");
-    }
-  }
-
-  async function chooseModelInstanceDirectory(instance: ModelInstanceProfile) {
-    if (!window.desktopFiles?.selectDirectory) {
-      setSettingsError("当前预览环境不支持选择目录");
-      return;
-    }
-    setSettingsError(null);
-    try {
-      const directoryPath = await window.desktopFiles.selectDirectory();
-      if (!directoryPath) {
-        return;
-      }
-      const updated = await updateModelInstance(instance.model_id, { root_path: directoryPath });
-      setModelInstances((items) => items.map((item) => (item.model_id === updated.model_id ? updated : item)));
-      const health = await checkModelInstance(updated.model_id);
-      setModelHealthResults((results) => ({ ...results, [updated.model_id]: health }));
-      await loadModelInstances();
-      if (health.status !== "ready") {
-        setSettingsError(health.repair_hint ?? "模型目录检查未通过，请重新选择完整的模型包目录。");
-      }
-      void loadModelPackages();
-    } catch (err) {
-      setSettingsError(err instanceof Error ? err.message : "选择目录失败");
-    }
-  }
-
-  function updateModelProfileDraft(modelId: string, values: Partial<ModelProfileDraft>) {
-    setModelProfileDrafts((drafts) => ({
-      ...drafts,
-      [modelId]: {
-        package_label: drafts[modelId]?.package_label ?? "",
-        user_note: drafts[modelId]?.user_note ?? "",
-        ...values
-      }
-    }));
-  }
-
-  async function onSaveModelProfile(instance: ModelInstanceProfile) {
-    const draft = modelProfileDrafts[instance.model_id] ?? createModelProfileDraft(instance);
-    setSavingProfileModelId(instance.model_id);
-    setSettingsError(null);
-    setSettingsMessage(null);
-    try {
-      const updated = await updateModelInstance(instance.model_id, {
-        package_label: draft.package_label.trim() || null,
-        user_note: draft.user_note.trim() || null
-      });
-      setModelInstances((items) => items.map((item) => (item.model_id === updated.model_id ? updated : item)));
-      setModelProfileDrafts((drafts) => ({
-        ...drafts,
-        [updated.model_id]: createModelProfileDraft(updated)
-      }));
-      setSettingsMessage(`${updated.display_name} 档案已保存`);
-      void loadModelPackages();
-    } catch (err) {
-      setSettingsError(err instanceof Error ? err.message : "保存模型档案失败");
-    } finally {
-      setSavingProfileModelId(null);
-    }
-  }
-
   async function onCheckModelInstance(instance: ModelInstanceProfile) {
     setCheckingModelId(instance.model_id);
     setSettingsError(null);
@@ -4336,86 +4414,6 @@ export function App() {
       setModelInstances((items) => items.map((item) => (item.model_id === updated.model_id ? updated : item)));
     } catch (err) {
       setSettingsError(err instanceof Error ? err.message : "切换模型状态失败");
-    }
-  }
-
-  async function onRegisterModelPackage(source: "directory" | "archive") {
-    const desktopFiles = window.desktopFiles;
-    if (!desktopFiles) {
-      setSettingsError("请在桌面软件中登记模型包");
-      return;
-    }
-    if (source === "archive" && !desktopFiles.selectModelArchive) {
-      setSettingsError("当前预览环境不支持选择模型压缩包");
-      return;
-    }
-    setModelPackageAction(`register-${source}`);
-    setSettingsError(null);
-    setSettingsMessage(null);
-    try {
-      const selectedPath = source === "directory"
-        ? await desktopFiles.selectDirectory()
-        : await desktopFiles.selectModelArchive();
-      if (!selectedPath) {
-        return;
-      }
-      const registered = await registerModelPackage({
-        model_id: modelPackageModelId,
-        path: selectedPath,
-        package_label: modelPackageLabel.trim() || null,
-        user_note: modelPackageNote.trim() || null
-      });
-      setModelPackageLabel("");
-      setModelPackageNote("");
-      await loadModelPackages();
-      setSettingsMessage(`${registered.path} 已登记为 ${modelPackageStateLabel(registered.state)}。`);
-    } catch (err) {
-      setSettingsError(err instanceof Error ? err.message : "登记模型包失败");
-    } finally {
-      setModelPackageAction(null);
-    }
-  }
-
-  async function onInspectModelPackage(modelPackage: ModelPackageRecord) {
-    setModelPackageAction(`inspect-${modelPackage.id}`);
-    setSettingsError(null);
-    try {
-      const inspected = await inspectModelPackage(modelPackage.id);
-      setModelPackages((items) => items.map((item) => (item.id === inspected.id ? inspected : item)));
-      setSettingsMessage(`${modelPackage.path} 已完成只读预检。`);
-    } catch (err) {
-      setSettingsError(err instanceof Error ? err.message : "模型包预检失败");
-    } finally {
-      setModelPackageAction(null);
-    }
-  }
-
-  async function onActivateModelPackage(modelPackage: ModelPackageRecord) {
-    setModelPackageAction(`activate-${modelPackage.id}`);
-    setSettingsError(null);
-    setSettingsMessage(null);
-    try {
-      const activated = await activateModelPackage(modelPackage.id);
-      await Promise.all([loadModelPackages(), loadModelInstances(), loadSystemStatus()]);
-      setSettingsMessage(`${activated.instance.display_name} 已切换到稳定包：${activated.package.path}`);
-    } catch (err) {
-      setSettingsError(err instanceof Error ? err.message : "切换稳定模型包失败");
-    } finally {
-      setModelPackageAction(null);
-    }
-  }
-
-  async function onArchiveModelPackage(modelPackage: ModelPackageRecord) {
-    setModelPackageAction(`archive-${modelPackage.id}`);
-    setSettingsError(null);
-    try {
-      const updated = await updateModelPackage(modelPackage.id, { state: "archived" });
-      setModelPackages((items) => items.map((item) => (item.id === updated.id ? updated : item)));
-      setSettingsMessage(`已归档模型包：${modelPackage.path}`);
-    } catch (err) {
-      setSettingsError(err instanceof Error ? err.message : "归档模型包失败");
-    } finally {
-      setModelPackageAction(null);
     }
   }
 
@@ -4613,38 +4611,6 @@ export function App() {
     // another resident worker, while an equally consequential preheat could
     // start without any explanation.
     setPendingModelSwitch({ targetModelId, loadedModelIds });
-  }
-
-  async function chooseAudioEnhancementPython() {
-    if (!window.desktopFiles?.selectPythonExecutable) {
-      setSettingsError("当前预览环境不支持选择 Python 运行时");
-      return;
-    }
-    setSettingsError(null);
-    try {
-      const pythonPath = await window.desktopFiles.selectPythonExecutable();
-      if (pythonPath) {
-        setSettingsDraft((draft) => ({ ...draft, audio_enhancement_python: pythonPath }));
-      }
-    } catch (err) {
-      setSettingsError(err instanceof Error ? err.message : "选择 Python 运行时失败");
-    }
-  }
-
-  async function chooseAudioSeparationPython() {
-    if (!window.desktopFiles?.selectPythonExecutable) {
-      setSettingsError("当前预览环境不支持选择 Python 运行时");
-      return;
-    }
-    setSettingsError(null);
-    try {
-      const pythonPath = await window.desktopFiles.selectPythonExecutable();
-      if (pythonPath) {
-        setSettingsDraft((draft) => ({ ...draft, audio_separation_python: pythonPath }));
-      }
-    } catch (err) {
-      setSettingsError(err instanceof Error ? err.message : "选择 Python 运行时失败");
-    }
   }
 
   function confirmModelSwitch() {
@@ -5093,7 +5059,7 @@ export function App() {
   function openTaskHistoryClearConfirm() {
     const targetIds = taskHistoryClearCandidates.map((task) => task.id);
     if (targetIds.length === 0) {
-      setTaskCenterMessage(taskCenterFiltersActive ? "当前筛选中没有可清理的已结束单句任务。" : "没有可清理的已结束单句任务。");
+      setTaskCenterMessage(taskCenterFiltersActive ? "当前筛选中没有可清理的已结束任务。" : "没有可清理的已结束任务。");
       return;
     }
     setTaskCenterError(null);
@@ -5123,30 +5089,20 @@ export function App() {
     setTaskCenterAction("clear-history");
     setTaskCenterError(null);
     setTaskCenterMessage(null);
-    const removedIds: string[] = [];
-    let removedLogs = 0;
-    let failed = 0;
     try {
-      for (const taskId of targetIds) {
-        try {
-          const result = await deleteSpeechJobHistoryRecord(taskId);
-          removedIds.push(taskId);
-          removedLogs += result.removed_logs;
-        } catch {
-          failed += 1;
-        }
-      }
-      const removedIdSet = new Set(removedIds);
+      const outcome = await clearTaskRecords(targetIds);
+      const removedIdSet = new Set(outcome.removed_ids);
       setRemoteTasks((tasks) => tasks.filter((task) => !removedIdSet.has(task.id)));
+      setEbookPrefetchTasks((tasks) => tasks.filter((task) => !removedIdSet.has(`ebook:${task.taskId}`)));
       closeTaskHistoryClearConfirm();
-      await loadTaskSummaries();
+      await Promise.all([loadTaskSummaries(), loadBatchProjects(), loadAudioAssets()]);
       setTaskCenterMessage(
-        failed > 0
-          ? `已清理 ${removedIds.length} 条记录和 ${removedLogs} 份诊断日志，另有 ${failed} 条未能清理；生成音频仍保留。`
-          : `已清理 ${removedIds.length} 条记录和 ${removedLogs} 份诊断日志；生成音频仍保留在输出目录。`
+        outcome.skipped_tasks > 0
+          ? `已清理 ${outcome.removed_tasks} 条任务记录（含 ${outcome.removed_logs} 份日志），另有 ${outcome.skipped_tasks} 条进行中或已不存在；成果中心里的音频与文件已完整保留。`
+          : `已清理 ${outcome.removed_tasks} 条任务记录（含 ${outcome.removed_logs} 份日志）；成果中心里的音频与文件已完整保留。`
       );
     } catch (err) {
-      setTaskCenterError(err instanceof Error ? err.message : "清理生成历史失败");
+      setTaskCenterError(err instanceof Error ? err.message : "清理任务记录失败");
     } finally {
       setTaskCenterAction(null);
     }
@@ -5155,7 +5111,7 @@ export function App() {
   async function onDeleteTaskHistoryRecord(task: TaskSummary) {
     if (!await requestConfirmation({
       title: "删除任务记录？",
-      message: `将删除“${task.title}”的任务记录和诊断日志，生成音频仍会保留。`,
+      message: `将删除“${displayTaskTitle(task.title)}”的任务记录与诊断日志。已生成的音频与输出文件会完整保留在成果中心，不会被删除。`,
       confirmLabel: "删除记录",
       tone: "danger"
     })) {
@@ -5165,10 +5121,14 @@ export function App() {
     setTaskCenterError(null);
     setTaskCenterMessage(null);
     try {
-      const result = await deleteSpeechJobHistoryRecord(task.id);
+      const result = await deleteTaskRecord(task.id);
       setRemoteTasks((tasks) => tasks.filter((item) => item.id !== task.id));
-      await loadTaskSummaries();
-      setTaskCenterMessage(`已删除任务记录${result.removed_logs ? "和诊断日志" : ""}；生成音频仍保留。`);
+      if (task.id.startsWith("ebook:")) {
+        const rawId = task.id.replace(/^ebook:/, "");
+        setEbookPrefetchTasks((tasks) => tasks.filter((item) => item.taskId !== rawId));
+      }
+      await Promise.all([loadTaskSummaries(), loadBatchProjects(), loadAudioAssets()]);
+      setTaskCenterMessage(`已删除任务记录${result.removed_logs ? "和诊断日志" : ""}；成果中心里的文件仍完整保留。`);
     } catch (err) {
       setTaskCenterError(err instanceof Error ? err.message : "删除任务记录失败");
     } finally {
@@ -5450,6 +5410,32 @@ export function App() {
       }
       return;
     }
+    if (!result.asset && ["transcript", "subtitle", "alignment"].includes(result.kind) && result.task_id) {
+      const confirmed = await requestConfirmation({
+        title: "移除成果记录？",
+        message: `将移除“${result.file_name}”对应的转写/对齐记录，不会删除你的原始音视频文件。`,
+        confirmLabel: "移除记录",
+        tone: "danger"
+      });
+      if (!confirmed) {
+        return;
+      }
+      setTaskCenterAction(`delete-result-${result.id}`);
+      setTaskCenterError(null);
+      try {
+        await deleteTaskRecord(result.task_id);
+        setRemoteTasks((tasks) => tasks.filter((task) => task.id !== result.task_id));
+        setSelectedTaskResultIds((ids) => ids.filter((id) => id !== result.id));
+        if (selectedTaskResultId === result.id) setSelectedTaskResultId(null);
+        await loadTaskSummaries();
+        setTaskCenterMessage(`已移除记录：${result.file_name}。`);
+      } catch (err) {
+        setTaskCenterError(err instanceof Error ? err.message : "移除记录失败");
+      } finally {
+        setTaskCenterAction(null);
+      }
+      return;
+    }
     if (!result.asset) {
       setTaskCenterError("该结果不是受监控输出目录中的音频文件，暂不能从这里删除实体文件。");
       return;
@@ -5467,6 +5453,8 @@ export function App() {
     setTaskCenterError(null);
     try {
       audioAssetRef.current?.pause();
+      assetCenterAudioRef.current?.pause();
+      setAssetCenterPlayingId(null);
       await deleteAudioAsset(result.asset.asset_id);
       setAudioAssets((current) => current.filter((asset) => asset.asset_id !== result.asset?.asset_id));
       setSelectedTaskResultIds((ids) => ids.filter((id) => id !== result.id));
@@ -5524,8 +5512,11 @@ export function App() {
   async function onBatchDeleteTaskResults() {
     const audioResults = selectedTaskResults.filter((result) => result.asset);
     const historyResults = selectedTaskResults.filter((result) => result.bilibili_history_id);
-    if (!audioResults.length && !historyResults.length) {
-      setTaskCenterError("所选结果没有可清理的本地文件或 B 站下载记录。");
+    const documentResults = selectedTaskResults.filter(
+      (result) => !result.asset && !result.bilibili_history_id && ["transcript", "subtitle", "alignment"].includes(result.kind) && result.task_id
+    );
+    if (!audioResults.length && !historyResults.length && !documentResults.length) {
+      setTaskCenterError("所选成果没有可清理的文件或记录。");
       return;
     }
     const bridge = historyResults.length ? window.desktopBilibiliSampler : null;
@@ -5535,6 +5526,7 @@ export function App() {
     }
     const warning = [
       audioResults.length ? `删除 ${audioResults.length} 个本地音频文件` : "",
+      documentResults.length ? `移除 ${documentResults.length} 条转写/对齐记录` : "",
       historyResults.length ? `移除 ${historyResults.length} 条 B 站下载记录（MP4 文件保留）` : ""
     ].filter(Boolean).join("；");
     if (!await requestConfirmation({
@@ -5548,11 +5540,19 @@ export function App() {
     setTaskCenterAction("batch-delete");
     setTaskCenterError(null);
     let removedAudioCount = 0;
+    let removedDocCount = 0;
     let removedHistoryCount = 0;
     try {
+      assetCenterAudioRef.current?.pause();
+      setAssetCenterPlayingId(null);
       for (const result of audioResults) {
         await deleteAudioAsset(result.asset!.asset_id);
         removedAudioCount += 1;
+      }
+      if (documentResults.length > 0) {
+        const docTaskIds = [...new Set(documentResults.map((result) => result.task_id))];
+        const outcome = await clearTaskRecords(docTaskIds);
+        removedDocCount = outcome.removed_tasks;
       }
       for (const result of historyResults) {
         const response = await bridge!.removeHistory(result.bilibili_history_id!);
@@ -5573,6 +5573,7 @@ export function App() {
       await Promise.all([loadTaskSummaries(), loadAudioAssets(), loadBilibiliHistory()]);
       const removedSummary = [
         removedAudioCount ? `${removedAudioCount} 个本地音频文件` : "",
+        removedDocCount ? `${removedDocCount} 条转写/对齐记录` : "",
         removedHistoryCount ? `${removedHistoryCount} 条 B 站下载记录` : ""
       ].filter(Boolean).join("、");
       const reason = err instanceof Error ? err.message : "批量清理失败";
@@ -5582,11 +5583,119 @@ export function App() {
     }
   }
 
+  const stopStageSamplePreview = useCallback(() => {
+    const player = stageSampleAudioRef.current;
+    if (player) {
+      player.onplay = null;
+      player.onpause = null;
+      player.onended = null;
+      player.onerror = null;
+      player.pause();
+      player.src = "";
+      stageSampleAudioRef.current = null;
+    }
+    if (stageSampleObjectUrlRef.current) {
+      URL.revokeObjectURL(stageSampleObjectUrlRef.current);
+      stageSampleObjectUrlRef.current = null;
+    }
+    setStageSamplePlaying(false);
+    setStageSampleLoading(false);
+  }, []);
+
+  async function toggleStageSamplePlayback() {
+    if (stageSampleAudioRef.current && !stageSampleAudioRef.current.paused) {
+      stopStageSamplePreview();
+      return;
+    }
+    if (!hasSelectedVoice || !selectedVoiceReference?.referenceAudio) {
+      return;
+    }
+    if (audioRef.current && !audioRef.current.paused) {
+      audioRef.current.pause();
+      setIsPlaying(false);
+    }
+    stopStageSamplePreview();
+    setStageSampleLoading(true);
+    setStageSampleError(null);
+    try {
+      let sourceUrl: string | null = null;
+      let ownsObjectUrl = false;
+      const streamUrl = toVoiceReferenceAudioUrl(selectedVoiceInfo.id, selectedVoiceReference.id, voiceManagerAudioVersion);
+      try {
+        const response = await fetch(streamUrl);
+        if (response.ok) {
+          const buffer = await response.arrayBuffer();
+          sourceUrl = URL.createObjectURL(new Blob([buffer], { type: getAudioMimeType(selectedVoiceReference.referenceAudio) }));
+          ownsObjectUrl = true;
+        }
+      } catch {
+        // Fall back to Electron desktop file bridge if local HTTP stream is unavailable.
+      }
+      if (!sourceUrl) {
+        const readAudio = selectedVoiceReference.referenceAudioManaged
+          ? window.desktopFiles?.readManagedReferenceAudio
+          : window.desktopFiles?.readSelectedAudio;
+        if (!readAudio) {
+          throw new Error("无法读取当前角色的样音文件，请确认音频文件仍存在。");
+        }
+        const audioBytes = await readAudio(selectedVoiceReference.referenceAudio);
+        const buffer = new Uint8Array(audioBytes).buffer;
+        sourceUrl = URL.createObjectURL(new Blob([buffer], { type: getAudioMimeType(selectedVoiceReference.referenceAudio) }));
+        ownsObjectUrl = true;
+      }
+      const player = new Audio(sourceUrl);
+      stageSampleAudioRef.current = player;
+      stageSampleObjectUrlRef.current = ownsObjectUrl ? sourceUrl : null;
+      player.onplay = () => {
+        setStageSampleLoading(false);
+        setStageSamplePlaying(true);
+      };
+      player.onpause = () => {
+        setStageSamplePlaying(false);
+      };
+      player.onended = () => {
+        stopStageSamplePreview();
+      };
+      player.onerror = () => {
+        stopStageSamplePreview();
+        setStageSampleError("无法播放该角色样音，请检查参考音频格式或前往音色库管理修复。");
+      };
+      await player.play();
+    } catch (sampleError) {
+      stopStageSamplePreview();
+      setStageSampleError(sampleError instanceof Error ? sampleError.message : "角色样音试听失败。");
+    }
+  }
+
+  function insertVocalEventTag(tag: string) {
+    const textarea = targetTextRef.current;
+    if (textarea) {
+      const start = textarea.selectionStart ?? input.length;
+      const end = textarea.selectionEnd ?? input.length;
+      const before = input.slice(0, start);
+      const after = input.slice(end);
+      const needsLeadingSpace = before.length > 0 && !/\s$/.test(before) && /^[a-zA-Z(]/.test(tag);
+      const inserted = `${needsLeadingSpace ? " " : ""}${tag}`;
+      const nextValue = `${before}${inserted}${after}`;
+      const nextCaret = before.length + inserted.length;
+      setInput(nextValue);
+      setVocalMenuOpen(false);
+      window.requestAnimationFrame(() => {
+        textarea.focus();
+        textarea.setSelectionRange(nextCaret, nextCaret);
+      });
+      return;
+    }
+    setInput((prev) => `${prev}${prev.endsWith(" ") || prev.length === 0 ? "" : " "}${tag}`);
+    setVocalMenuOpen(false);
+  }
+
   async function togglePlayback() {
     if (!audioRef.current || !result) {
       return;
     }
     if (audioRef.current.paused) {
+      stopStageSamplePreview();
       await audioRef.current.play();
       setIsPlaying(true);
     } else {
@@ -5684,10 +5793,48 @@ export function App() {
   }, [drawMenuOpen]);
 
   useEffect(() => {
+    if (!vocalMenuOpen) {
+      return undefined;
+    }
+    const closeOnOutsidePointer = (event: MouseEvent) => {
+      if (event.target instanceof Node && !vocalMenuRef.current?.contains(event.target)) {
+        setVocalMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", closeOnOutsidePointer);
+    return () => document.removeEventListener("mousedown", closeOnOutsidePointer);
+  }, [vocalMenuOpen]);
+
+  useEffect(() => {
+    if (!showVocalEventTags) {
+      setVocalMenuOpen(false);
+    }
+  }, [showVocalEventTags]);
+
+  useEffect(() => {
     if (loading) {
       setDrawMenuOpen(false);
+      setVocalMenuOpen(false);
+      stopStageSamplePreview();
     }
-  }, [loading]);
+  }, [loading, stopStageSamplePreview]);
+
+  useEffect(() => {
+    if (generationWorkspace !== "single" || activeWorkspace !== "creation") {
+      setEditorExpanded(false);
+      setVocalMenuOpen(false);
+      stopStageSamplePreview();
+    }
+  }, [activeWorkspace, generationWorkspace, stopStageSamplePreview]);
+
+  useEffect(() => {
+    stopStageSamplePreview();
+    setStageSampleError(null);
+  }, [cloneMode, selectedModel, selectedVoice, selectedVoiceReference?.id, stopStageSamplePreview]);
+
+  useEffect(() => () => {
+    stopStageSamplePreview();
+  }, [stopStageSamplePreview]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -5784,6 +5931,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    void loadStorageInfo();
     loadModels();
     loadVoices();
     void loadDoubaoState();
@@ -5791,11 +5939,16 @@ export function App() {
     loadAppSettings();
     loadGlobalLlmSettings();
     loadModelInstances();
-    loadModelPackages();
     loadTaskSummaries();
     void loadBatchProjects();
     void refreshSamplerSession(false);
   }, []);
+
+  useEffect(() => {
+    if (online && !appSettings && !appSettingsLoading) {
+      void loadAppSettings();
+    }
+  }, [online, appSettings, appSettingsLoading]);
 
   useEffect(() => {
     if (!settingsOpen) return undefined;
@@ -5848,7 +6001,7 @@ export function App() {
   }, [topmostModalKey]);
 
   useEffect(() => {
-    if (!topmostModalKey && !drawMenuOpen && !voiceImportMenuOpen && !avatarPickerOpen && activeWorkspace === "creation") {
+    if (!topmostModalKey && !drawMenuOpen && !vocalMenuOpen && !voiceImportMenuOpen && !avatarPickerOpen && activeWorkspace === "creation") {
       return undefined;
     }
 
@@ -5857,6 +6010,8 @@ export function App() {
         event.preventDefault();
         if (drawMenuOpen) {
           setDrawMenuOpen(false);
+        } else if (vocalMenuOpen) {
+          setVocalMenuOpen(false);
         } else if (voiceImportMenuOpen) {
           setVoiceImportMenuOpen(false);
         } else if (avatarPickerOpen) {
@@ -5936,7 +6091,7 @@ export function App() {
 
     document.addEventListener("keydown", onGlobalKeyDown);
     return () => document.removeEventListener("keydown", onGlobalKeyDown);
-  }, [activeWorkspace, avatarPickerOpen, closeReferenceAudioEditor, closeSettings, closeVoiceLibrarySaveDialog, closeVoiceManager, drawMenuOpen, onSamplerCancel, selectWorkspace, settleConfirmation, topmostModalKey, voiceImportMenuOpen]);
+  }, [activeWorkspace, avatarPickerOpen, closeReferenceAudioEditor, closeSettings, closeVoiceLibrarySaveDialog, closeVoiceManager, drawMenuOpen, onSamplerCancel, selectWorkspace, settleConfirmation, topmostModalKey, vocalMenuOpen, voiceImportMenuOpen]);
 
   useEffect(() => {
     selectedModelRef.current = selectedModel;
@@ -6640,11 +6795,11 @@ export function App() {
     const assetFiltersActive = Boolean(taskCenterSearch || taskCenterResultFilter !== "all" || taskCenterSourceFilter !== "all");
     const typeFilters = [
       { id: "all", label: "全部成果", count: taskCenterResults.length, icon: <Library size={16} strokeWidth={1.9} /> },
-      { id: "audio_family", label: "音频", count: taskCenterResults.filter((result) => ["audio", "enhancement", "separation"].includes(result.kind)).length, icon: <Volume2 size={16} strokeWidth={1.9} /> },
+      { id: "audio_family", label: "语音音频", count: taskCenterResults.filter((result) => ["audio", "enhancement", "separation"].includes(result.kind)).length, icon: <Volume2 size={16} strokeWidth={1.9} /> },
+      { id: "documents", label: "文字与字幕", count: taskCenterResults.filter((result) => ["transcript", "subtitle", "alignment"].includes(result.kind)).length, icon: <FileText size={16} strokeWidth={1.9} /> },
+      { id: "video", label: "视频素材", count: taskCenterResults.filter((result) => result.kind === "video").length, icon: <Film size={16} strokeWidth={1.9} /> },
       { id: "ebook", label: "电子书", count: taskCenterResults.filter((result) => result.kind === "ebook").length, icon: <BookOpen size={16} strokeWidth={1.9} /> },
-      { id: "video", label: "视频", count: taskCenterResults.filter((result) => result.kind === "video").length, icon: <Film size={16} strokeWidth={1.9} /> },
-      { id: "documents", label: "文字与时间轴", count: taskCenterResults.filter((result) => ["transcript", "subtitle", "alignment"].includes(result.kind)).length, icon: <FileText size={16} strokeWidth={1.9} /> },
-      { id: "orphan", label: "待整理文件", count: orphanTaskResultCount, icon: <FolderOpen size={16} strokeWidth={1.9} /> }
+      { id: "orphan", label: "本地输出文件", count: orphanTaskResultCount, icon: <FolderOpen size={16} strokeWidth={1.9} /> }
     ];
 
     function selectAssetResult(resultId: string) {
@@ -6677,6 +6832,7 @@ export function App() {
             <span className="assetCenterHeadingIcon"><Library size={21} strokeWidth={1.9} /></span>
             <div>
               <h1>成果中心</h1>
+              <p>集中试听与管理已生成的音频、字幕与媒体文件 · 清理任务记录不影响这里的文件</p>
             </div>
           </div>
           <div className="assetCenterHeaderActions">
@@ -6684,7 +6840,7 @@ export function App() {
               <RefreshCw className={taskCenterRefreshing ? "spin" : undefined} size={16} strokeWidth={1.9} />
               <span>刷新</span>
             </button>
-            <button type="button" className={retryableTaskCount > 0 || missingTaskResultCount > 0 ? "assetCenterQueueButton attention" : "assetCenterQueueButton"} title={activeTaskCount + retryableTaskCount + missingTaskResultCount > 0 ? `${activeTaskCount + retryableTaskCount + missingTaskResultCount} 项任务待处理` : "任务队列"} onClick={() => {
+            <button type="button" className={failedTaskCount > 0 ? "assetCenterQueueButton attention" : "assetCenterQueueButton"} title={activeTaskCount + failedTaskCount > 0 ? `${activeTaskCount} 项进行中，${failedTaskCount} 项失败` : "打开任务中心"} onClick={() => {
               setTaskCenterError(null);
               setTaskCenterMessage(null);
               setTaskHistoryClearConfirmOpen(false);
@@ -6692,8 +6848,8 @@ export function App() {
               setTaskCenterOpen(true);
             }}>
               <Gauge size={16} strokeWidth={1.9} />
-              <span>任务队列</span>
-              {activeTaskCount + retryableTaskCount + missingTaskResultCount > 0 && <em>{activeTaskCount + retryableTaskCount + missingTaskResultCount}</em>}
+              <span>任务中心</span>
+              {activeTaskCount + failedTaskCount > 0 && <em>{activeTaskCount + failedTaskCount}</em>}
             </button>
             <button type="button" className="assetCenterReturnButton" onClick={() => selectWorkspace("creation")}>
               <ChevronLeft size={16} strokeWidth={1.9} />
@@ -6702,18 +6858,25 @@ export function App() {
           </div>
         </header>
 
+        {(taskCenterError || taskCenterMessage) && (
+          <div role={taskCenterError ? "alert" : "status"} aria-live={taskCenterError ? "assertive" : "polite"} className={taskCenterError ? "assetCenterFeedback error" : "assetCenterFeedback"}>
+            {taskCenterError ? <AlertCircle size={15} strokeWidth={1.9} /> : <CheckCircle2 size={15} strokeWidth={1.9} />}
+            <span>{taskCenterError ?? taskCenterMessage}</span>
+          </div>
+        )}
+
         <div className="assetCenterSummary" aria-label="成果概览">
           <button type="button" className={taskCenterResultFilter === "all" ? "active" : ""} aria-pressed={taskCenterResultFilter === "all"} onClick={() => setTaskCenterResultFilter("all")}>
             <span>全部成果</span><strong>{taskCenterResults.length}</strong>
           </button>
           <button type="button" className={taskCenterResultFilter === "audio_family" ? "active" : ""} aria-pressed={taskCenterResultFilter === "audio_family"} onClick={() => setTaskCenterResultFilter("audio_family")}>
-            <span>音频</span><strong>{taskCenterResults.filter((result) => ["audio", "enhancement", "separation"].includes(result.kind)).length}</strong>
+            <span>语音音频</span><strong>{taskCenterResults.filter((result) => ["audio", "enhancement", "separation"].includes(result.kind)).length}</strong>
           </button>
           <button type="button" className={taskCenterResultFilter === "documents" ? "active" : ""} aria-pressed={taskCenterResultFilter === "documents"} onClick={() => setTaskCenterResultFilter("documents")}>
-            <span>文字与时间轴</span><strong>{taskCenterResults.filter((result) => ["transcript", "subtitle", "alignment"].includes(result.kind)).length}</strong>
+            <span>文字与字幕</span><strong>{taskCenterResults.filter((result) => ["transcript", "subtitle", "alignment"].includes(result.kind)).length}</strong>
           </button>
-          <button type="button" className={taskCenterResultFilter === "orphan" ? "attention active" : orphanTaskResultCount > 0 ? "attention" : ""} aria-pressed={taskCenterResultFilter === "orphan"} onClick={() => setTaskCenterResultFilter("orphan")}>
-            <span>待整理文件</span><strong>{orphanTaskResultCount}</strong>
+          <button type="button" className={taskCenterResultFilter === "media_ebooks" ? "active" : ""} aria-pressed={taskCenterResultFilter === "media_ebooks"} onClick={() => setTaskCenterResultFilter("media_ebooks")}>
+            <span>视频与电子书</span><strong>{taskCenterResults.filter((result) => ["video", "ebook"].includes(result.kind)).length}</strong>
           </button>
         </div>
 
@@ -6802,19 +6965,34 @@ export function App() {
                       const current = selected?.id === result.id;
                       const opening = taskCenterAction === `open-result-${result.id}`;
                       const downloading = taskCenterAction === `download-result-${result.id}`;
+                      const rowIsAudio = ["audio", "enhancement", "separation"].includes(result.kind) && Boolean(result.url) && result.exists;
+                      const rowPlaying = rowIsAudio && assetCenterPlayingId === result.id;
                       const canOpen = Boolean(result.summary_only || result.file_path || result.url || result.bilibili_history_id);
                       return (
-                        <article key={result.id} className={`assetCenterRow ${current ? "current" : ""} ${result.exists ? "" : "missing"} ${result.summary_only ? "summary" : ""}`}>
+                        <article key={result.id} className={`assetCenterRow ${current ? "current" : ""} ${rowPlaying ? "playing" : ""} ${result.exists ? "" : "missing"} ${result.summary_only ? "summary" : ""}`}>
                           <label className="assetRowCheckbox" title={result.summary_only ? "电子书章节汇总不可批量处理" : `选择 ${result.file_name}`}><input type="checkbox" disabled={result.summary_only} checked={selectedForBatch} onChange={() => toggleTaskResultSelection(result.id)} /><span className="srOnly">选择 {result.file_name}</span></label>
                           <button className="assetCenterRowMain" type="button" onClick={() => selectAssetResult(result.id)}>
                             <span className={`assetResultKindIcon kind-${result.kind}`}>{taskResultIcon(result.kind)}</span>
                             <span><strong title={result.file_name}>{result.file_name}</strong><small>{taskResultContextLabel(result)}</small></span>
                           </button>
-                          <div className="assetCenterRowTags"><span className={`taskSourceTag source-${result.source}`}>{taskSourceLabel(result.source)}</span><span className={`taskResultKindTag kind-${result.kind}`}>{taskResultKindLabel(result.kind)}</span>{result.relation !== "task" && <span className={`taskResultRelationTag relation-${result.relation}`}>{taskResultRelationLabel(result.relation)}</span>}</div>
+                          <div className="assetCenterRowTags"><span className={`taskSourceTag source-${result.source}`}>{taskSourceLabel(result.source)}</span><span className={`taskResultKindTag kind-${result.kind}`}>{taskResultKindLabel(result.kind)}</span>{result.relation === "orphan" && <span className={`taskResultRelationTag relation-${result.relation}`}>{taskResultRelationLabel(result.relation)}</span>}</div>
                           <div className="assetCenterRowMeta"><span>{modelIdentifierLabel(result.model)}</span><time>{formatHistoryTime(result.created_at)}</time></div>
-                          <button type="button" className="assetRowOpenButton" title={result.summary_only ? "查看章节成果" : result.bilibili_history_id ? "打开媒体采样" : result.file_path ? "打开文件" : "导出文件"} aria-label={result.summary_only ? "查看章节成果" : result.bilibili_history_id ? "打开媒体采样" : result.file_path ? "打开文件" : "导出文件"} disabled={taskCenterAction !== null || !result.exists || !canOpen} onClick={() => void onOpenTaskResult(result)}>
-                            {opening || downloading ? <Loader2 className="spin" size={16} /> : result.file_path || result.bilibili_history_id ? <FolderOpen size={16} strokeWidth={1.9} /> : <Download size={16} strokeWidth={1.9} />}<span className="srOnly">打开成果</span>
-                          </button>
+                          <div className="assetRowActions">
+                            {rowIsAudio && (
+                              <button
+                                type="button"
+                                className={rowPlaying ? "assetRowPlayButton playing" : "assetRowPlayButton"}
+                                title={rowPlaying ? "暂停试听" : "软件内直接试听"}
+                                aria-label={rowPlaying ? `暂停 ${result.file_name}` : `试听 ${result.file_name}`}
+                                onClick={() => void onToggleAssetResultPlayback(result)}
+                              >
+                                {rowPlaying ? <Pause size={14} fill="currentColor" strokeWidth={1.9} /> : <Play size={14} fill="currentColor" strokeWidth={1.9} />}
+                              </button>
+                            )}
+                            <button type="button" className="assetRowOpenButton" title={result.summary_only ? "查看章节成果" : result.bilibili_history_id ? "打开媒体采样" : result.file_path ? "所在目录" : "导出文件"} aria-label={result.summary_only ? "查看章节成果" : result.bilibili_history_id ? "打开媒体采样" : result.file_path ? "所在目录" : "导出文件"} disabled={taskCenterAction !== null || !result.exists || !canOpen} onClick={() => void (result.file_path && rowIsAudio ? onRevealTaskResult(result) : onOpenTaskResult(result))}>
+                              {opening || downloading ? <Loader2 className="spin" size={15} /> : result.file_path || result.bilibili_history_id ? <FolderOpen size={15} strokeWidth={1.9} /> : <Download size={15} strokeWidth={1.9} />}<span className="srOnly">定位或导出成果</span>
+                            </button>
+                          </div>
                         </article>
                       );
                     })}
@@ -6839,13 +7017,56 @@ export function App() {
                         {selectedEbookChapter ? <div className="ebookInspectorChapterDetail"><header><div><strong>{selectedEbookChapter.chapterTitle}</strong><span>{ebookChapterStatusLabel(selectedEbookChapter.status)} · {selectedEbookChapter.segments.length} 段</span></div><button type="button" className="pathPickButton" disabled={taskCenterAction !== null} onClick={() => void onOpenEbookDirectory(selectedEbookChapter?.directoryPath, "本章")}><FolderOpen size={14} strokeWidth={1.9} />本章目录</button></header>{selectedEbookChapter.segments.length ? <div ref={ebookInspectorSegmentsRef} className="ebookInspectorSegments">{selectedEbookChapter.segments.map((segment, index) => <article key={segment.segmentId || index}><div><span>段落 {index + 1}</span><p>{segment.text || "（无文本）"}</p></div>{segment.exists && segment.audioUrl ? <audio controls preload="none" src={resolveTaskResultUrl(segment.audioUrl)} /> : <small>{segment.error || "音频尚未生成"}</small>}</article>)}</div> : <div className="assetInspectorPreviewEmpty"><FileText size={21} /><span>这个章节还没有可预览的分段成果。</span></div>}</div> : null}
                       </> : null}
                     </div>
-                  ) : selectedIsAudio && selected.url && selected.exists ? <audio controls preload="metadata" src={resolveTaskResultUrl(selected.url)} /> : selectedIsVideo && selected.url && selected.exists ? <video controls preload="metadata" src={resolveTaskResultUrl(selected.url)} /> : <div className="assetInspectorPreviewEmpty">{taskResultIcon(selected.kind)}<span>{selected.exists ? selected.text || "此成果可通过下方操作打开或导出。" : "原始文件已不存在，可从任务记录中确认来源。"}</span></div>}
+                  ) : selectedIsAudio && selected.url && selected.exists ? (
+                    <div className="assetInspectorAudioPlayer">
+                      <div className="assetInspectorAudioHead">
+                        <button
+                          type="button"
+                          className={assetCenterPlayingId === selected.id ? "assetInspectorPlayToggle playing" : "assetInspectorPlayToggle"}
+                          onClick={() => void onToggleAssetResultPlayback(selected)}
+                        >
+                          {assetCenterPlayingId === selected.id ? <Pause size={14} fill="currentColor" strokeWidth={1.9} /> : <Play size={14} fill="currentColor" strokeWidth={1.9} />}
+                          <span>{assetCenterPlayingId === selected.id ? "暂停试听" : "软件内试听"}</span>
+                        </button>
+                        <span className="assetInspectorAudioHint">
+                          {selected.duration_seconds ? formatDuration(selected.duration_seconds) : selected.size_bytes ? formatAssetSize(selected.size_bytes) : "支持直接拖拽进度试听"}
+                        </span>
+                      </div>
+                      <audio
+                        key={selected.id}
+                        ref={assetCenterAudioRef}
+                        controls
+                        preload="metadata"
+                        src={resolveTaskResultUrl(selected.url)}
+                        onPlay={() => {
+                          setAssetCenterAudioError(null);
+                          setAssetCenterPlayingId(selected.id);
+                        }}
+                        onPause={() => setAssetCenterPlayingId((current) => (current === selected.id ? null : current))}
+                        onEnded={() => setAssetCenterPlayingId((current) => (current === selected.id ? null : current))}
+                        onError={() => {
+                          setAssetCenterPlayingId((current) => (current === selected.id ? null : current));
+                          setAssetCenterAudioError("音频加载失败，文件可能已被移动、删除或格式不受支持。");
+                        }}
+                      />
+                      {assetCenterAudioError && (
+                        <div className="assetInspectorAudioError" role="alert">
+                          <AlertCircle size={14} strokeWidth={1.9} />
+                          <span>{assetCenterAudioError}</span>
+                        </div>
+                      )}
+                    </div>
+                  ) : selectedIsVideo && selected.url && selected.exists ? (
+                    <video key={selected.id} controls preload="metadata" src={resolveTaskResultUrl(selected.url)} />
+                  ) : (
+                    <div className="assetInspectorPreviewEmpty">{taskResultIcon(selected.kind)}<span>{selected.exists ? "可预览下方文本内容，或直接复制、导出文件。" : "原始文件已不存在。"}</span></div>
+                  )}
                 </div>
-                {selected.text && !selectedIsAudio && !selectedIsVideo && <p className="assetInspectorText">{selected.text}</p>}
+                {selected.text && <p className="assetInspectorText">{selected.text}</p>}
                 <dl className="assetInspectorMeta">
                   <div><dt>来源</dt><dd>{taskSourceLabel(selected.source)}</dd></div>
-                  <div><dt>文件状态</dt><dd className={selected.summary_only ? "" : selected.relation === "orphan" || !selected.exists ? "assetMetaAttention" : ""}>{selected.summary_only ? (ebookInspectorSummary ? `已读取 ${ebookInspectorSummary.chapters.length} 个章节` : "按章节任务管理") : !selected.exists ? "文件缺失" : taskResultRelationLabel(selected.relation)}</dd></div>
-                  <div><dt>关联任务</dt><dd title={selected.task_title}>{selected.relation === "orphan" ? "未关联任务" : displayTaskTitle(selected.task_title)}</dd></div>
+                  <div><dt>存储关系</dt><dd>{selected.summary_only ? (ebookInspectorSummary ? `已读取 ${ebookInspectorSummary.chapters.length} 个章节` : "按章节任务管理") : !selected.exists ? "文件缺失" : taskResultRelationLabel(selected.relation)}</dd></div>
+                  <div><dt>关联任务</dt><dd title={selected.task_title}>{selected.relation === "orphan" ? "独立文件（任务记录已清理）" : displayTaskTitle(selected.task_title)}</dd></div>
                   <div><dt>模型</dt><dd>{modelIdentifierLabel(selected.model)}</dd></div>
                   <div><dt>文件信息</dt><dd>{selected.summary_only ? `${ebookInspectorSummary?.chapters.length ?? "-"} 个章节音频集合` : selected.duration_seconds ? formatDuration(selected.duration_seconds) : selected.size_bytes !== null && selected.size_bytes !== undefined ? formatAssetSize(selected.size_bytes) : "可导出结果"}</dd></div>
                   <div><dt>创建时间</dt><dd>{formatHistoryTime(selected.created_at)}</dd></div>
@@ -6855,10 +7076,17 @@ export function App() {
                     <button type="button" className="primaryAction" disabled={taskCenterAction !== null || !ebookInspectorSummary?.bookDirectoryPath} onClick={() => void onOpenEbookDirectory(ebookInspectorSummary?.bookDirectoryPath, "整本电子书")}><FolderOpen size={16} strokeWidth={1.9} /><span>打开整本目录</span></button>
                     <button type="button" className="secondaryAction" disabled={taskCenterAction !== null || !selectedEbookChapter?.directoryPath} onClick={() => void onOpenEbookDirectory(selectedEbookChapter?.directoryPath, "本章")}><FolderOpen size={16} strokeWidth={1.9} /><span>打开本章目录</span></button>
                     <button type="button" className="secondaryAction" disabled={taskCenterAction !== null} onClick={() => setTaskCenterOpen(true)}><BookOpen size={16} strokeWidth={1.9} /><span>前往任务中心</span></button>
-                  </> : <button type="button" className="primaryAction" disabled={taskCenterAction !== null || !selected.exists || !Boolean(selected.file_path || selected.url || selected.bilibili_history_id)} onClick={() => void onOpenTaskResult(selected)}><FolderOpen size={16} strokeWidth={1.9} /><span>{selected.bilibili_history_id ? "进入媒体采样" : selected.file_path ? "打开文件" : "导出文件"}</span></button>}
-                  {selected.file_path && <button type="button" className="secondaryAction" disabled={taskCenterAction !== null || !selected.exists} onClick={() => void onRevealTaskResult(selected)}><FolderOpen size={16} strokeWidth={1.9} /><span>所在目录</span></button>}
+                  </> : selectedIsAudio && selected.url && selected.exists ? <>
+                    <button type="button" className="primaryAction" onClick={() => void onToggleAssetResultPlayback(selected)}>{assetCenterPlayingId === selected.id ? <Pause size={16} strokeWidth={1.9} /> : <Play size={16} strokeWidth={1.9} />}<span>{assetCenterPlayingId === selected.id ? "暂停试听" : "软件内试听"}</span></button>
+                    {selected.file_path && <button type="button" className="secondaryAction" disabled={taskCenterAction !== null} onClick={() => void onRevealTaskResult(selected)}><FolderOpen size={16} strokeWidth={1.9} /><span>所在目录</span></button>}
+                    {selected.file_path && <button type="button" className="secondaryAction" disabled={taskCenterAction !== null} onClick={() => void onOpenTaskResult(selected)}><FolderOpen size={16} strokeWidth={1.9} /><span>外部程序打开</span></button>}
+                  </> : <>
+                    <button type="button" className="primaryAction" disabled={taskCenterAction !== null || !selected.exists || !Boolean(selected.file_path || selected.url || selected.bilibili_history_id)} onClick={() => void onOpenTaskResult(selected)}>{selected.bilibili_history_id ? <Film size={16} strokeWidth={1.9} /> : <Download size={16} strokeWidth={1.9} />}<span>{selected.bilibili_history_id ? "进入媒体采样" : selected.file_path ? "打开文件" : "导出文件"}</span></button>
+                    {selected.text && !selectedIsVideo && <button type="button" className="secondaryAction" onClick={() => void onCopyTaskResultText(selected)}><Copy size={16} strokeWidth={1.9} /><span>复制文本</span></button>}
+                    {selected.file_path && <button type="button" className="secondaryAction" disabled={taskCenterAction !== null || !selected.exists} onClick={() => void onRevealTaskResult(selected)}><FolderOpen size={16} strokeWidth={1.9} /><span>所在目录</span></button>}
+                  </>}
                   {selected.asset && <button type="button" className="secondaryAction" disabled={taskCenterAction !== null} onClick={() => onAddAudioAssetToVoiceLibrary(selected.asset!)}><Save size={16} strokeWidth={1.9} /><span>加入音色库</span></button>}
-                  {(!selected.summary_only && (selected.asset || selected.bilibili_history_id || (!selected.exists && ["speech", "realtime", "batch_project"].includes(selected.source)))) && <button type="button" className="secondaryAction assetInspectorDelete" disabled={taskCenterAction !== null || (!selected.exists && Boolean(selected.asset))} onClick={() => void onDeleteTaskResult(selected)}><Trash2 size={16} strokeWidth={1.9} /><span>{selected.bilibili_history_id ? "移除记录" : !selected.exists ? "移除记录" : "删除文件"}</span></button>}
+                  {(!selected.summary_only && (selected.asset || selected.bilibili_history_id || ["transcript", "subtitle", "alignment"].includes(selected.kind))) && <button type="button" className="secondaryAction assetInspectorDelete" disabled={taskCenterAction !== null} onClick={() => void onDeleteTaskResult(selected)}><Trash2 size={16} strokeWidth={1.9} /><span>{selected.asset ? "删除文件" : "移除记录"}</span></button>}
                 </div>
               </>
             ) : <div className="assetInspectorEmpty"><Library size={28} strokeWidth={1.7} /><strong>选择一项成果</strong><span>在左侧列表中选择文件，即可查看预览、来源和管理操作。</span></div>}
@@ -6935,9 +7163,7 @@ export function App() {
     applyTheme();
   }
 
-  const settingsLlmConfigured = Boolean(globalLlmSettings.enabled && globalLlmSettings.baseUrl.trim() && globalLlmSettings.model.trim());
-  const settingsDefaultModelName = startupModelOptions.find((model) => model.id === settingsDraft.default_model_id)?.display_name ?? settingsDraft.default_model_id;
-  const settingsStorageConfigured = Boolean(appSettings?.storage_root && appSettings?.model_store_root && appSettings?.output_dir);
+
 
   return (
     <main className={`studioShell theme-${theme}${themeTransitioning ? " isThemeTransitioning" : ""}`}>
@@ -7012,7 +7238,7 @@ export function App() {
             <button className="toolButton" type="button" title="刷新状态" aria-label="刷新状态" disabled={globalRefreshing} onClick={() => void refreshWorkspaceState()}>
               <RefreshCw className={globalRefreshing ? "spin" : undefined} size={17} strokeWidth={1.9} />
             </button>
-            <button className="toolButton taskQueueToolButton" type="button" title="任务队列" aria-label="任务队列" onClick={() => {
+            <button className="toolButton taskQueueToolButton" type="button" title="任务中心" aria-label="任务中心" onClick={() => {
               setTaskCenterError(null);
               setTaskCenterMessage(null);
               setTaskHistoryClearConfirmOpen(false);
@@ -7020,7 +7246,7 @@ export function App() {
               setTaskCenterOpen(true);
             }}>
               <Gauge size={17} strokeWidth={1.9} />
-              {(activeTaskCount > 0 || retryableTaskCount > 0) && <span className={retryableTaskCount > 0 ? "taskQueueToolBadge attention" : "taskQueueToolBadge"}>{activeTaskCount + retryableTaskCount}</span>}
+              {(activeTaskCount > 0 || failedTaskCount > 0) && <span className={failedTaskCount > 0 ? "taskQueueToolBadge attention" : "taskQueueToolBadge"}>{activeTaskCount + failedTaskCount}</span>}
             </button>
             <button
               type="button"
@@ -7059,39 +7285,14 @@ export function App() {
 
       <section className={activeWorkspace === "creation" ? "workbench" : "workbench workspaceWorkbench"}>
         <aside className={activeWorkspace === "creation" ? "leftRail leftRailTabbed" : "leftRail leftRailTabbed workspaceRailHidden"}>
-          <div className={`leftRailTabs ${leftRailTab}`} role="tablist" aria-label="左侧工作区切换">
-            <span className="leftRailTabThumb" aria-hidden="true" />
-            <button
-              type="button"
-              role="tab"
-              aria-selected={leftRailTab === "voices"}
-              className={leftRailTab === "voices" ? "leftRailTabButton active" : "leftRailTabButton"}
-              onClick={() => setLeftRailTab("voices")}
-            >
-              {isDoubao ? <Cloud size={15} strokeWidth={1.9} /> : <Library size={15} strokeWidth={1.9} />}
-              <span>{isDoubao ? "云端音色" : "音色库"}</span>
-              {!isDoubao && <small className="leftRailTabBadge">{visibleManagedVoices.length}</small>}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={leftRailTab === "params"}
-              className={leftRailTab === "params" ? "leftRailTabButton active" : "leftRailTabButton"}
-              onClick={() => setLeftRailTab("params")}
-            >
-              <SlidersHorizontal size={15} strokeWidth={1.9} />
-              <span>参数设置</span>
-            </button>
-          </div>
-
-          {leftRailTab === "voices" ? (
           <section className="softPanel voicePanel leftRailVoicePane">
             <div className="panelTitle voicePanelTitle">
               <span className="panelTitleGroup">
                 {isDoubao ? <Cloud size={16} strokeWidth={1.9} /> : <Library size={16} strokeWidth={1.9} />}
                 <span>
-                  {isDoubao ? "豆包预设音色" : "全部角色"}
+                  {isDoubao ? "豆包预设音色" : "音色库"}
                 </span>
+                {!isDoubao && <small className="voiceCountBadge">{visibleManagedVoices.length}</small>}
               </span>
               <div className="voicePanelActions">
                 {isDoubao ? (
@@ -7237,373 +7438,18 @@ export function App() {
               </div>
             )}
             <div className="leftVoiceFooter">
-              <button
-                type="button"
-                className="secondaryAction leftJumpParamsBtn"
-                onClick={() => setLeftRailTab("params")}
-              >
-                <SlidersHorizontal size={15} strokeWidth={1.9} />
-                <span>参数设置 · {cloneMode}</span>
-                <ChevronRight size={15} strokeWidth={2} />
-              </button>
               <button type="button" className="secondaryAction" disabled={!result} onClick={() => void openOutputDirectory()}>
                 <FolderOpen size={15} strokeWidth={1.9} />
                 <span>查看成品</span>
               </button>
             </div>
           </section>
-          ) : (
-          <div className="leftRailParamsPane">
-            <div className="leftActiveVoiceSummary">
-              {!isDoubao && needsReferenceAudio && hasSelectedVoice ? (
-                <span
-                  className="leftActiveVoiceAvatar"
-                  style={voiceAvatarStyle(selectedVoiceInfo, voiceAvatars)}
-                  aria-hidden="true"
-                />
-              ) : (
-                <span className="leftActiveVoiceFallback" aria-hidden="true">
-                  {isDoubao ? <Cloud size={16} strokeWidth={2} /> : <Sparkles size={16} strokeWidth={2} />}
-                </span>
-              )}
-              <div className="leftActiveVoiceInfo">
-                <strong>
-                  {isDoubao
-                    ? selectedDoubaoVoice?.name ?? "未选择豆包音色"
-                    : needsReferenceAudio && hasSelectedVoice
-                      ? selectedVoiceInfo.name
-                      : cloneMode}
-                </strong>
-                <span>
-                  {isDoubao
-                    ? "云端预设音色"
-                    : needsReferenceAudio && hasSelectedVoice
-                      ? `${cloneMode} · ${selectedVoiceInfo.subtitle}`
-                      : "无需参考音色"}
-                </span>
-              </div>
-              <button
-                type="button"
-                className="leftSwitchVoiceBtn"
-                onClick={() => setLeftRailTab("voices")}
-              >
-                换音色
-              </button>
-            </div>
-
-          <section className="softPanel controlPanel">
-            {supportedCloneModes.length > 1 ? (
-              <div
-                className="segmented"
-                style={{ "--segment-count": supportedCloneModes.length } as CSSProperties}
-              >
-                {supportedCloneModes.map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    className={mode === cloneMode ? "segment active" : "segment"}
-                    aria-pressed={mode === cloneMode}
-                    onClick={() => selectCloneMode(mode)}
-                  >
-                    {mode}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div className="cloneModeSummary">
-                <span>生成模式</span>
-                <strong>{cloneMode}</strong>
-              </div>
-            )}
-            {showControlPrompt ? (
-              <>
-                <div className="controlPromptToolbar">
-                  <span><Sparkles size={15} strokeWidth={1.9} />关键词 → 模型提示词</span>
-                  <button
-                    type="button"
-                    className="secondaryAction promptPolishButton"
-                    onClick={() => void onPolishControlPrompt()}
-                    disabled={promptPolishBusy || loading}
-                  >
-                    {promptPolishBusy ? <Loader2 className="spin" size={15} /> : <Wand2 size={15} strokeWidth={1.9} />}
-                    <span>{promptPolishBusy ? "润色中" : "AI 润色"}</span>
-                  </button>
-                </div>
-                <textarea
-                  className="controlPrompt"
-                  value={controlPrompt}
-                  onChange={(event) => setControlPrompt(event.target.value)}
-                  placeholder={controlPromptPlaceholder(selectedModelInfo, cloneMode)}
-                  aria-label={`${selectedModelInfo?.display_name ?? selectedModel} ${cloneMode}提示词`}
-                />
-                {promptPolishError && <div className="promptPolishFeedback error"><AlertCircle size={14} /><span>{promptPolishError}</span></div>}
-                {promptPolishResult && (
-                  <div className="promptPolishPreview">
-                    <div className="promptPolishPreviewHeader">
-                      <div><strong>AI 建议</strong><span>{promptPolishResult.summary}</span></div>
-                      <div className="promptPolishActions">
-                        <button type="button" className="secondaryAction" onClick={() => void onPolishControlPrompt()} disabled={promptPolishBusy}>重新生成</button>
-                        <button type="button" className="primaryAction" onClick={() => { setControlPrompt(promptPolishResult.prompt); setPromptPolishResult(null); setPromptPolishError(null); }}>采用结果</button>
-                      </div>
-                    </div>
-                    <p>{promptPolishResult.prompt}</p>
-                    {promptPolishResult.suggestions.length > 0 && <div className="promptPolishSuggestions">{promptPolishResult.suggestions.map((suggestion) => <span key={suggestion}>{suggestion}</span>)}</div>}
-                  </div>
-                )}
-                {controlPromptPresets.length > 0 && (
-                  <div className="promptPresetSection">
-                    <div className="promptPresetHeader">
-                      <span><Wand2 size={15} strokeWidth={1.9} />快速预设</span>
-                      <span
-                        className="inlineHelp parameterHint tooltipEnd"
-                        tabIndex={0}
-                        role="note"
-                        aria-label={controlPromptGuide(selectedModelInfo, cloneMode)}
-                        data-tooltip={controlPromptGuide(selectedModelInfo, cloneMode)}
-                      >
-                        <Info size={15} strokeWidth={2} aria-hidden="true" />
-                      </span>
-                    </div>
-                    <div className="promptPresetList" aria-label="提示词快速预设">
-                      {controlPromptPresets.map((preset) => {
-                        const selected = controlPrompt.trim() === preset.prompt;
-                        return (
-                          <button
-                            key={`${selectedModel}-${cloneMode}-${preset.label}`}
-                            type="button"
-                            className={selected ? "promptPreset active" : "promptPreset"}
-                            aria-pressed={selected}
-                            title={preset.prompt || "不添加控制提示，跟随参考音频"}
-                            onClick={() => setControlPrompt(preset.prompt)}
-                          >
-                            {preset.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </>
-            ) : (
-              <div className="capabilityNote">
-                <Sparkles size={17} strokeWidth={1.9} />
-                <span>{capabilityHint(selectedModelInfo, cloneMode)}</span>
-              </div>
-            )}
-            {needsExtremeReferenceText && (
-              <div className="referencePromptField">
-                <textarea
-                  className="controlPrompt referencePrompt"
-                  value={referenceText}
-                  onChange={(event) => setReferenceText(event.target.value)}
-                  placeholder="参考音频对应原文"
-                  aria-label="参考音频对应原文"
-                />
-                <button
-                  className="referencePromptRecognizeButton"
-                  type="button"
-                  disabled={!hasSelectedVoice || !selectedVoiceReference?.referenceAudio || recognizingVoiceIds.includes(selectedVoiceRecognitionKey)}
-                  onClick={() => void onRecognizeSelectedVoiceReference()}
-                >
-                  {recognizingVoiceIds.includes(selectedVoiceRecognitionKey)
-                    ? <Loader2 className="spin" size={15} />
-                    : <Wand2 size={15} strokeWidth={1.9} />}
-                  <span>{recognizingVoiceIds.includes(selectedVoiceRecognitionKey) ? "正在识别" : "识别参考原文"}</span>
-                </button>
-              </div>
-            )}
-            {selectedModel === "voxcpm2" && cloneMode === "可控克隆" && hasSelectedVoice && (
-              <div className="cloneModeWarning">
-                <AlertCircle size={17} strokeWidth={1.9} />
-                <div>
-                  <strong>参考音色会锁定说话人特征</strong>
-                  <span>
-                    当前正在克隆「{selectedVoiceInfo.name}」。控制文字只能调表达，不能可靠地把男声改成女声；想由描述决定音色，请改用音色设计。
-                  </span>
-                  <button type="button" onClick={() => selectCloneMode("音色设计")} disabled={loading}>
-                    切换到音色设计
-                  </button>
-                </div>
-              </div>
-            )}
-          </section>
-
-          <section className="softPanel paramsPanel">
-            <div className="panelTitle">
-              <SlidersHorizontal size={17} strokeWidth={1.9} />
-              <span>参数</span>
-              {showIndexSampling && (
-                <span
-                  className="inlineHelp parameterHint"
-                  tabIndex={0}
-                  role="note"
-                  aria-label="IndexTTS2 是自回归模型，没有扩散步数；高级参数控制 GPT 音频 Token 采样。"
-                  data-tooltip="IndexTTS2 是自回归模型，没有扩散步数；高级参数控制 GPT 音频 Token 采样。"
-                >
-                  <Info size={15} strokeWidth={2} aria-hidden="true" />
-                </span>
-              )}
-            </div>
-            {showCfgSteps && (
-              <>
-                <label className="sliderField parameterHint" data-tooltip={voxcpm2ParameterHints.cfg}>
-                  <span className="parameterName">CFG <Info size={14} strokeWidth={2} aria-hidden="true" /></span>
-                  <input type="range" min="1" max="3" step="0.1" value={cfg} onChange={(event) => setCfg(Number(event.target.value))} />
-                  <strong>{cfg}</strong>
-                </label>
-                <label className="sliderField parameterHint" data-tooltip={voxcpm2ParameterHints.steps}>
-                  <span className="parameterName">步数 <Info size={14} strokeWidth={2} aria-hidden="true" /></span>
-                  <input type="range" min="5" max="30" step="1" value={steps} onChange={(event) => setSteps(Number(event.target.value))} />
-                  <strong>{steps}</strong>
-                </label>
-              </>
-            )}
-            {showBreezeCfg && (
-              <label className="sliderField parameterHint" data-tooltip={breezeTts2ParameterHints.cfg}>
-                <span className="parameterName">CFG <Info size={14} strokeWidth={2} aria-hidden="true" /></span>
-                <input
-                  type="range"
-                  min="1"
-                  max="6"
-                  step="0.1"
-                  value={breezeCfgEnabled ? breezeCfg : 1}
-                  disabled={!breezeCfgEnabled}
-                  onChange={(event) => setBreezeCfg(Number(event.target.value))}
-                />
-                <strong>{breezeCfgEnabled ? breezeCfg.toFixed(1) : "1.0"}</strong>
-              </label>
-            )}
-            {showIndexSampling && (
-              <>
-                <details className="indexAdvancedParameters">
-                  <summary>IndexTTS2 高级采样参数</summary>
-                  <div className="indexAdvancedParameterList">
-                    <label className="sliderField parameterHint" data-tooltip={indexTts2ParameterHints.temperature}>
-                      <span className="parameterName">温度 <Info size={14} strokeWidth={2} aria-hidden="true" /></span>
-                      <input type="range" min="0.1" max="2" step="0.1" value={indexTemperature} onChange={(event) => setIndexTemperature(Number(event.target.value))} />
-                      <strong>{indexTemperature.toFixed(1)}</strong>
-                    </label>
-                    <label className="sliderField parameterHint" data-tooltip={indexTts2ParameterHints.topP}>
-                      <span className="parameterName">Top-P <Info size={14} strokeWidth={2} aria-hidden="true" /></span>
-                      <input type="range" min="0" max="1" step="0.01" value={indexTopP} onChange={(event) => setIndexTopP(Number(event.target.value))} />
-                      <strong>{indexTopP.toFixed(2)}</strong>
-                    </label>
-                    <label className="sliderField parameterHint" data-tooltip={indexTts2ParameterHints.topK}>
-                      <span className="parameterName">Top-K <Info size={14} strokeWidth={2} aria-hidden="true" /></span>
-                      <input type="range" min="0" max="100" step="1" value={indexTopK} onChange={(event) => setIndexTopK(Number(event.target.value))} />
-                      <strong>{indexTopK}</strong>
-                    </label>
-                    <label className="sliderField parameterHint" data-tooltip={indexTts2ParameterHints.numBeams}>
-                      <span className="parameterName">束数 <Info size={14} strokeWidth={2} aria-hidden="true" /></span>
-                      <input type="range" min="1" max="10" step="1" value={indexNumBeams} onChange={(event) => setIndexNumBeams(Number(event.target.value))} />
-                      <strong>{indexNumBeams}</strong>
-                    </label>
-                    <label className="sliderField parameterHint" data-tooltip={indexTts2ParameterHints.repetitionPenalty}>
-                      <span className="parameterName">重复 <Info size={14} strokeWidth={2} aria-hidden="true" /></span>
-                      <input type="range" min="0.1" max="20" step="0.1" value={indexRepetitionPenalty} onChange={(event) => setIndexRepetitionPenalty(Number(event.target.value))} />
-                      <strong>{indexRepetitionPenalty.toFixed(1)}</strong>
-                    </label>
-                    <label className="sliderField parameterHint" data-tooltip={indexTts2ParameterHints.maxMelTokens}>
-                      <span className="parameterName">长度 <Info size={14} strokeWidth={2} aria-hidden="true" /></span>
-                      <input type="range" min="50" max="1815" step="5" value={indexMaxMelTokens} onChange={(event) => setIndexMaxMelTokens(Number(event.target.value))} />
-                      <strong>{indexMaxMelTokens}</strong>
-                    </label>
-                  </div>
-                </details>
-              </>
-            )}
-            {showSpeedControl && (
-              <label className={isDoubao ? "sliderField parameterHint" : "sliderField"} data-tooltip={isDoubao ? "豆包语速倍率，推荐 1.00；低于 1 更慢，高于 1 更快。" : undefined}>
-                <span className={isDoubao ? "parameterName" : undefined}>语速 {isDoubao && <Info size={14} strokeWidth={2} aria-hidden="true" />}</span>
-                <input type="range" min={isDoubao ? "0.5" : "0.75"} max={isDoubao ? "2" : "1.5"} step="0.05" value={speed} onChange={(event) => setSpeed(Number(event.target.value))} />
-                <strong>{speed.toFixed(2)}</strong>
-              </label>
-            )}
-
-            {isDoubao && (
-              <>
-                <label className="sliderField parameterHint" data-tooltip="调整豆包音高，范围 -12 到 12；推荐 0，数值过大可能显得不自然。">
-                  <span className="parameterName">音调 <Info size={14} strokeWidth={2} aria-hidden="true" /></span>
-                  <input type="range" min="-12" max="12" step="1" value={doubaoPitch} onChange={(event) => setDoubaoPitch(Number(event.target.value))} />
-                  <strong>{doubaoPitch > 0 ? `+${doubaoPitch}` : doubaoPitch}</strong>
-                </label>
-                <div className="doubaoFormatRow">
-                  <span>格式</span>
-                  <div className="doubaoFormatToggle" role="group" aria-label="豆包输出格式">
-                    {(["mp3", "wav"] as const).map((format) => (
-                      <button type="button" key={format} className={doubaoFormat === format ? "active" : ""} aria-pressed={doubaoFormat === format} onClick={() => setDoubaoFormat(format)}>
-                        {format.toUpperCase()}
-                      </button>
-                    ))}
-                  </div>
-                  <small>{doubaoFormat === "mp3" ? "体积小" : "无损 PCM"}</small>
-                </div>
-                <div className={doubaoUsable ? "doubaoAccountNote ready" : "doubaoAccountNote warning"}>
-                  {doubaoUsable ? <CheckCircle2 size={16} strokeWidth={1.9} /> : <AlertCircle size={16} strokeWidth={1.9} />}
-                  <span>{doubaoUsable ? `云端服务可用 · ${doubaoStatus?.cookies.valid ?? 0} 个有效账号` : doubaoStateError ?? "没有有效 Cookie，登录后才能生成"}</span>
-                  {!doubaoUsable && <button type="button" onClick={() => selectWorkspace("doubao")}>去登录</button>}
-                </div>
-              </>
-            )}
-
-            {(showNormalizeToggle || showDenoiseToggle) && (
-              <div className="toggleRow">
-                {showNormalizeToggle && (
-                  <button
-                    type="button"
-                    className={normalizeText ? "toggle active parameterHint" : "toggle parameterHint"}
-                    aria-pressed={normalizeText}
-                    data-tooltip={voxcpm2ParameterHints.normalize}
-                    onClick={() => setNormalizeText((value) => !value)}
-                  >
-                    <CheckCircle2 size={16} strokeWidth={1.9} />
-                    <span>文本正则化</span>
-                  </button>
-                )}
-                {showDenoiseToggle && (
-                  <button
-                    type="button"
-                    className={denoise ? "toggle active parameterHint tooltipEnd" : "toggle parameterHint tooltipEnd"}
-                    aria-pressed={denoise}
-                    data-tooltip={voxcpm2ParameterHints.denoise}
-                    onClick={() => setDenoise((value) => !value)}
-                  >
-                    <ShieldCheck size={16} strokeWidth={1.9} />
-                    <span>语音降噪</span>
-                  </button>
-                )}
-              </div>
-            )}
-
-            {!hasParameterControls && (
-              <div className="capabilityNote compactCapabilityNote">
-                <SlidersHorizontal size={17} strokeWidth={1.9} />
-                <span>当前模型暂无可调参数。</span>
-              </div>
-            )}
-
-            {!isDoubao && !isModelInstanceUsable(selectedModelInstance) && (
-              <div className="capabilityNote compactCapabilityNote">
-                <AlertCircle size={17} strokeWidth={1.9} />
-                <span>当前模型还没有可用实例，请在设置里的模型管理中心检查或修复。</span>
-              </div>
-            )}
-
-            <div className="leftActions singleAction">
-              <button type="button" className="secondaryAction" disabled={!result} onClick={() => void openOutputDirectory()}>
-                <FolderOpen size={17} strokeWidth={1.9} />
-                <span>查看成品</span>
-              </button>
-            </div>
-          </section>
-          </div>
-          )}
         </aside>
 
         <section className={`mainStage${activeWorkspace === "creation" ? "" : " workspaceMainStage"}${generationWorkspace === "realtime" && activeWorkspace === "creation" ? " realtimeMainStage" : ""} workspaceTransition-${workspaceTransition}`}>
           {activeWorkspace === "creation" ? (
             <>
-          <section className={generationWorkspace === "batch" ? "softPanel canvasPanel batchCanvasPanel" : generationWorkspace === "realtime" ? "softPanel canvasPanel realtimeCanvasPanel" : "softPanel canvasPanel"}>
+          <section className={generationWorkspace === "batch" ? "softPanel canvasPanel batchCanvasPanel" : generationWorkspace === "realtime" ? "softPanel canvasPanel realtimeCanvasPanel" : `softPanel canvasPanel singleCanvasPanel${isEditorExpanded ? " editorExpanded" : ""}`}>
             <div className={generationWorkspace === "realtime" ? "engineStrip realtimeEngineStrip" : "engineStrip"}>
               {generationWorkspace === "realtime" ? (
                 <>
@@ -7697,7 +7543,19 @@ export function App() {
 
             {generationWorkspace === "single" ? (
               <>
-            <div className="taskCanvas">
+            <div
+              className="taskCanvas"
+              onMouseDown={(event) => {
+                if (
+                  isEditorExpanded
+                  && event.target instanceof HTMLElement
+                  && !event.target.closest("button, input, textarea, select, [role='dialog']")
+                ) {
+                  setEditorExpanded(false);
+                  targetTextRef.current?.blur();
+                }
+              }}
+            >
               <VinylStageHero
                 theme={theme}
                 accentTheme={accentTheme}
@@ -7706,14 +7564,184 @@ export function App() {
                 isDoubao={isDoubao}
                 modelId={selectedModel}
                 modelDisplayName={selectedModelInfo?.display_name ?? selectedModel}
+                nativeSampleRate={selectedModelInfo?.native_sample_rate}
                 isModelLoaded={Boolean(workerStatus?.loaded)}
                 modelWarmupState={modelWarmupState}
                 cloneMode={cloneMode}
+                supportedCloneModes={supportedCloneModes}
+                onSelectCloneMode={selectCloneMode}
                 selectedVoice={!isDoubao && needsReferenceAudio && hasSelectedVoice ? selectedVoiceInfo : undefined}
+                quickVoices={!isDoubao ? availableVoices : []}
+                onSelectVoice={selectVoiceForClone}
                 voiceAvatars={voiceAvatars}
                 currentVoiceName={currentVoiceName}
                 inputLength={input.trim().length}
                 canGenerate={canGenerate}
+                compactStage={isEditorExpanded}
+                needsReferenceText={needsExtremeReferenceText}
+                referenceText={referenceText}
+                onRecognizeReference={() => void onRecognizeSelectedVoiceReference()}
+                recognizingReference={recognizingVoiceIds.includes(selectedVoiceRecognitionKey)}
+                canRecognizeReference={Boolean(hasSelectedVoice && selectedVoiceReference?.referenceAudio)}
+                canPlayVoiceSample={canPlayStageVoiceSample}
+                voiceSamplePlaying={stageSamplePlaying}
+                voiceSampleLoading={stageSampleLoading}
+                voiceSampleError={stageSampleError}
+                voiceSampleLabel={selectedVoiceReference && selectedVoiceInfo.references.length > 1 ? selectedVoiceReference.name : undefined}
+                onToggleVoiceSamplePlayback={() => void toggleStageSamplePlayback()}
+                showControlPrompt={showControlPrompt}
+                controlPrompt={controlPrompt}
+                controlPromptPlaceholder={controlPromptPlaceholder(selectedModelInfo, cloneMode)}
+                controlPromptPresets={controlPromptPresets}
+                onChangeControlPrompt={setControlPrompt}
+                onPolishControlPrompt={() => void onPolishControlPrompt()}
+                promptPolishBusy={promptPolishBusy}
+                promptPolishResult={promptPolishResult}
+                promptPolishError={promptPolishError}
+                onApplyPolishedPrompt={(polished) => {
+                  setControlPrompt(polished);
+                  setPromptPolishResult(null);
+                  setPromptPolishError(null);
+                }}
+                onDismissPolishedPrompt={() => {
+                  setPromptPolishResult(null);
+                  setPromptPolishError(null);
+                }}
+                paramsSummaryLabel={
+                  showCfgSteps
+                    ? `CFG ${cfg} · ${steps}步`
+                    : showBreezeCfg
+                      ? (breezeCfgEnabled ? `CFG ${breezeCfg.toFixed(1)}` : "CFG 1.0")
+                      : showIndexSampling
+                        ? `温度 ${indexTemperature.toFixed(1)}`
+                        : isDoubao || showSpeedControl
+                          ? `语速 ${speed.toFixed(2)}`
+                          : undefined
+                }
+                hasParameterControls={hasParameterControls || isDoubao}
+                paramsPopoverContent={(
+                  <>
+                    {showCfgSteps && (
+                      <>
+                        <label className="sliderField parameterHint" data-tooltip={voxcpm2ParameterHints.cfg}>
+                          <span className="parameterName">CFG <Info size={14} strokeWidth={2} aria-hidden="true" /></span>
+                          <input type="range" min="1" max="3" step="0.1" value={cfg} onChange={(event) => setCfg(Number(event.target.value))} />
+                          <strong>{cfg}</strong>
+                        </label>
+                        <label className="sliderField parameterHint" data-tooltip={voxcpm2ParameterHints.steps}>
+                          <span className="parameterName">步数 <Info size={14} strokeWidth={2} aria-hidden="true" /></span>
+                          <input type="range" min="5" max="30" step="1" value={steps} onChange={(event) => setSteps(Number(event.target.value))} />
+                          <strong>{steps}</strong>
+                        </label>
+                      </>
+                    )}
+                    {showBreezeCfg && (
+                      <label className="sliderField parameterHint" data-tooltip={breezeTts2ParameterHints.cfg}>
+                        <span className="parameterName">CFG <Info size={14} strokeWidth={2} aria-hidden="true" /></span>
+                        <input
+                          type="range"
+                          min="1"
+                          max="6"
+                          step="0.1"
+                          value={breezeCfgEnabled ? breezeCfg : 1}
+                          disabled={!breezeCfgEnabled}
+                          onChange={(event) => setBreezeCfg(Number(event.target.value))}
+                        />
+                        <strong>{breezeCfgEnabled ? breezeCfg.toFixed(1) : "1.0"}</strong>
+                      </label>
+                    )}
+                    {showIndexSampling && (
+                      <div className="indexAdvancedParameterList">
+                        <label className="sliderField parameterHint" data-tooltip={indexTts2ParameterHints.temperature}>
+                          <span className="parameterName">温度 <Info size={14} strokeWidth={2} aria-hidden="true" /></span>
+                          <input type="range" min="0.1" max="2" step="0.1" value={indexTemperature} onChange={(event) => setIndexTemperature(Number(event.target.value))} />
+                          <strong>{indexTemperature.toFixed(1)}</strong>
+                        </label>
+                        <label className="sliderField parameterHint" data-tooltip={indexTts2ParameterHints.topP}>
+                          <span className="parameterName">Top-P <Info size={14} strokeWidth={2} aria-hidden="true" /></span>
+                          <input type="range" min="0" max="1" step="0.01" value={indexTopP} onChange={(event) => setIndexTopP(Number(event.target.value))} />
+                          <strong>{indexTopP.toFixed(2)}</strong>
+                        </label>
+                        <label className="sliderField parameterHint" data-tooltip={indexTts2ParameterHints.topK}>
+                          <span className="parameterName">Top-K <Info size={14} strokeWidth={2} aria-hidden="true" /></span>
+                          <input type="range" min="0" max="100" step="1" value={indexTopK} onChange={(event) => setIndexTopK(Number(event.target.value))} />
+                          <strong>{indexTopK}</strong>
+                        </label>
+                        <label className="sliderField parameterHint" data-tooltip={indexTts2ParameterHints.numBeams}>
+                          <span className="parameterName">束数 <Info size={14} strokeWidth={2} aria-hidden="true" /></span>
+                          <input type="range" min="1" max="10" step="1" value={indexNumBeams} onChange={(event) => setIndexNumBeams(Number(event.target.value))} />
+                          <strong>{indexNumBeams}</strong>
+                        </label>
+                        <label className="sliderField parameterHint" data-tooltip={indexTts2ParameterHints.repetitionPenalty}>
+                          <span className="parameterName">重复 <Info size={14} strokeWidth={2} aria-hidden="true" /></span>
+                          <input type="range" min="0.1" max="20" step="0.1" value={indexRepetitionPenalty} onChange={(event) => setIndexRepetitionPenalty(Number(event.target.value))} />
+                          <strong>{indexRepetitionPenalty.toFixed(1)}</strong>
+                        </label>
+                        <label className="sliderField parameterHint" data-tooltip={indexTts2ParameterHints.maxMelTokens}>
+                          <span className="parameterName">长度 <Info size={14} strokeWidth={2} aria-hidden="true" /></span>
+                          <input type="range" min="50" max="1815" step="5" value={indexMaxMelTokens} onChange={(event) => setIndexMaxMelTokens(Number(event.target.value))} />
+                          <strong>{indexMaxMelTokens}</strong>
+                        </label>
+                      </div>
+                    )}
+                    {showSpeedControl && (
+                      <label className={isDoubao ? "sliderField parameterHint" : "sliderField"} data-tooltip={isDoubao ? "豆包语速倍率，推荐 1.00；低于 1 更慢，高于 1 更快。" : undefined}>
+                        <span className={isDoubao ? "parameterName" : undefined}>语速 {isDoubao && <Info size={14} strokeWidth={2} aria-hidden="true" />}</span>
+                        <input type="range" min={isDoubao ? "0.5" : "0.75"} max={isDoubao ? "2" : "1.5"} step="0.05" value={speed} onChange={(event) => setSpeed(Number(event.target.value))} />
+                        <strong>{speed.toFixed(2)}</strong>
+                      </label>
+                    )}
+                    {isDoubao && (
+                      <>
+                        <label className="sliderField parameterHint" data-tooltip="调整豆包音高，范围 -12 到 12；推荐 0，数值过大可能显得不自然。">
+                          <span className="parameterName">音调 <Info size={14} strokeWidth={2} aria-hidden="true" /></span>
+                          <input type="range" min="-12" max="12" step="1" value={doubaoPitch} onChange={(event) => setDoubaoPitch(Number(event.target.value))} />
+                          <strong>{doubaoPitch > 0 ? `+${doubaoPitch}` : doubaoPitch}</strong>
+                        </label>
+                        <div className="doubaoFormatRow">
+                          <span>格式</span>
+                          <div className="doubaoFormatToggle" role="group" aria-label="豆包输出格式">
+                            {(["mp3", "wav"] as const).map((format) => (
+                              <button type="button" key={format} className={doubaoFormat === format ? "active" : ""} aria-pressed={doubaoFormat === format} onClick={() => setDoubaoFormat(format)}>
+                                {format.toUpperCase()}
+                              </button>
+                            ))}
+                          </div>
+                          <small>{doubaoFormat === "mp3" ? "体积小" : "无损 PCM"}</small>
+                        </div>
+                      </>
+                    )}
+                    {(showNormalizeToggle || showDenoiseToggle) && (
+                      <div className="toggleRow">
+                        {showNormalizeToggle && (
+                          <button
+                            type="button"
+                            className={normalizeText ? "toggle active parameterHint" : "toggle parameterHint"}
+                            aria-pressed={normalizeText}
+                            data-tooltip={voxcpm2ParameterHints.normalize}
+                            onClick={() => setNormalizeText((value) => !value)}
+                          >
+                            <CheckCircle2 size={15} strokeWidth={1.9} />
+                            <span>文本正则化</span>
+                          </button>
+                        )}
+                        {showDenoiseToggle && (
+                          <button
+                            type="button"
+                            className={denoise ? "toggle active parameterHint tooltipEnd" : "toggle parameterHint tooltipEnd"}
+                            aria-pressed={denoise}
+                            data-tooltip={voxcpm2ParameterHints.denoise}
+                            onClick={() => setDenoise((value) => !value)}
+                          >
+                            <ShieldCheck size={15} strokeWidth={1.9} />
+                            <span>语音降噪</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+                onTogglePlayback={() => void togglePlayback()}
                 result={result}
                 resultVoiceName={resultVoiceName}
                 resultModelName={resultModelName}
@@ -7729,32 +7757,91 @@ export function App() {
               />
             </div>
 
-            <div className="editorDock">
+            <div className={isEditorExpanded ? "editorDock expanded" : "editorDock"}>
               <div className="editorTools">
+                <button
+                  type="button"
+                  className={isEditorExpanded ? "dockButton editorExpandBtn active" : "dockButton editorExpandBtn"}
+                  aria-pressed={isEditorExpanded}
+                  disabled={loading || drawCandidates.length > 0}
+                  title={isEditorExpanded ? "收起输入框，恢复完整主舞台（Esc）" : "扩大文字输入区，上方主舞台自动精简"}
+                  onClick={() => {
+                    if (isEditorExpanded) {
+                      setEditorExpanded(false);
+                      targetTextRef.current?.blur();
+                    } else {
+                      setEditorExpanded(true);
+                      window.requestAnimationFrame(() => targetTextRef.current?.focus());
+                    }
+                  }}
+                >
+                  {isEditorExpanded ? <Minimize2 size={15} strokeWidth={2} /> : <Maximize2 size={15} strokeWidth={2} />}
+                  <span>{isEditorExpanded ? "收起输入" : "展开输入"}</span>
+                </button>
                 <button className="dockButton" type="button" onClick={() => fileInputRef.current?.click()}>
-                  <FileText size={17} strokeWidth={1.9} />
+                  <FileText size={16} strokeWidth={1.9} />
                   <span>导入 TXT</span>
                 </button>
                 <button className="dockButton compactDockButton" type="button" title="清空文本" aria-label="清空文本" onClick={() => setInput("")}>
-                  <Trash2 size={17} strokeWidth={1.9} />
+                  <Trash2 size={16} strokeWidth={1.9} />
                   <span>清空文本</span>
                 </button>
                 <button className="dockButton" type="button" onClick={() => void onRewriteScript()} disabled={scriptRewriteBusy || loading || !input.trim()}>
-                  {scriptRewriteBusy ? <Loader2 className="spin" size={17} /> : <Sparkles size={17} strokeWidth={1.9} />}
+                  {scriptRewriteBusy ? <Loader2 className="spin" size={16} /> : <Sparkles size={16} strokeWidth={1.9} />}
                   <span>{scriptRewriteBusy ? "改写中" : "AI 改写配音稿"}</span>
                 </button>
-                {selectedModel === "breeze_tts2" && (
-                  <div className="editorStickers" role="group" aria-label="Breeze 表情事件标签">
-                    {["[笑]", "[叹气]", "(laugh)"].map((tag) => (
-                      <button
-                        key={tag}
-                        type="button"
-                        className="editorStickerChip"
-                        onClick={() => setInput((prev) => `${prev}${prev.endsWith(" ") || prev.length === 0 ? "" : " "}${tag}`)}
-                      >
-                        + {tag}
-                      </button>
-                    ))}
+                {showVocalEventTags && (
+                  <div className="editorVocalAnchor" ref={vocalMenuRef}>
+                    <button
+                      type="button"
+                      className={vocalMenuOpen ? "dockButton editorVocalTrigger active" : "dockButton editorVocalTrigger"}
+                      aria-expanded={vocalMenuOpen}
+                      aria-haspopup="dialog"
+                      title="插入 Breeze TTS 2 原生语气词/副语言标签"
+                      onClick={() => setVocalMenuOpen((open) => !open)}
+                    >
+                      <Smile size={15} strokeWidth={1.9} />
+                      <span>语气词</span>
+                      <ChevronDown size={13} strokeWidth={2} className={vocalMenuOpen ? "editorVocalChevron open" : "editorVocalChevron"} />
+                    </button>
+                    {vocalMenuOpen && (
+                      <div className="editorVocalPopover" role="dialog" aria-label="插入副语言语气词">
+                        <div className="editorVocalHeader">
+                          <strong>插入语气词</strong>
+                          <span>Breeze 原生支持 · 插入光标处</span>
+                        </div>
+                        <div className="editorVocalGroup">
+                          <small>中文</small>
+                          <div className="editorVocalChips">
+                            {["[笑]", "[叹气]", "[咳嗽]", "[清嗓子]"].map((tag) => (
+                              <button
+                                key={tag}
+                                type="button"
+                                className="editorStickerChip"
+                                onClick={() => insertVocalEventTag(tag)}
+                              >
+                                {tag}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="editorVocalGroup">
+                          <small>English</small>
+                          <div className="editorVocalChips">
+                            {["(laugh)", "(sigh)", "(cough)", "(clears throat)"].map((tag) => (
+                              <button
+                                key={tag}
+                                type="button"
+                                className="editorStickerChip"
+                                onClick={() => insertVocalEventTag(tag)}
+                              >
+                                {tag}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
                 <div
@@ -7812,8 +7899,19 @@ export function App() {
                 <input ref={fileInputRef} className="hiddenFile" type="file" accept=".txt,text/plain" aria-label="选择文本文件" onChange={onImportText} />
               </div>
               <textarea
+                ref={targetTextRef}
                 className="targetText"
                 value={input}
+                onFocus={() => {
+                  if (!loading && drawCandidates.length === 0) {
+                    setEditorExpanded(true);
+                  }
+                }}
+                onClick={() => {
+                  if (!loading && drawCandidates.length === 0) {
+                    setEditorExpanded(true);
+                  }
+                }}
                 onChange={(event) => setInput(event.target.value)}
                 onKeyDown={(event) => {
                   if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
@@ -7821,9 +7919,13 @@ export function App() {
                     if (canGenerate && !loading) {
                       void onGenerate();
                     }
+                  } else if (event.key === "Escape" && !vocalMenuOpen && !drawMenuOpen && isEditorExpanded) {
+                    event.preventDefault();
+                    setEditorExpanded(false);
+                    event.currentTarget.blur();
                   }
                 }}
-                placeholder="目标文本"
+                placeholder="输入配音文案（点击此处自动展开大编辑区，Ctrl+Enter 直接生成）"
                 aria-label="目标文本"
                 aria-keyshortcuts="Control+Enter"
               />
@@ -9001,18 +9103,18 @@ export function App() {
             <header className="taskQueueHeader">
               <div>
                 <strong>任务中心</strong>
-                <span>{taskCenterTasks.length > 0 ? `共 ${taskCenterTasks.length} 项任务，状态和结果统一在这里管理` : "任务状态、失败原因和产出文件会集中显示在这里"}</span>
+                <span>{taskCenterTasks.length > 0 ? `共 ${taskCenterTasks.length} 条执行记录 · 清理任务记录不会删除成果中心的音频文件` : "追踪后台进度与报错日志 · 清理任务记录不会删除成果中心的音频文件"}</span>
               </div>
               <button type="button" className="modalClose" title="关闭任务中心" aria-label="关闭任务中心" onClick={closeTaskCenter}><X size={18} strokeWidth={2} /></button>
             </header>
             <div className="taskCenterDashboardSummary" aria-label="任务统计">
+              <button type="button" className={taskCenterStatusFilter === "all" ? "active" : ""} aria-pressed={taskCenterStatusFilter === "all"} onClick={() => setTaskCenterStatusFilter("all")}><span>全部</span><strong>{taskCenterTasks.length}</strong></button>
               <button type="button" className={taskCenterStatusFilter === "active" ? "active" : ""} aria-pressed={taskCenterStatusFilter === "active"} onClick={() => setTaskCenterStatusFilter("active")}><span>进行中</span><strong>{activeTaskCount}</strong></button>
               <button type="button" className={taskCenterStatusFilter === "completed" ? "active" : ""} aria-pressed={taskCenterStatusFilter === "completed"} onClick={() => setTaskCenterStatusFilter("completed")}><span>已完成</span><strong>{completedTaskCount}</strong></button>
               <button type="button" className={taskCenterStatusFilter === "failed" ? "attention active" : failedTaskCount > 0 ? "attention" : ""} aria-pressed={taskCenterStatusFilter === "failed"} onClick={() => setTaskCenterStatusFilter("failed")}><span>失败</span><strong>{failedTaskCount}</strong></button>
-              <button type="button" className={cancelledTaskCount > 0 && taskCenterStatusFilter === "cancelled" ? "active" : ""} aria-pressed={taskCenterStatusFilter === "cancelled"} onClick={() => setTaskCenterStatusFilter("cancelled")}><span>已取消</span><strong>{cancelledTaskCount}</strong></button>
-              <button type="button" className={taskCenterStatusFilter === "missing" ? "attention active" : missingTaskResultCount > 0 ? "attention" : ""} aria-pressed={taskCenterStatusFilter === "missing"} onClick={() => setTaskCenterStatusFilter("missing")}><span>文件缺失</span><strong>{missingTaskResultCount}</strong></button>
-              <button type="button" className={taskCenterStatusFilter === "attention" ? "attention active" : retryableTaskCount > 0 ? "attention" : ""} aria-pressed={taskCenterStatusFilter === "attention"} onClick={() => setTaskCenterStatusFilter("attention")}><span>待处理</span><strong>{retryableTaskCount}</strong></button>
-              <button type="button" className="taskCenterSummaryLink" onClick={() => { closeTaskCenter(); openAudioLibrary(); }}>查看成果中心<ChevronRight size={15} strokeWidth={1.9} /></button>
+              <button type="button" className={taskCenterStatusFilter === "cancelled" ? "active" : ""} aria-pressed={taskCenterStatusFilter === "cancelled"} onClick={() => setTaskCenterStatusFilter("cancelled")}><span>已取消</span><strong>{cancelledTaskCount}</strong></button>
+              <button type="button" className={taskCenterStatusFilter === "attention" ? "attention active" : retryableTaskCount > 0 ? "attention" : ""} aria-pressed={taskCenterStatusFilter === "attention"} onClick={() => setTaskCenterStatusFilter("attention")}><span>可重试</span><strong>{retryableTaskCount}</strong></button>
+              <button type="button" className="taskCenterSummaryLink" onClick={() => { closeTaskCenter(); openAudioLibrary(); }}>打开成果中心<ChevronRight size={15} strokeWidth={1.9} /></button>
             </div>
             <div className="taskCenterFilterBar" aria-label="任务筛选">
               <div className="taskCenterTaskSearch"><Search size={15} strokeWidth={1.9} /><input value={taskCenterTaskSearch} aria-label="搜索任务、错误或最近事件" placeholder="搜索任务、错误或最近事件" onChange={(event) => setTaskCenterTaskSearch(event.target.value)} />{taskCenterTaskSearch && <button type="button" className="taskCenterSearchClear" aria-label="清除任务搜索" title="清除搜索" onClick={() => setTaskCenterTaskSearch("")}><X size={14} strokeWidth={2} /></button>}</div>
@@ -9037,7 +9139,7 @@ export function App() {
               {taskHistoryClearConfirmOpen && (
                 <div className="taskHistoryClearConfirm taskCenterInlineConfirm" role="alertdialog" aria-label="确认清理生成历史">
                   <Trash2 size={19} strokeWidth={1.8} />
-                  <div><strong>清理{taskHistoryClearTargetLabel} {taskHistoryClearTargetIds.length} 条已结束单句任务？</strong><span>删除范围已锁定为确认时显示的任务；只删除记录和诊断日志，输出音频会保留。</span></div>
+                  <div><strong>清理{taskHistoryClearTargetLabel} {taskHistoryClearTargetIds.length} 条已结束任务记录？</strong><span>覆盖全部已结束任务类型（配音、转写、对齐、增强、分轨、批量与电子书）；只删除任务流水与日志，成果中心里的音频与文件会完整保留。</span></div>
                    <span className="taskHistoryClearActions"><button type="button" className="pathPickButton" disabled={taskCenterAction !== null} onClick={closeTaskHistoryClearConfirm}>取消</button><button type="button" className="pathPickButton runtimeStopButton" disabled={taskCenterAction !== null} onClick={() => void onClearSpeechHistory()}>{taskCenterAction === "clear-history" ? <Loader2 className="spin" size={15} /> : <Trash2 size={15} strokeWidth={1.9} />}<span>确认清理</span></button></span>
                 </div>
               )}
@@ -9052,16 +9154,19 @@ export function App() {
                   const isCancelling = taskCenterAction === `cancel-${task.id}`;
                   const isRetrying = taskCenterAction === `retry-${task.id}`;
                   const missingResultCount = (task.results ?? []).filter((result) => !result.exists).length;
-                  const canClearMissing = missingResultCount > 0 && (["speech", "realtime"].includes(task.source) || (task.source === "batch_project" && task.id.startsWith("project:") && (task.results ?? []).some((result) => !result.exists && result.id.includes(":segment:"))));
+                  const existingResults = (task.results ?? []).filter((result) => result.exists);
+                  const firstExistingResult = existingResults[0] ?? null;
+                  const firstIsAudio = firstExistingResult ? ["audio", "enhancement", "separation"].includes(firstExistingResult.kind) : false;
+                  const canClearMissing = missingResultCount > 0 && task.source === "batch_project" && task.id.startsWith("project:") && (task.results ?? []).some((result) => !result.exists && result.id.includes(":segment:"));
                   const isClearingMissing = taskCenterAction === `clear-missing-${task.id}`;
-                  const canDeleteHistory = ["speech", "realtime"].includes(task.source) && ["succeeded", "failed", "cancelled"].includes(task.status);
+                  const taskIsActive = ["queued", "running", "cancelling", "processing", "pending"].includes(task.status);
+                  const canDeleteHistory = isTaskDeletable(task);
                   const isDeletingHistory = taskCenterAction === `delete-history-${task.id}`;
                   const retryLabel = task.source === "batch_project" && task.status === "cancelled" ? "继续" : "重试";
-                  const taskIsActive = ["queued", "running", "cancelling"].includes(task.status);
                   return (
                     <article key={task.id} className={`taskQueueItem source-${task.source} ${task.status}`}>
                       <header><div><span className={`taskSourceTag source-${task.source}`}>{taskSourceLabel(task.source)}</span><strong title={task.title}>{displayTaskTitle(task.title)}</strong></div><em className={task.status}>{taskStatusLabel(task.status)}</em></header>
-                      {taskIsActive ? <div className="taskQueueProgress"><span style={{ width: `${task.progress_percent}%` }} /></div> : <div className={`taskQueueStateLine ${task.status}`}><span>{task.status === "failed" || task.status === "partial" ? "任务没有全部完成" : task.status === "cancelled" ? "任务已停止，可按需继续" : task.status === "paused" ? "任务已暂停，可继续预制" : "结果已写入成果中心"}</span><strong>{task.status === "succeeded" || task.status === "completed" ? "100%" : task.status === "failed" || task.status === "partial" ? "待处理" : task.status === "paused" ? "暂停" : "已取消"}</strong></div>}
+                      {taskIsActive ? <div className="taskQueueProgress"><span style={{ width: `${task.progress_percent}%` }} /></div> : <div className={`taskQueueStateLine ${task.status}`}><span>{task.status === "failed" || task.status === "partial" ? "任务没有全部完成" : task.status === "cancelled" ? "任务已停止，可按需继续" : task.status === "paused" ? "任务已暂停，可继续预制" : firstExistingResult ? "产物已归入成果中心" : missingResultCount > 0 ? "输出文件已从成果中心删除" : "任务已完成"}</span><strong>{task.status === "succeeded" || task.status === "completed" ? "100%" : task.status === "failed" || task.status === "partial" ? "待处理" : task.status === "paused" ? "暂停" : "已取消"}</strong></div>}
                       <div className="taskQueueMeta"><span>{task.error ?? latestEvent?.message ?? "等待任务事件"}</span><strong>{taskIsActive ? `${task.progress_percent}%` : formatHistoryTime(task.updated_at)}</strong></div>
                       {task.error && <div className="taskQueueError"><AlertCircle size={14} strokeWidth={1.9} /><span>{task.error}</span></div>}
                       {task.events.length > 0 && (
@@ -9071,21 +9176,18 @@ export function App() {
                         </details>
                       )}
                       <div className="taskQueueActions">
-                        {(task.results?.length ?? 0) > 0 && <button type="button" className="taskQueueLink" onClick={() => { closeTaskCenter(); openAudioLibrary(task.results?.[0]?.id ?? null); }}>查看成果 <ChevronRight size={14} strokeWidth={1.9} /></button>}
+                        {firstExistingResult && <button type="button" className="taskQueueLink" onClick={() => { closeTaskCenter(); openAudioLibrary(firstExistingResult.id, firstIsAudio); }}>{firstIsAudio ? "去成果中心试听" : "去成果中心查看"} <ChevronRight size={14} strokeWidth={1.9} /></button>}
                         <button type="button" className="pathPickButton" disabled={taskCenterAction !== null} onClick={() => void copyTaskDiagnostics(task)}><Copy size={15} strokeWidth={1.9} /><span>复制诊断</span></button>
                         {task.log_file && <button type="button" className="pathPickButton" disabled={taskCenterAction !== null} onClick={() => void openTaskLog(task)}><FileText size={15} strokeWidth={1.9} /><span>打开日志</span></button>}
                         {task.cancelable && <button type="button" className="pathPickButton runtimeStopButton" disabled={taskCenterAction !== null} onClick={() => void onCancelTask(task)}>{isCancelling ? <Loader2 className="spin" size={15} /> : <Pause size={15} strokeWidth={1.9} />}<span>{isCancelling ? "取消中" : "取消"}</span></button>}
                         {task.retryable && <button type="button" className="pathPickButton" disabled={taskCenterAction !== null} onClick={() => void onRetryTask(task)}>{isRetrying ? <Loader2 className="spin" size={15} /> : <RefreshCw size={15} strokeWidth={1.9} />}<span>{isRetrying ? `${retryLabel}中` : retryLabel}</span></button>}
-                        {canClearMissing && <button type="button" className="pathPickButton taskQueueMissingAction" title={`清理 ${missingResultCount} 条缺失记录`} disabled={taskCenterAction !== null} onClick={() => void onClearMissingTaskRecords(task)}>{isClearingMissing ? <Loader2 className="spin" size={15} /> : <Trash2 size={15} strokeWidth={1.9} />}<span>{isClearingMissing ? "清理中" : "清理缺失"}</span></button>}
-                        {canDeleteHistory && <button type="button" className="pathPickButton taskQueueDeleteAction" title="删除任务记录，保留生成音频" disabled={taskCenterAction !== null} onClick={() => void onDeleteTaskHistoryRecord(task)}>{isDeletingHistory ? <Loader2 className="spin" size={15} /> : <Trash2 size={15} strokeWidth={1.9} />}<span>{isDeletingHistory ? "删除中" : "删除记录"}</span></button>}
+                        {canClearMissing && <button type="button" className="pathPickButton taskQueueMissingAction" title={`清理 ${missingResultCount} 条已删分段记录`} disabled={taskCenterAction !== null} onClick={() => void onClearMissingTaskRecords(task)}>{isClearingMissing ? <Loader2 className="spin" size={15} /> : <Trash2 size={15} strokeWidth={1.9} />}<span>{isClearingMissing ? "清理中" : "清理缺失分段"}</span></button>}
+                        {canDeleteHistory && <button type="button" className="pathPickButton taskQueueDeleteAction" title="仅删除任务记录，保留成果中心的音频与文件" disabled={taskCenterAction !== null} onClick={() => void onDeleteTaskHistoryRecord(task)}>{isDeletingHistory ? <Loader2 className="spin" size={15} /> : <Trash2 size={15} strokeWidth={1.9} />}<span>{isDeletingHistory ? "删除中" : "删除记录"}</span></button>}
                       </div>
                     </article>
                   );
                 })
               )}
-              <span className={isPlaying ? "playerPulseBars active" : "playerPulseBars"} aria-label={isPlaying ? "正在播放" : "已暂停"}>
-                <i /><i /><i />
-              </span>
             </div>
             <footer className="taskCenterDrawerFooter"><button type="button" className="secondaryAction settingsAction" disabled={taskCenterAction !== null || taskHistoryClearCandidates.length === 0} onClick={openTaskHistoryClearConfirm}><Trash2 size={15} strokeWidth={1.9} /><span>{`清理${taskHistoryClearScopeLabel} ${taskHistoryClearCandidates.length} 项`}</span></button><button type="button" className="secondaryAction settingsAction" disabled={taskCenterAction !== null || retryableManageTaskCount === 0} onClick={() => void onRetryAllManageableTasks()}>{taskCenterAction === "retry-all" ? <Loader2 className="spin" size={15} /> : <RefreshCw size={15} strokeWidth={1.9} />}<span>{retryableManageTaskCount > 0 ? `批量重试 ${retryableManageTaskCount} 项` : "批量重试"}</span></button><span /><button type="button" className="secondaryAction settingsAction" onClick={() => { closeTaskCenter(); openAudioLibrary(); }}><Library size={15} strokeWidth={1.9} /><span>成果中心</span></button><button type="button" className="primaryAction settingsAction" onClick={closeTaskCenter}><X size={15} strokeWidth={1.9} /><span>关闭</span></button></footer>
           </aside>
@@ -9508,813 +9610,66 @@ export function App() {
       )}
 
       {settingsOpen && (
-        <div className="settingsOverlay" role="dialog" aria-modal="true" aria-label="设置中心">
-          <section className="settingsDialog settingsCenterDialog">
-            <header className="settingsHeader settingsCenterHeader">
-              <div>
-                <strong>设置中心</strong>
-              </div>
-              <button type="button" className="modalClose" title="关闭设置中心" aria-label="关闭设置中心" onClick={() => void closeSettings()}>
-                <X size={18} strokeWidth={2} />
-              </button>
-            </header>
-
-            <section className="settingsOverview" aria-label="设置概览">
-              <div className="settingsOverviewItems">
-                <button type="button" className={settingsLlmConfigured ? "settingsOverviewItem ready" : "settingsOverviewItem"} title="打开全局 LLM 设置" aria-controls="settings-global-llm" onClick={() => navigateSettingsSection("common", "#settings-global-llm")}>
-                  <span className="settingsOverviewItemIcon"><Sparkles size={16} strokeWidth={1.9} /></span>
-                  <span className="settingsOverviewItemCopy"><small>全局 LLM</small><strong>{settingsLlmConfigured ? "已配置" : "未配置"}</strong><em>{globalLlmSettings.model || "填写模型名"}</em></span>
-                  <ChevronRight size={15} strokeWidth={1.9} aria-hidden="true" />
-                </button>
-                <button type="button" className="settingsOverviewItem ready" title="打开默认 TTS 设置" aria-controls="settings-generation-preferences" onClick={() => navigateSettingsSection("common", "#settings-generation-preferences")}>
-                  <span className="settingsOverviewItemIcon"><Cpu size={16} strokeWidth={1.9} /></span>
-                  <span className="settingsOverviewItemCopy"><small>默认 TTS</small><strong>{settingsDefaultModelName}</strong><em>{settingsDraft.prewarm_default_model_on_startup ? "启动时预热" : "按需加载"}</em></span>
-                  <ChevronRight size={15} strokeWidth={1.9} aria-hidden="true" />
-                </button>
-                <button type="button" className={settingsStorageConfigured ? "settingsOverviewItem ready" : "settingsOverviewItem"} title="打开统一资源库设置" aria-controls="settings-managed-storage" onClick={() => navigateSettingsSection("assets", "#settings-managed-storage")}>
-                  <span className="settingsOverviewItemIcon"><FolderOpen size={16} strokeWidth={1.9} /></span>
-                  <span className="settingsOverviewItemCopy"><small>统一资源库</small><strong>{settingsStorageConfigured ? "目录已连接" : "正在读取"}</strong><em>{settingsStorageConfigured ? "模型与成品集中管理" : "检查资源目录"}</em></span>
-                  <ChevronRight size={15} strokeWidth={1.9} aria-hidden="true" />
-                </button>
-                <button type="button" className={online ? "settingsOverviewItem ready" : "settingsOverviewItem"} title="打开本地服务设置" aria-controls="settings-api-service" onClick={() => navigateSettingsSection("system", "#settings-api-service")}>
-                  <span className="settingsOverviewItemIcon"><Server size={16} strokeWidth={1.9} /></span>
-                  <span className="settingsOverviewItemCopy"><small>本地服务</small><strong>{online ? "运行正常" : "等待后端"}</strong><em>{apiBaseLabel}</em></span>
-                  <ChevronRight size={15} strokeWidth={1.9} aria-hidden="true" />
-                </button>
-              </div>
-            </section>
-
-            <nav className="settingsSections" aria-label="设置分组">
-              {([
-                ["common", "常用"],
-                ["assets", "模型"],
-                ["system", "系统"]
-              ] as const).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={settingsSection === id ? "settingsSectionTab active" : "settingsSectionTab"}
-                  aria-current={settingsSection === id ? "page" : undefined}
-                  onClick={() => navigateSettingsSection(id)}
-                >
-                  <strong>{label}</strong>
-                </button>
-              ))}
-            </nav>
-
-            <div ref={settingsBodyRef} className="settingsBody" data-section={settingsSection}>
-              <div className="settingsGroup appearanceSettingsGroup" data-settings-section="system">
-                <div className="settingsGroupTitle">
-                  <Palette size={16} strokeWidth={1.9} />
-                  <span>界面外观</span>
-                  <em>{theme === "dark" ? "夜间材质" : "日间材质"}</em>
-                </div>
-                <div className="accentThemeHeading">
-                  <div>
-                    <strong>强调色</strong>
-                    <span>主操作、选中态、进度和已就绪提示会跟随此处统一切换。</span>
-                  </div>
-                  <span className="accentThemeCurrent" aria-live="polite">
-                    {accentThemeOptions.find((option) => option.id === accentTheme)?.label}
-                  </span>
-                </div>
-                <div className="accentThemeOptions" role="radiogroup" aria-label="选择强调色">
-                  {accentThemeOptions.map((option) => {
-                    const selected = option.id === accentTheme;
-                    return (
-                      <button
-                        key={option.id}
-                        type="button"
-                        className={selected ? "accentThemeOption active" : "accentThemeOption"}
-                        role="radio"
-                        aria-checked={selected}
-                        onClick={() => setAccentTheme(option.id)}
-                      >
-                        <span className="accentThemeSwatch" style={{ "--accent-option": option.preview } as CSSProperties} aria-hidden="true" />
-                        <span className="accentThemeOptionCopy">
-                          <strong>{option.label}</strong>
-                          <small>{option.description}</small>
-                        </span>
-                        <CheckCircle2 className="accentThemeCheck" size={16} strokeWidth={2} aria-hidden="true" />
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="settingsGroup appUpdateGroup" data-settings-section="system">
-                <div className="settingsGroupTitle">
-                  <RefreshCw size={16} strokeWidth={1.9} />
-                  <span>应用更新</span>
-                  <em>GitHub 发布版</em>
-                </div>
-                <div className="appUpdateCard">
-                  <div className="appUpdateSummary">
-                    <div>
-                      <strong>当前版本 {appUpdate?.currentVersion ?? "本地预览"}</strong>
-                      <span className={appUpdate?.status === "error" ? "updateStatus error" : "updateStatus"}>
-                        {appUpdate?.message ?? "正式安装包会从 GitHub 检查更新。"}
-                      </span>
-                    </div>
-                    {appUpdate?.availableVersion && <span className="updateVersionBadge">v{appUpdate.availableVersion}</span>}
-                  </div>
-                  {appUpdate?.status === "downloading" && (
-                    <div className="appUpdateProgress" aria-label="更新下载进度">
-                      <span style={{ width: `${appUpdate.progressPercent ?? 0}%` }} />
-                    </div>
-                  )}
-                  {appUpdate?.releaseNotes && <p className="appUpdateNotes">{appUpdate.releaseNotes}</p>}
-                  <div className="appUpdateActions">
-                    <button
-                      className="secondaryAction settingsAction"
-                      type="button"
-                      disabled={!window.desktopUpdater || appUpdate?.status === "checking" || appUpdate?.status === "downloading" || appUpdate?.status === "installing"}
-                      onClick={() => void onCheckAppUpdate()}
-                    >
-                      {appUpdate?.status === "checking" ? <Loader2 className="spin" size={16} /> : <RefreshCw size={16} strokeWidth={1.9} />}
-                      <span>检查更新</span>
-                    </button>
-                    {appUpdate?.status === "available" && (
-                      <button className="primaryAction settingsAction" type="button" onClick={() => void onDownloadAppUpdate()}>
-                        <Download size={16} strokeWidth={1.9} />
-                        <span>下载更新</span>
-                      </button>
-                    )}
-                    {appUpdate?.status === "downloading" && (
-                      <button className="primaryAction settingsAction" type="button" disabled>
-                        <Loader2 className="spin" size={16} />
-                        <span>下载 {appUpdate.progressPercent ?? 0}%</span>
-                      </button>
-                    )}
-                    {appUpdate?.status === "downloaded" && (
-                      <button className="primaryAction settingsAction" type="button" onClick={() => void onInstallAppUpdate()}>
-                        <RefreshCw size={16} strokeWidth={1.9} />
-                        <span>重启并安装</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <details id="settings-generation-preferences" className="settingsGroup generationSettingsGroup" data-settings-section="common" data-settings-sections="common assets">
-                <summary className="settingsGroupTitle settingsGroupSummary">
-                  <Cpu size={16} strokeWidth={1.9} />
-                  <span>生成偏好</span>
-                  <em>{settingsDefaultModelName} · {settingsDraft.prewarm_default_model_on_startup ? "启动预热" : "按需加载"}</em>
-                  <ChevronDown size={16} strokeWidth={2} aria-hidden="true" />
-                </summary>
-                <div className="startupModelSettings">
-                  <label className="settingsField">
-                    <span>启动默认模型</span>
-                    <select
-                      value={settingsDraft.default_model_id}
-                      onChange={(event) => {
-                        const modelId = event.target.value as SettingsDraft["default_model_id"];
-                        setSettingsDraft((draft) => ({
-                          ...draft,
-                          default_model_id: modelId,
-                          prewarm_default_model_on_startup: draft.prewarm_default_model_on_startup
-                        }));
-                      }}
-                    >
-                      {startupModelOptions.map((model) => (
-                        <option key={model.id} value={model.id}>
-                          {model.display_name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <div className="startupPrewarmCard">
-                    <div>
-                      <strong>打开软件时预热默认模型</strong>
-                      <span>后台加载本地模型权重，不会自动生成语音；会占用对应显存，并先处理其他本软件托管模型。</span>
-                    </div>
-                    <button
-                      type="button"
-                      className={settingsDraft.prewarm_default_model_on_startup ? "settingsPrewarmToggle active" : "settingsPrewarmToggle"}
-                      aria-pressed={settingsDraft.prewarm_default_model_on_startup}
-                      onClick={() =>
-                        setSettingsDraft((draft) => ({
-                          ...draft,
-                          prewarm_default_model_on_startup: !draft.prewarm_default_model_on_startup
-                        }))
-                      }
-                    >
-                      <Cpu size={16} strokeWidth={1.9} />
-                      <span>{settingsDraft.prewarm_default_model_on_startup ? "已开启" : "未开启"}</span>
-                    </button>
-                  </div>
-                </div>
-                <label className="settingsField settingsIdleTimeout">
-                  <span>空闲后释放显存</span>
-                  <div className="settingsNumberInput">
-                    <input
-                      type="number"
-                      min={30}
-                      max={86400}
-                      step={30}
-                      value={settingsDraft.indextts2_idle_timeout_seconds}
-                      onChange={(event) => {
-                        const seconds = Number(event.target.value);
-                        setSettingsDraft((draft) => ({
-                          ...draft,
-                          indextts2_idle_timeout_seconds: seconds,
-                          local_api_idle_timeout_seconds: seconds
-                        }));
-                      }}
-                    />
-                    <span>秒</span>
-                  </div>
-                  <small>生成结束后，所有由本软件托管的本地 TTS 模型都按这个时间释放显存。</small>
-                </label>
-                <label className="settingsField">
-                  <span>本地 ASR 引擎</span>
-                  <select
-                    value={settingsDraft.asr_backend}
-                    onChange={(event) =>
-                      setSettingsDraft((draft) => ({
-                        ...draft,
-                        asr_backend: event.target.value as SettingsDraft["asr_backend"]
-                      }))
-                    }
-                  >
-                    <option value="sensevoice">SenseVoiceSmall（轻量、快速）</option>
-                    <option value="qwen3">Qwen3-ASR 1.7B（更重、适合精度优先）</option>
-                  </select>
-                  <small>
-                    {settingsDraft.asr_backend === "qwen3"
-                      ? appSettings?.qwen_asr_model_installed
-                        ? "使用已配置的本地 Qwen3-ASR；只用于转写和音色库参考音频，不参与旁白强制对齐。"
-                        : "Qwen3-ASR 尚未配置完整本地模型/运行时；保存前请按部署文档配置。"
-                      : appSettings?.sensevoice_ready
-                        ? "按需启动独立 SenseVoiceSmall；只用于转写和音色库参考音频，不参与旁白强制对齐。"
-                        : "SenseVoiceSmall 尚未配置完整本地模型/运行时；保存前请按部署文档配置。"}
-                  </small>
-                  <small>转写运行模式：{qwenRuntimeLabel(appSettings?.qwen_runtime?.asr)}；旁白逐词对齐：{qwenRuntimeLabel(appSettings?.qwen_runtime?.alignment)}。</small>
-                </label>
-                <div className="enhancementSettingsSummary">
-                  <div>
-                    <strong>语音增强（本地）</strong>
-                    <span>DeepFilterNet3 与 MossFormer2_SE_48K 会依次运行，不会与 TTS、ASR 同时争抢显存。</span>
-                  </div>
-                  <span className={appSettings?.audio_enhancement_ready ? "enhancementReadiness ready" : "enhancementReadiness incomplete"}>
-                    {appSettings?.audio_enhancement_ready ? "双模型已就绪" : "需要配置"}
-                  </span>
-                </div>
-                <details className="settingsAdvancedDetails settingsInlineDetails">
-                  <summary>
-                    <span className="settingsAdvancedIcon"><Wand2 size={16} strokeWidth={1.9} /></span>
-                    <span className="settingsAdvancedSummary">
-                      <strong>运行时与模型目录</strong>
-                      <small>默认自动检测；只有排查或迁移时才需要修改</small>
-                    </span>
-                    <ChevronDown size={16} strokeWidth={2} />
-                  </summary>
-                <div className="enhancementSettingsGrid">
-                  <label className="settingsField enhancementWideField">
-                    <span>专用 Python 运行时</span>
-                    <div className="settingsPathInput">
-                      <input
-                        value={settingsDraft.audio_enhancement_python}
-                        placeholder="…\\audio-enhancement-runtime\\python.exe"
-                        onChange={(event) => setSettingsDraft((draft) => ({ ...draft, audio_enhancement_python: event.target.value }))}
-                      />
-                      <button className="pathPickButton" type="button" onClick={() => void chooseAudioEnhancementPython()}>
-                        <FolderOpen size={15} strokeWidth={1.9} />
-                        <span>选择</span>
-                      </button>
-                    </div>
-                    <small>{appSettings?.audio_enhancement_runtime_installed ? "运行时文件已找到；仍会在首次执行时检查模型依赖。" : "请选择已安装 PyTorch、DeepFilterNet 与 ClearVoice 的 python.exe。"}</small>
-                  </label>
-                  <label className="settingsField">
-                    <span>处理设备</span>
-                    <select
-                      value={settingsDraft.audio_enhancement_device}
-                      onChange={(event) => setSettingsDraft((draft) => ({
-                        ...draft,
-                        audio_enhancement_device: event.target.value as SettingsDraft["audio_enhancement_device"]
-                      }))}
-                    >
-                      <option value="auto">自动选择（推荐）</option>
-                      <option value="cuda">NVIDIA CUDA</option>
-                      <option value="cpu">CPU</option>
-                    </select>
-                    <small>自动优先使用可用 CUDA；CPU 适合兼容性排查，但处理较慢。</small>
-                  </label>
-                  <label className="settingsField enhancementWideField">
-                    <span>DeepFilterNet3 模型目录</span>
-                    <div className="settingsPathInput">
-                      <input
-                        value={settingsDraft.deepfilternet3_root}
-                        onChange={(event) => setSettingsDraft((draft) => ({ ...draft, deepfilternet3_root: event.target.value }))}
-                      />
-                      <button className="pathPickButton" type="button" onClick={() => void chooseDirectoryForSetting("deepfilternet3_root")}>
-                        <FolderOpen size={15} strokeWidth={1.9} />
-                        <span>选择</span>
-                      </button>
-                    </div>
-                    <small className={appSettings?.deepfilternet3_model_installed ? "settingCheck ready" : "settingCheck"}>{appSettings?.deepfilternet3_model_installed ? "已找到 config.ini 与 checkpoints。" : "目录需要包含 config.ini 与 checkpoints。"}</small>
-                  </label>
-                  <label className="settingsField enhancementWideField">
-                    <span>MossFormer2_SE_48K 权重目录</span>
-                    <div className="settingsPathInput">
-                      <input
-                        value={settingsDraft.mossformer2_se_root}
-                        onChange={(event) => setSettingsDraft((draft) => ({ ...draft, mossformer2_se_root: event.target.value }))}
-                      />
-                      <button className="pathPickButton" type="button" onClick={() => void chooseDirectoryForSetting("mossformer2_se_root")}>
-                        <FolderOpen size={15} strokeWidth={1.9} />
-                        <span>选择</span>
-                      </button>
-                    </div>
-                    <small className={appSettings?.mossformer2_se_model_installed ? "settingCheck ready" : "settingCheck"}>{appSettings?.mossformer2_se_model_installed ? "已找到 last_best_checkpoint 与 .pt 权重。" : "目录需要包含 last_best_checkpoint 与 last_best_checkpoint.pt。"}</small>
-                  </label>
-                </div>
-                </details>
-                <div className="enhancementSettingsSummary">
-                  <div>
-                    <strong>音频分轨（本地）</strong>
-                    <span>MDX-Net / MDX23C 会单独占用推理资源，并在开始前检查人声与伴奏两条轨道所需的本地文件。</span>
-                  </div>
-                  <span className={appSettings?.audio_separation_ready ? "enhancementReadiness ready" : "enhancementReadiness incomplete"}>
-                    {appSettings?.audio_separation_ready ? "至少一个模型已就绪" : "需要配置"}
-                  </span>
-                </div>
-                <details className="settingsAdvancedDetails settingsInlineDetails">
-                  <summary>
-                    <span className="settingsAdvancedIcon"><Waves size={16} strokeWidth={1.9} /></span>
-                    <span className="settingsAdvancedSummary">
-                      <strong>运行时与模型目录</strong>
-                      <small>默认自动检测；只有排查或迁移时才需要修改</small>
-                    </span>
-                    <ChevronDown size={16} strokeWidth={2} />
-                  </summary>
-                <div className="enhancementSettingsGrid">
-                  <label className="settingsField enhancementWideField">
-                    <span>分轨专用 Python 运行时</span>
-                    <div className="settingsPathInput">
-                      <input
-                        value={settingsDraft.audio_separation_python}
-                        placeholder="…\\audio-separation-runtime-full\\Scripts\\python.exe"
-                        onChange={(event) => setSettingsDraft((draft) => ({ ...draft, audio_separation_python: event.target.value }))}
-                      />
-                      <button className="pathPickButton" type="button" onClick={() => void chooseAudioSeparationPython()}>
-                        <FolderOpen size={15} strokeWidth={1.9} />
-                        <span>选择</span>
-                      </button>
-                    </div>
-                    <small className={appSettings?.audio_separation_runtime_installed ? "settingCheck ready" : "settingCheck"}>{appSettings?.audio_separation_runtime_installed ? "已找到 Python 运行时。" : "请选择安装了 audio-separator 的 python.exe。"}</small>
-                  </label>
-                  <label className="settingsField">
-                    <span>分轨设备</span>
-                    <select value={settingsDraft.audio_separation_device} onChange={(event) => setSettingsDraft((draft) => ({ ...draft, audio_separation_device: event.target.value as SettingsDraft["audio_separation_device"] }))}>
-                      <option value="auto">自动选择（推荐）</option>
-                      <option value="cuda">NVIDIA CUDA</option>
-                      <option value="cpu">CPU</option>
-                    </select>
-                    <small>自动优先使用 CUDA；CPU 仅用于兼容性排查。</small>
-                  </label>
-                  <label className="settingsField enhancementWideField">
-                    <span>MDX-Net 模型目录</span>
-                    <div className="settingsPathInput">
-                      <input value={settingsDraft.audio_separation_root} onChange={(event) => setSettingsDraft((draft) => ({ ...draft, audio_separation_root: event.target.value }))} />
-                      <button className="pathPickButton" type="button" onClick={() => void chooseDirectoryForSetting("audio_separation_root")}>
-                        <FolderOpen size={15} strokeWidth={1.9} />
-                        <span>选择</span>
-                      </button>
-                    </div>
-                    <small className={appSettings?.audio_separation_ready ? "settingCheck ready" : "settingCheck"}>{appSettings?.audio_separation_ready ? "已检测到可用模型与参数文件。" : "目录需包含权重及 model_data 参数文件。"}</small>
-                  </label>
-                </div>
-                </details>
-                <ModelProvisionPanel
-                  onProvisionCompleted={() => {
-                    void Promise.all([loadModelInstances(), loadModelPackages(), loadSystemStatus()]);
-                  }}
-                />
-                <details className="settingsAdvancedDetails modelCenterDetails" data-settings-section="assets">
-                  <summary>
-                    <span className="settingsAdvancedIcon"><Settings size={16} strokeWidth={1.9} /></span>
-                    <span className="settingsAdvancedSummary">
-                      <strong>高级维护</strong>
-                      <small>模型目录、运行状态和稳定包（{modelInstances.length} 个模型）</small>
-                    </span>
-                    <ChevronDown size={16} strokeWidth={2} />
-                  </summary>
-                <div className="modelCenterList">
-                  {modelInstances.map((instance) => {
-                    const healthResult = modelHealthResults[instance.model_id];
-                    const modelInfo = models.find((model) => model.id === instance.model_id);
-                    const draft = modelProfileDrafts[instance.model_id] ?? createModelProfileDraft(instance);
-                    const profileChanged = modelProfileDraftChanged(instance, draft);
-                    const healthHistory = instance.health_history ?? [];
-                    const runtimeWorker = getWorkerStatusForModel(systemStatus, instance.model_id);
-                    const runtimeControllable = isRuntimeControllable(instance.model_id);
-                    const runtimeActionPending = runtimeActionModelId === instance.model_id;
-                    return (
-                      <div key={instance.model_id} className="modelCenterCard">
-                        <div className="modelCenterHeader">
-                          <div>
-                            <strong>{instance.display_name}</strong>
-                            <span>{runtimeTypeLabel(instance.runtime_type)}</span>
-                          </div>
-                          <span className={`modelState ${instance.status}`}>{modelInstanceStatusLabel(instance.status)}</span>
-                        </div>
-                        <div className="modelCenterPath">
-                          <span>{instance.root_path ?? "未配置目录"}</span>
-                        </div>
-                        <div className="modelCenterMeta">
-                          <span>{instance.enabled ? "已启用" : "已禁用"}</span>
-                          <span>{instance.last_success_at ? `成功：${new Date(instance.last_success_at).toLocaleString()}` : "尚无成功记录"}</span>
-                        </div>
-                        <div className="modelCapabilityRow">
-                          <span>{modelInfo ? `${modelInfo.recommended_vram_gb} GB 显存建议` : "显存建议未知"}</span>
-                          <span>{modelInfo ? `${modelInfo.native_sample_rate} Hz` : "采样率未知"}</span>
-                          <span>{commercialUseLabel(modelInfo)}</span>
-                        </div>
-                        {modelInfo && (
-                          <div className="modelFeatureList">
-                            {modelInfo.features.map((feature) => (
-                              <span key={feature} className="featureTag">{featureLabel(feature)}</span>
-                            ))}
-                          </div>
-                        )}
-                        {runtimeControllable && (
-                          <div className="modelRuntimeStatus">
-                            <div className="modelRuntimeHeader">
-                              <span>运行时</span>
-                              <strong className={runtimeWorker?.loaded ? "ready" : ""}>{workerBadgeText(runtimeWorker, instance.model_id)}</strong>
-                            </div>
-                            <div className="modelRuntimeMeta">
-                              <span>{workerReleaseText(runtimeWorker, instance.model_id)}</span>
-                              {runtimeWorker?.managed && <span>本软件托管</span>}
-                            </div>
-                            <p>{workerDetailText(runtimeWorker, instance.model_id)}</p>
-                            {runtimeWorker?.api_base && <code>{runtimeWorker.api_base}</code>}
-                          </div>
-                        )}
-                        <div className="modelProfileGrid">
-                          <label className="modelProfileField">
-                            <span>稳定包标记</span>
-                            <input
-                              value={draft.package_label}
-                              maxLength={120}
-                              placeholder="例如 v2pro 20250604"
-                              onChange={(event) => updateModelProfileDraft(instance.model_id, { package_label: event.target.value })}
-                            />
-                          </label>
-                          <label className="modelProfileField wide">
-                            <span>维护备注</span>
-                            <textarea
-                              value={draft.user_note}
-                              maxLength={500}
-                              rows={2}
-                              placeholder="例如：当前稳定包，先不要替换。"
-                              onChange={(event) => updateModelProfileDraft(instance.model_id, { user_note: event.target.value })}
-                            />
-                          </label>
-                        </div>
-                        {(healthResult?.repair_hint || instance.last_error) && (
-                          <div className="modelRepairHint">{healthResult?.repair_hint ?? instance.last_error}</div>
-                        )}
-                        {healthResult && healthResult.checks.length > 0 && (
-                          <div className="modelCheckList">
-                            {healthResult.checks.map((check) => (
-                              <span key={check.id} className={check.passed ? "checkItem passed" : "checkItem failed"}>
-                                {check.label}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                        {healthHistory.length > 0 && (
-                          <div className="modelHistoryList">
-                            {healthHistory.slice(0, 3).map((entry, index) => (
-                              <div key={`${entry.checked_at}-${index}`} className={`modelHistoryItem ${entry.status}`}>
-                                <span>{formatHistoryTime(entry.checked_at)}</span>
-                                <strong>{modelInstanceStatusLabel(entry.status)}</strong>
-                                <em>
-                                  {entry.failed_check_ids.length > 0
-                                    ? `失败项：${entry.failed_check_ids.join("、")}`
-                                    : "检查通过"}
-                                </em>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                        <div className="modelCenterActions">
-                          <button type="button" className="pathPickButton" onClick={() => void onCheckModelInstance(instance)} disabled={checkingModelId === instance.model_id}>
-                            {checkingModelId === instance.model_id ? <Loader2 className="spin" size={15} /> : <CheckCircle2 size={15} strokeWidth={1.9} />}
-                            <span>检查</span>
-                          </button>
-                          {runtimeControllable && (
-                            <button
-                              type="button"
-                              className="pathPickButton"
-                              title="仅在点击后启动本地模型或 API；为避免显存叠加，会先释放其他由本软件托管的模型。"
-                              onClick={() => void onStartModelRuntime(instance)}
-                              disabled={!instance.enabled || runtimeActionPending || Boolean(runtimeWorker?.loaded) || runtimeWorker?.state === "starting"}
-                            >
-                              {runtimeActionPending ? <Loader2 className="spin" size={15} /> : <Play size={15} strokeWidth={1.9} />}
-                              <span>{instance.model_id === "indextts2" ? "预热模型" : "启动服务"}</span>
-                            </button>
-                          )}
-                          {runtimeControllable && (
-                            <button
-                              type="button"
-                              className="pathPickButton runtimeStopButton"
-                              title={runtimeWorker?.managed ? "停止本软件托管的运行时并释放显存。" : "外部服务不会被本软件停止。"}
-                              onClick={() => void onStopModelRuntime(instance)}
-                              disabled={runtimeActionPending || !runtimeWorker?.can_stop}
-                            >
-                              {runtimeActionPending ? <Loader2 className="spin" size={15} /> : <Pause size={15} strokeWidth={1.9} />}
-                              <span>{instance.model_id === "indextts2" ? "释放显存" : "停止服务"}</span>
-                            </button>
-                          )}
-                          <button type="button" className="pathPickButton" onClick={() => void chooseModelInstanceDirectory(instance)}>
-                            <FolderOpen size={15} strokeWidth={1.9} />
-                            <span>选择目录</span>
-                          </button>
-                          <button
-                            type="button"
-                            className="pathPickButton"
-                            onClick={() =>
-                              void openModelDirectory({
-                                id: instance.model_id,
-                                display_name: instance.display_name,
-                                path: instance.root_path ?? "",
-                                exists: Boolean(instance.root_path),
-                                kind: "model_root"
-                              })
-                            }
-                            disabled={!instance.root_path}
-                          >
-                            <FolderOpen size={15} strokeWidth={1.9} />
-                            <span>打开</span>
-                          </button>
-                          <button type="button" className="pathPickButton" onClick={() => void onToggleModelInstance(instance)}>
-                            <ShieldCheck size={15} strokeWidth={1.9} />
-                            <span>{instance.enabled ? "禁用" : "启用"}</span>
-                          </button>
-                          <button
-                            type="button"
-                            className="pathPickButton"
-                            onClick={() => void onSaveModelProfile(instance)}
-                            disabled={!profileChanged || savingProfileModelId === instance.model_id}
-                          >
-                            {savingProfileModelId === instance.model_id ? <Loader2 className="spin" size={15} /> : <Save size={15} strokeWidth={1.9} />}
-                            <span>保存档案</span>
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-                </details>
-              </details>
-
-              <details className="settingsAdvancedDetails modelAssetsDetails" data-settings-section="assets">
-                <summary>
-                  <span className="settingsAdvancedIcon"><Library size={16} strokeWidth={1.9} /></span>
-                  <span className="settingsAdvancedSummary">
-                    <strong>模型包与目录</strong>
-                    <small>登记、预检或切换稳定模型包（{modelPackages.length} 个已登记）</small>
-                  </span>
-                  <ChevronDown size={16} strokeWidth={2} />
-                </summary>
-              <div className="settingsGroup modelPackageGroup">
-                <div className="settingsGroupTitle">
-                  <Library size={16} strokeWidth={1.9} />
-                  <span>模型包资产</span>
-                  <em>{modelPackages.length} 个已登记</em>
-                </div>
-                <p className="modelPackageIntro">
-                  登记模型目录或压缩包，先进行只读预检，再将验证通过的目录切换为稳定包；此处不会加载权重或占用显存。
-                </p>
-                <div className="modelPackageComposer">
-                  <label className="settingsField">
-                    <span>目标模型</span>
-                    <select value={modelPackageModelId} onChange={(event) => setModelPackageModelId(event.target.value)}>
-                      {modelInstances.map((instance) => <option key={instance.model_id} value={instance.model_id}>{instance.display_name}</option>)}
-                    </select>
-                  </label>
-                  <label className="settingsField">
-                    <span>版本标记</span>
-                    <input value={modelPackageLabel} maxLength={120} placeholder="例如 v2pro 20250604" onChange={(event) => setModelPackageLabel(event.target.value)} />
-                  </label>
-                  <label className="settingsField modelPackageNoteField">
-                    <span>维护备注</span>
-                    <input value={modelPackageNote} maxLength={500} placeholder="可选：来源、版本或待验证事项" onChange={(event) => setModelPackageNote(event.target.value)} />
-                  </label>
-                </div>
-                <div className="modelPackageRegisterActions">
-                  <button type="button" className="secondaryAction settingsAction" disabled={modelPackageAction !== null || modelInstances.length === 0} onClick={() => void onRegisterModelPackage("directory")}>
-                    {modelPackageAction === "register-directory" ? <Loader2 className="spin" size={16} /> : <FolderOpen size={16} strokeWidth={1.9} />}
-                    <span>{modelPackageAction === "register-directory" ? "登记中" : "登记目录包"}</span>
-                  </button>
-                  <button type="button" className="secondaryAction settingsAction" disabled={modelPackageAction !== null || modelInstances.length === 0} onClick={() => void onRegisterModelPackage("archive")}>
-                    {modelPackageAction === "register-archive" ? <Loader2 className="spin" size={16} /> : <Upload size={16} strokeWidth={1.9} />}
-                    <span>{modelPackageAction === "register-archive" ? "登记中" : "登记压缩包"}</span>
-                  </button>
-                </div>
-                {modelPackages.length > 0 && (
-                  <div className="modelPackageList">
-                    {modelPackages.map((modelPackage) => {
-                      const packageModel = modelInstances.find((instance) => instance.model_id === modelPackage.model_id);
-                      const actionPending = modelPackageAction?.endsWith(`-${modelPackage.id}`) ?? false;
-                      const canActivate = modelPackage.source_kind === "directory" && modelPackage.inspection.ready_for_activation && modelPackage.state !== "stable";
-                      return (
-                        <div key={modelPackage.id} className={`modelPackageCard ${modelPackage.state}`}>
-                          <div className="modelPackageHeader">
-                            <div><strong>{packageModel?.display_name ?? modelPackage.model_id}</strong><span>{modelPackage.package_label || "未标记版本"}</span></div>
-                            <span className={`modelPackageState ${modelPackage.state}`}>{modelPackageStateLabel(modelPackage.state)}</span>
-                          </div>
-                          <div className="modelPackagePath"><span>{modelPackage.path}</span></div>
-                          <p className="modelPackageSummary">{modelPackage.inspection.summary}</p>
-                          {modelPackage.user_note && <p className="modelPackageNote">{modelPackage.user_note}</p>}
-                          <div className="modelPackageActions">
-                            <button type="button" className="pathPickButton" disabled={modelPackageAction !== null} onClick={() => void onInspectModelPackage(modelPackage)}>
-                              {modelPackageAction === `inspect-${modelPackage.id}` ? <Loader2 className="spin" size={15} /> : <RefreshCw size={15} strokeWidth={1.9} />}
-                              <span>预检</span>
-                            </button>
-                            <button type="button" className="pathPickButton" disabled={!modelPackage.inspection.exists || modelPackageAction !== null} onClick={() => void openModelDirectory({ id: modelPackage.id, display_name: modelPackage.package_label || packageModel?.display_name || modelPackage.model_id, path: modelPackage.path, exists: modelPackage.inspection.exists, kind: "model_package" })}>
-                              <FolderOpen size={15} strokeWidth={1.9} />
-                              <span>打开</span>
-                            </button>
-                            <button type="button" className="pathPickButton modelPackageActivateButton" disabled={!canActivate || modelPackageAction !== null} onClick={() => void onActivateModelPackage(modelPackage)}>
-                              {modelPackageAction === `activate-${modelPackage.id}` ? <Loader2 className="spin" size={15} /> : <ShieldCheck size={15} strokeWidth={1.9} />}
-                              <span>启用稳定包</span>
-                            </button>
-                            <button type="button" className="pathPickButton" disabled={modelPackage.state === "stable" || modelPackageAction !== null || actionPending} onClick={() => void onArchiveModelPackage(modelPackage)}>
-                              {modelPackageAction === `archive-${modelPackage.id}` ? <Loader2 className="spin" size={15} /> : <Trash2 size={15} strokeWidth={1.9} />}
-                              <span>归档</span>
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-              </details>
-
-              <div id="settings-global-llm" className="settingsGroup llmSettingsGroup" data-settings-section="common">
-                <div className="settingsGroupTitle">
-                  <Sparkles size={16} strokeWidth={1.9} />
-                  <span>全局 LLM</span>
-                  <em>实时语音、配音稿与转写处理共用</em>
-                </div>
-                <div className="settingsInline">
-                  <label className="settingsField">
-                    <span>OpenAI 兼容地址</span>
-                    <input value={globalLlmSettings.baseUrl} onChange={(event) => setGlobalLlmSettings((current) => ({ ...current, baseUrl: event.target.value }))} placeholder="http://127.0.0.1:11434/v1" />
-                  </label>
-                  <label className="settingsField">
-                    <span>模型名</span>
-                    <input value={globalLlmSettings.model} onChange={(event) => setGlobalLlmSettings((current) => ({ ...current, model: event.target.value }))} placeholder="例如 qwen3:4b" />
-                  </label>
-                </div>
-                <label className="settingsField">
-                  <span>API Key（可选，本机加密保存）</span>
-                  <input type="password" autoComplete="off" value={globalLlmSettings.apiKey} onChange={(event) => setGlobalLlmSettings((current) => ({ ...current, apiKey: event.target.value }))} placeholder="本地 Ollama 可留空" />
-                </label>
-                <div className="llmSettingsActions">
-                  <button type="button" className="secondaryAction settingsAction" onClick={() => void onTestGlobalLlm()} disabled={globalLlmTesting || globalLlmLoading}>
-                    {globalLlmTesting ? <Loader2 className="spin" size={16} /> : <Wifi size={16} strokeWidth={1.9} />}
-                    <span>{globalLlmTesting ? "测试中" : "测试连接"}</span>
-                  </button>
-                  <button type="button" className="primaryAction settingsAction" onClick={() => void onSaveGlobalLlmSettings()} disabled={globalLlmSaving || globalLlmLoading}>
-                    {globalLlmSaving ? <Loader2 className="spin" size={16} /> : <Save size={16} strokeWidth={1.9} />}
-                    <span>{globalLlmSaving ? "保存中" : "保存 LLM"}</span>
-                  </button>
-                </div>
-                {(globalLlmError || globalLlmMessage) && <div role={globalLlmError ? "alert" : "status"} aria-live={globalLlmError ? "assertive" : "polite"} className={globalLlmError ? "settingsFeedback error" : "settingsFeedback"}><span>{globalLlmError ?? globalLlmMessage}</span></div>}
-              </div>
-
-              <div id="settings-managed-storage" className="settingsGroup managedStorageSettingsGroup" data-settings-section="assets">
-                <div className="settingsGroupTitle">
-                  <FolderOpen size={16} strokeWidth={1.9} />
-                  <span>统一资源库</span>
-                </div>
-                <p className="managedStorageHint">模型权重、模型专用运行时、任务缓存与成品输出由同一个资源库管理；升级不会再把新文件写到安装目录或另一套空目录。</p>
-                <div className="managedStoragePaths">
-                  <label className="settingsField">
-                    <span>资源库根目录</span>
-                    <div className="settingsPathInput">
-                      <input value={appSettings?.storage_root ?? "正在读取…"} readOnly />
-                      <button type="button" className="pathPickButton" onClick={() => void openModelDirectory({ id: "storage-root", display_name: "统一资源库", path: appSettings?.storage_root ?? "", exists: Boolean(appSettings?.storage_root), kind: "storage_root" })} disabled={!appSettings?.storage_root}>
-                        <FolderOpen size={15} strokeWidth={1.9} />
-                        <span>打开</span>
-                      </button>
-                    </div>
-                  </label>
-                  <label className="settingsField">
-                    <span>模型与专用运行时</span>
-                    <div className="settingsPathInput">
-                      <input value={appSettings?.model_store_root ?? "正在读取…"} readOnly />
-                      <button type="button" className="pathPickButton" onClick={() => void openModelDirectory({ id: "model-store", display_name: "模型与专用运行时", path: appSettings?.model_store_root ?? "", exists: Boolean(appSettings?.model_store_root), kind: "model_store" })} disabled={!appSettings?.model_store_root}>
-                        <FolderOpen size={15} strokeWidth={1.9} />
-                        <span>打开</span>
-                      </button>
-                    </div>
-                  </label>
-                  <label className="settingsField">
-                    <span>成品输出目录</span>
-                    <div className="settingsPathInput">
-                      <input value={appSettings?.output_dir ?? "正在读取…"} readOnly />
-                      <button type="button" className="pathPickButton" onClick={() => void openModelDirectory({ id: "outputs", display_name: "成品输出", path: appSettings?.output_dir ?? "", exists: Boolean(appSettings?.output_dir), kind: "output" })} disabled={!appSettings?.output_dir}>
-                      <FolderOpen size={15} strokeWidth={1.9} />
-                      <span>打开</span>
-                      </button>
-                    </div>
-                  </label>
-                </div>
-              </div>
-
-              <div id="settings-api-service" className="settingsGroup apiSettingsGroup" data-settings-section="system">
-                <div className="settingsGroupTitle">
-                  <Server size={16} strokeWidth={1.9} />
-                  <span>API 服务</span>
-                </div>
-                <div className="settingsInline">
-                  <label className="settingsField">
-                    <span>监听地址</span>
-                    <input
-                      value={settingsDraft.api_host}
-                      onChange={(event) => setSettingsDraft((draft) => ({ ...draft, api_host: event.target.value }))}
-                    />
-                  </label>
-                  <label className="settingsField">
-                    <span>端口</span>
-                    <input
-                      type="number"
-                      min={1024}
-                      max={65535}
-                      value={settingsDraft.api_port}
-                      onChange={(event) => setSettingsDraft((draft) => ({ ...draft, api_port: Number(event.target.value) }))}
-                    />
-                  </label>
-                </div>
-                <div className="restartNotice">
-                  <RefreshCw size={15} strokeWidth={1.9} />
-                  <span>地址和端口会在重启桌面软件后生效</span>
-                </div>
-              </div>
-
-              <div className="settingsGroup settingsMigrationGroup" data-settings-section="system">
-                <div className="settingsGroupTitle">
-                  <Save size={16} strokeWidth={1.9} />
-                  <span>备份与迁移</span>
-                </div>
-                <p className="settingsMigrationDescription">
-                  备份模型目录、启用状态、稳定包标记和运行时设置；不会包含 API 密钥、音色文件、生成音频或项目内容。
-                </p>
-                <div className="settingsMigrationActions">
-                  <button
-                    type="button"
-                    className="secondaryAction settingsAction"
-                    disabled={settingsMigrationAction !== null}
-                    onClick={() => void onExportSettingsBackup()}
-                  >
-                    {settingsMigrationAction === "export" ? <Loader2 className="spin" size={16} /> : <Download size={16} strokeWidth={1.9} />}
-                    <span>{settingsMigrationAction === "export" ? "导出中" : "导出备份"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="primaryAction settingsAction"
-                    disabled={settingsMigrationAction !== null}
-                    onClick={() => void onImportSettingsBackup()}
-                  >
-                    {settingsMigrationAction === "import" ? <Loader2 className="spin" size={16} /> : <Upload size={16} strokeWidth={1.9} />}
-                    <span>{settingsMigrationAction === "import" ? "导入中" : "导入备份"}</span>
-                  </button>
-                </div>
-                <div className="settingsMigrationNotice">
-                  <RefreshCw size={15} strokeWidth={1.9} />
-                  <span>导入会立即保存当前可迁移配置；若备份修改了 API 地址或端口，重启后生效。</span>
-                </div>
-              </div>
-
-            </div>
-
-            {(settingsError || settingsMessage) && (
-              <div role={settingsError ? "alert" : "status"} aria-live={settingsError ? "assertive" : "polite"} className={settingsError ? "settingsFeedback error" : "settingsFeedback"}>
-                {settingsError ? <AlertCircle size={16} strokeWidth={1.9} /> : <CheckCircle2 size={16} strokeWidth={1.9} />}
-                <span>{settingsError ?? settingsMessage}</span>
-              </div>
-            )}
-
-            <footer className="settingsFooter">
-              <button type="button" className="secondaryAction settingsAction" onClick={restoreSettingsDraft}>
-                <RefreshCw size={16} strokeWidth={1.9} />
-                <span>恢复</span>
-              </button>
-              <button type="button" className="primaryAction settingsAction" onClick={onSaveSettings} disabled={settingsSaving}>
-                {settingsSaving ? <Loader2 className="spin" size={16} /> : <Save size={16} strokeWidth={1.9} />}
-                <span>{settingsSaving ? "保存中" : "保存设置"}</span>
-              </button>
-            </footer>
-          </section>
-        </div>
+        <SettingsCenterModal
+          settingsBodyRef={settingsBodyRef}
+          settingsSection={settingsSection}
+          navigateSettingsSection={navigateSettingsSection}
+          closeSettings={closeSettings}
+          online={online}
+          apiBaseLabel={apiBaseLabel}
+          theme={theme}
+          setTheme={setTheme}
+          accentTheme={accentTheme}
+          setAccentTheme={setAccentTheme}
+          storageInfo={storageInfo}
+          storageActionPending={storageActionPending}
+          storageMessage={storageMessage}
+          storageError={storageError}
+          onChooseUnifiedStorageRoot={onChooseUnifiedStorageRoot}
+          onResetUnifiedStorageRoot={onResetUnifiedStorageRoot}
+          onRelaunchAppForStorage={onRelaunchAppForStorage}
+          appSettings={appSettings}
+          appSettingsLoading={appSettingsLoading}
+          settingsDraft={settingsDraft}
+          setSettingsDraft={setSettingsDraft}
+          settingsDirty={settingsDirty}
+          settingsSaving={settingsSaving}
+          settingsError={settingsError}
+          settingsMessage={settingsMessage}
+          restoreSettingsDraft={restoreSettingsDraft}
+          onSaveSettings={onSaveSettings}
+          globalLlmSettings={globalLlmSettings}
+          setGlobalLlmSettings={setGlobalLlmSettings}
+          globalLlmDirty={globalLlmDirty}
+          globalLlmLoading={globalLlmLoading}
+          globalLlmTesting={globalLlmTesting}
+          globalLlmSaving={globalLlmSaving}
+          globalLlmError={globalLlmError}
+          globalLlmMessage={globalLlmMessage}
+          onTestGlobalLlm={onTestGlobalLlm}
+          startupModelOptions={startupModelOptions}
+          models={models}
+          modelInstances={modelInstances}
+          modelHealthResults={modelHealthResults}
+          systemStatus={systemStatus}
+          checkingModelId={checkingModelId}
+          runtimeActionModelId={runtimeActionModelId}
+          onCheckModelInstance={onCheckModelInstance}
+          onStartModelRuntime={onStartModelRuntime}
+          onStopModelRuntime={onStopModelRuntime}
+          onToggleModelInstance={onToggleModelInstance}
+          onProvisionCompleted={() => {
+            void Promise.all([loadModelInstances(), loadSystemStatus(), loadAppSettings()]);
+          }}
+          openModelDirectory={openModelDirectory}
+          appUpdate={appUpdate}
+          onCheckAppUpdate={onCheckAppUpdate}
+          onDownloadAppUpdate={onDownloadAppUpdate}
+          onInstallAppUpdate={onInstallAppUpdate}
+          settingsMigrationAction={settingsMigrationAction}
+          onExportSettingsBackup={onExportSettingsBackup}
+          onImportSettingsBackup={onImportSettingsBackup}
+        />
       )}
       {appConfirmation && (
         <ConfirmationDialog

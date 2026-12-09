@@ -231,6 +231,19 @@ class AudioEnhancementJobStore:
             if changed:
                 self._save(jobs)
 
+    def delete_terminal(self, job_id: str) -> dict[str, str]:
+        """Remove one finished audio-enhancement record without deleting output audio."""
+        with self._lock:
+            jobs = self._load()
+            job = jobs.get(job_id)
+            if job is None:
+                raise KeyError(job_id)
+            if job.status in {AudioEnhancementJobStatus.queued, AudioEnhancementJobStatus.running}:
+                raise RuntimeError("进行中的语音增强任务不能移除记录。")
+            jobs.pop(job_id, None)
+            self._save(jobs)
+            return {"job_id": job_id}
+
     def _require(self, job_id: str) -> AudioEnhancementJobInfo:
         job = self._load().get(job_id)
         if job is None:

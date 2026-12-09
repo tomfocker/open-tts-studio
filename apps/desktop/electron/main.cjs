@@ -7,13 +7,18 @@ const desktopPackage = require("../package.json");
 const { app, BrowserWindow, clipboard, dialog, ipcMain, net, protocol, safeStorage, screen, shell } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const {
+  DEFAULT_WINDOWS_STORAGE_ROOT,
   chooseFrontendTarget,
+  clearConfiguredStorageRoot,
   createBackendSupervisor,
   createDesktopPaths,
+  getStoragePointerFile,
   isBackendHealthy,
   loadFrontend,
   openLegadoImportUrl,
   openLocalPath,
+  readConfiguredStorageRoot,
+  remapManagedJsonFiles,
   revealLocalItem,
   resolveBilibiliInputsDirectory,
   resolveBilibiliOutputDirectory,
@@ -34,7 +39,9 @@ const {
   selectVoicePackage,
   spawnBackendProcess,
   stageManagedMediaFile,
-  terminateProcessTree
+  synchronizeManagedStorageSettings,
+  terminateProcessTree,
+  writeConfiguredStorageRoot
 } = require("./desktop-runtime.cjs");
 const { BilibiliSamplerService } = require("./bilibili-sampler-runtime.cjs");
 const { LOCAL_MEDIA_SCHEME, createLocalMediaRegistry, parseByteRange } = require("./local-media-runtime.cjs");
@@ -65,14 +72,32 @@ const backendToken = app.isPackaged ? randomUUID() : null;
 // banner on the desktop product version in both dev and packaged builds.
 const runtimeAppVersion = app.isPackaged ? app.getVersion() : desktopPackage.version;
 const packagedWorkspaceRoot = app.isPackaged ? path.join(process.resourcesPath, "workspace") : undefined;
-const managedStorageRoot = resolvePreferredStorageRoot({
+const storagePointerFile = getStoragePointerFile({
   env: process.env,
   platform: process.platform
 });
+const defaultStorageRoot = resolvePreferredStorageRoot({
+  platform: process.platform,
+  fallbackRoot: path.resolve(DEFAULT_WINDOWS_STORAGE_ROOT)
+});
+const managedStorageRoot = resolvePreferredStorageRoot({
+  env: process.env,
+  platform: process.platform,
+  pointerFile: storagePointerFile
+});
+let pendingRestartStorageRoot = null;
 // Keep Chromium's cache, cookies and renderer local storage beside the
 // managed application data as well. This must run before app.whenReady().
+// Development runs use a separate profile folder so a dev preview can run
+// side-by-side with an installed production desktop instance without cache locks.
 if (process.platform === "win32") {
-  app.setPath("userData", path.join(managedStorageRoot, "data", "electron"));
+  const customUserData = typeof process.env.OPEN_TTS_ELECTRON_USER_DATA === "string"
+    ? process.env.OPEN_TTS_ELECTRON_USER_DATA.trim()
+    : "";
+  const electronProfileDir = customUserData
+    ? path.resolve(customUserData)
+    : path.join(managedStorageRoot, "data", app.isPackaged ? "electron" : "electron-dev");
+  app.setPath("userData", electronProfileDir);
 }
 // The renderer bundle is part of app.asar, while API files are copied to
 // resources/workspace. Keep those roots separate in packaged builds.
@@ -138,7 +163,11 @@ updateService.subscribe((state) => {
 });
 
 function configureBackend() {
-  desktopSettings = resolveDesktopSettings(paths, { backendToken });
+  const envApiPort = process.env.OPEN_TTS_API_PORT ? Number(process.env.OPEN_TTS_API_PORT) : undefined;
+  const apiPortOverride = Number.isInteger(envApiPort) && envApiPort >= 1024 && envApiPort <= 65535
+    ? { apiPort: envApiPort }
+    : {};
+  desktopSettings = resolveDesktopSettings(paths, { backendToken, ...apiPortOverride });
   process.env.OPEN_TTS_API_BASE = desktopSettings.apiBase;
   process.env.OPEN_TTS_APP_VERSION = runtimeAppVersion;
 }
@@ -464,6 +493,89 @@ ipcMain.handle("realtime-settings:save", (_event, settings) => realtimeSettingsS
 ipcMain.handle("llm-settings:load", () => llmSettingsStore.load());
 
 ipcMain.handle("llm-settings:save", (_event, settings) => llmSettingsStore.save(settings));
+
+function getStorageLocationInfo() {
+  const configuredRoot = readConfiguredStorageRoot(storagePointerFile);
+  const envOverridden = Boolean(
+    typeof process.env.OPEN_TTS_STORAGE_ROOT === "string" && process.env.OPEN_TTS_STORAGE_ROOT.trim()
+  );
+  return {
+    currentRoot: paths.storageRoot,
+    configuredRoot,
+    defaultRoot: defaultStorageRoot,
+    pendingRestartRoot: pendingRestartStorageRoot,
+    envOverridden,
+    modelStoreRoot: paths.modelStoreRoot,
+    dataRoot: paths.dataRoot,
+    outputsRoot: path.join(paths.dataRoot, "outputs")
+  };
+}
+
+ipcMain.handle("storage:get-info", () => getStorageLocationInfo());
+
+ipcMain.handle("storage:choose-root", async () => {
+  const selected = await selectDirectory(dialog);
+  if (!selected) {
+    return { success: true, cancelled: true, data: getStorageLocationInfo() };
+  }
+  try {
+    const forbiddenRoots = [paths.resourcesRoot, paths.desktopDir].filter(Boolean);
+    const nextRoot = writeConfiguredStorageRoot(storagePointerFile, selected, {
+      platform: process.platform,
+      forbiddenRoots
+    });
+    fsSync.mkdirSync(path.join(nextRoot, "models"), { recursive: true });
+    fsSync.mkdirSync(path.join(nextRoot, "data", "outputs"), { recursive: true });
+
+    // If the user already copied their existing data folder into the new root,
+    // remap recorded JSON paths so every model/voice works seamlessly after restart.
+    const nextDataRoot = path.join(nextRoot, "data");
+    if (nextRoot.toLowerCase() !== paths.storageRoot.toLowerCase() && fsSync.existsSync(nextDataRoot)) {
+      try {
+        remapManagedJsonFiles(nextDataRoot, [{ source: paths.storageRoot, target: nextRoot }]);
+        synchronizeManagedStorageSettings(path.join(nextDataRoot, "config", "user-settings.json"), nextRoot);
+      } catch {
+        // Non-fatal: backend startup layout alignment will also auto-discover models under <nextRoot>/models.
+      }
+    }
+
+    pendingRestartStorageRoot = nextRoot.toLowerCase() === paths.storageRoot.toLowerCase() ? null : nextRoot;
+    return { success: true, cancelled: false, data: getStorageLocationInfo() };
+  } catch (error) {
+    return {
+      success: false,
+      cancelled: false,
+      error: error instanceof Error ? error.message : "无法设置新的统一存储目录",
+      data: getStorageLocationInfo()
+    };
+  }
+});
+
+ipcMain.handle("storage:reset-default", () => {
+  try {
+    clearConfiguredStorageRoot(storagePointerFile);
+    pendingRestartStorageRoot =
+      defaultStorageRoot.toLowerCase() === paths.storageRoot.toLowerCase() ? null : defaultStorageRoot;
+    return { success: true, data: getStorageLocationInfo() };
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "无法恢复默认存储目录",
+      data: getStorageLocationInfo()
+    };
+  }
+});
+
+ipcMain.handle("storage:relaunch", () => {
+  if (backendSupervisor) {
+    backendSupervisor.stop();
+  } else {
+    terminateProcessTree(backendProcess);
+  }
+  app.relaunch();
+  app.exit(0);
+  return { success: true };
+});
 
 ipcMain.handle("backend:ensure-online", async () => {
   const result = await ensureLocalBackend();

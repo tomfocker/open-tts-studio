@@ -217,6 +217,19 @@ class AlignmentJobStore:
             if changed:
                 self._save(jobs)
 
+    def delete_terminal(self, job_id: str) -> dict[str, str]:
+        """Remove one finished alignment record without touching any generated audio."""
+        with self._lock:
+            jobs = self._load()
+            job = jobs.get(job_id)
+            if job is None:
+                raise KeyError(job_id)
+            if job.status in {AlignmentJobStatus.queued, AlignmentJobStatus.running}:
+                raise RuntimeError("进行中的对齐任务不能移除记录。")
+            jobs.pop(job_id, None)
+            self._save(jobs)
+            return {"job_id": job_id}
+
     def _require(self, job_id: str) -> AlignmentJobInfo:
         job = self._load().get(job_id)
         if job is None:

@@ -952,9 +952,21 @@ export function asEbookTaskSummary(task: DoubaoPrefetchTask): TaskSummary {
   };
 }
 
+const EDITABLE_SETTINGS_KEYS: Array<keyof SettingsDraft> = [
+  "api_host",
+  "api_port",
+  "indextts2_idle_timeout_seconds",
+  "local_api_idle_timeout_seconds",
+  "asr_backend",
+  "audio_enhancement_device",
+  "audio_separation_device",
+  "default_model_id",
+  "prewarm_default_model_on_startup"
+];
+
 export function settingsDraftHasChanges(draft: SettingsDraft, settings: AppSettings | null) {
   const baseline = createSettingsDraft(settings);
-  return (Object.keys(baseline) as Array<keyof SettingsDraft>).some((key) => draft[key] !== baseline[key]);
+  return EDITABLE_SETTINGS_KEYS.some((key) => draft[key] !== baseline[key]);
 }
 
 export function displayTaskTitle(value: string | null | undefined) {
@@ -982,12 +994,12 @@ export function taskResultContextLabel(result: Pick<TaskCenterResult, "file_name
 
 export function taskResultRelationLabel(relation: TaskCenterResult["relation"]) {
   if (relation === "orphan") {
-    return "未关联任务";
+    return "本地输出文件";
   }
   if (relation === "history") {
-    return "历史记录";
+    return "下载记录";
   }
-  return "已关联任务";
+  return "关联任务";
 }
 
 export function resultDateGroup(value: string): { key: string; label: string } {
@@ -1214,6 +1226,10 @@ export function supportsControlPrompt(model: ModelInfo | undefined, mode: CloneM
     return false;
   }
   return false;
+}
+
+export function supportsVocalEventTags(model: ModelInfo | undefined, _mode: CloneMode) {
+  return model?.id === "breeze_tts2";
 }
 
 export function capabilityHint(model: ModelInfo | undefined, mode: CloneMode) {

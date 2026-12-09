@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from tts_api.config import RETIRED_LOCAL_MODEL_IDS, get_settings, save_user_settings, serialize_settings
 from tts_api.model_instances import list_model_instances
@@ -46,6 +46,20 @@ class SettingsBackupValues(BaseModel):
     audio_separation_device: Literal["auto", "cuda", "cpu"] = "auto"
     default_model_id: Literal["indextts2", "voxcpm2", "breeze_tts2", "doubao-web"] = "indextts2"
     prewarm_default_model_on_startup: bool = False
+
+    @field_validator(
+        "audio_enhancement_python",
+        "deepfilternet3_root",
+        "mossformer2_se_root",
+        "audio_separation_python",
+        "audio_separation_root",
+        mode="before",
+    )
+    @classmethod
+    def _ignore_empty_optional_paths(cls, value: object) -> object:
+        if isinstance(value, str) and value.strip() in {"", "."}:
+            return None
+        return value
 
     @model_validator(mode="before")
     @classmethod
@@ -119,6 +133,29 @@ class SettingsUpdate(BaseModel):
     ffmpeg_path: str | None = Field(default=None, min_length=1, max_length=2000)
     default_model_id: Literal["indextts2", "voxcpm2", "breeze_tts2", "doubao-web"] | None = None
     prewarm_default_model_on_startup: bool | None = None
+
+    @field_validator(
+        "output_dir",
+        "indextts2_root",
+        "qwen_asr_python",
+        "qwen_asr_capswriter_root",
+        "qwen_asr_model_dir",
+        "audio_enhancement_python",
+        "deepfilternet3_root",
+        "mossformer2_se_root",
+        "audio_separation_python",
+        "audio_separation_root",
+        "voxcpm2_root",
+        "breeze_tts2_root",
+        "doubao_data_dir",
+        mode="before",
+    )
+    @classmethod
+    def _ignore_empty_update_paths(cls, value: object) -> object:
+        # Empty strings must never coerce into Path(".") and corrupt user-settings.json.
+        if isinstance(value, str) and value.strip() in {"", "."}:
+            return None
+        return value
 
 
 def build_settings_backup(settings) -> SettingsBackup:

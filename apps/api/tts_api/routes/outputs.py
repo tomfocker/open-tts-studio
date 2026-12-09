@@ -18,7 +18,14 @@ def get_output_audio(filename: str) -> FileResponse:
     if not output_path.exists() or not output_path.is_file():
         raise HTTPException(status_code=404, detail="Output file not found")
 
-    media_type = "audio/mpeg" if output_path.suffix.lower() == ".mp3" else "audio/wav"
+    media_types = {
+        ".wav": "audio/wav",
+        ".mp3": "audio/mpeg",
+        ".flac": "audio/flac",
+        ".m4a": "audio/mp4",
+        ".ogg": "audio/ogg",
+    }
+    media_type = media_types.get(output_path.suffix.lower(), "audio/wav")
     return FileResponse(output_path, media_type=media_type)
 
 

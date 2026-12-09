@@ -37,6 +37,16 @@ def get_project(project_id: str) -> BatchProject:
     return _get_project_or_404(project_id)
 
 
+@router.delete("/v1/projects/{project_id}")
+def delete_project(project_id: str) -> dict[str, str]:
+    try:
+        return get_project_store().delete_terminal(project_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=f"Unknown project: {project_id}") from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @router.delete("/v1/projects/{project_id}/segments/{segment_id}/history")
 def remove_project_segment_history(project_id: str, segment_id: str) -> dict[str, str]:
     try:

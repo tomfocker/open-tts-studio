@@ -4652,7 +4652,7 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 .hiddenFile,
-audio {
+audio:not([controls]) {
   display: none;
 }
 

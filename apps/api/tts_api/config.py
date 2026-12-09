@@ -45,8 +45,23 @@ def _default_output_dir() -> Path:
     return WORKSPACE_ROOT / "data" / "outputs"
 
 
+def _is_within_directory(candidate: Path, root: Path) -> bool:
+    try:
+        candidate.expanduser().resolve().relative_to(root.expanduser().resolve())
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _pick_managed_candidate(candidates: list[Path], *, expect_file: bool) -> Path:
+    for candidate in candidates:
+        if candidate.is_file() if expect_file else candidate.is_dir():
+            return candidate
+    return candidates[-1]
+
+
 def _apply_managed_storage_layout(values: dict) -> dict:
-    """Keep launcher-owned data paths from drifting due to old saved settings."""
+    """Keep all models, runtimes and data consolidated under one storage root."""
 
     if MANAGED_STORAGE_ROOT is None:
         return values
@@ -54,47 +69,105 @@ def _apply_managed_storage_layout(values: dict) -> dict:
     normalized["storage_root"] = str(MANAGED_STORAGE_ROOT)
     normalized["output_dir"] = str(MANAGED_STORAGE_ROOT / "data" / "outputs")
 
-    # Older desktop builds could persist a path relative to the install
-    # directory (for example ``..\\audio-separation-runtime-full``).  Once
-    # assets live in the managed D: store that value resolves against the
-    # launcher working directory and is reported as missing even though the
-    # runtime is present.  Only repair known managed assets, and only when the
-    # saved path does not currently exist, so an explicit external path is
-    # never overwritten.
     model_root = MANAGED_STORAGE_ROOT / "models"
-    managed_candidates = {
+    py_exe = "python.exe" if os.name == "nt" else "python"
+
+    # Auxiliary voice tools (ASR, forced alignment, enhancement, separation)
+    # are always consolidated under <storage_root>/models so users only manage
+    # a single storage directory even after switching drives.
+    tool_candidates: dict[str, tuple[bool, list[Path]]] = {
+        "sensevoice_model_dir": (False, [model_root / "SenseVoiceSmall"]),
+        "sensevoice_python": (True, [model_root / "SenseVoiceSmall" / "runtime" / py_exe]),
+        "qwen_asr_model_dir": (False, [model_root / "Qwen3-ASR-1.7B"]),
+        "qwen_asr_capswriter_root": (False, [model_root / "CapsWriter-Offline"]),
+        "qwen_asr_python": (True, [model_root / "Qwen3-runtime" / py_exe]),
+        "qwen_cuda_python": (True, [model_root / "Qwen3-runtime-cuda" / py_exe]),
+        "qwen_cuda_backend_dir": (False, [model_root / "CapsWriter-Offline" / ".open-tts-backends" / "cuda"]),
+        "alignment_capswriter_root": (False, [model_root / "CapsWriter-Offline"]),
+        "alignment_aligner_model_dir": (False, [model_root / "Qwen3-ForcedAligner-0.6B"]),
+        "alignment_python": (True, [model_root / "Qwen3-runtime" / py_exe]),
         "audio_enhancement_python": (
             True,
             [
-                model_root / "audio-enhancement-runtime-full" / "Scripts" / "python.exe",
-                model_root / "audio-enhancement-runtime" / "Scripts" / "python.exe",
+                model_root / "audio-enhancement-runtime-full" / "Scripts" / py_exe,
+                model_root / "audio-enhancement-runtime" / "Scripts" / py_exe,
             ],
         ),
         "audio_separation_python": (
             True,
             [
-                model_root / "audio-separation-runtime-full" / "Scripts" / "python.exe",
-                model_root / "audio-separation-runtime" / "Scripts" / "python.exe",
+                model_root / "audio-separation-runtime-full" / "Scripts" / py_exe,
+                model_root / "audio-separation-runtime" / "Scripts" / py_exe,
             ],
         ),
         "audio_separation_root": (False, [model_root / "MDX_Net_Models"]),
         "deepfilternet3_root": (False, [model_root / "DeepFilterNet3"]),
-        "mossformer2_se_root": (False, [model_root / "MossFormer2-SE-48K"]),
+        "mossformer2_se_root": (
+            False,
+            [model_root / "MossFormer2-SE-48K", model_root / "MossFormer2_SE_48K"],
+        ),
     }
-    for key, (expect_file, candidates) in managed_candidates.items():
-        raw = normalized.get(key)
-        if not raw:
+    for key, (expect_file, candidates) in tool_candidates.items():
+        if key not in normalized:
             continue
-        try:
-            current_path = Path(raw).expanduser()
-            if current_path.is_file() if expect_file else current_path.is_dir():
-                continue
-        except (OSError, TypeError, ValueError):
-            pass
-        for candidate in candidates:
-            if candidate.is_file() if expect_file else candidate.is_dir():
-                normalized[key] = str(candidate)
-                break
+        chosen = _pick_managed_candidate(candidates, expect_file=expect_file)
+        if chosen.is_file() if expect_file else chosen.is_dir():
+            normalized[key] = str(chosen)
+            continue
+        raw = normalized.get(key)
+        if raw:
+            try:
+                current_path = Path(raw).expanduser()
+                if _is_within_directory(current_path, model_root) and (
+                    current_path.is_file() if expect_file else current_path.is_dir()
+                ):
+                    continue
+            except (OSError, TypeError, ValueError):
+                pass
+        normalized[key] = str(chosen)
+
+    # Local TTS engines also live under <storage_root>/models; when moving to a
+    # new storage root, stale paths pointing at an old drive auto-rebind here.
+    engine_candidates: dict[tuple[str, str], list[Path]] = {
+        ("voxcpm2", "voxcpm2_root"): [model_root / "VoxCPM2-managed", model_root / "VoxCPM2"],
+        ("indextts2", "indextts2_root"): [model_root / "IndexTTS2-managed", model_root / "IndexTTS2"],
+        ("breeze_tts2", "breeze_tts2_root"): [model_root / "Breeze-TTS-2", model_root / "Breeze-TTS-2-managed"],
+    }
+    instances = normalized.get("model_instances")
+    instances_copy = (
+        {model_id: dict(profile) for model_id, profile in instances.items() if isinstance(profile, dict)}
+        if isinstance(instances, dict)
+        else None
+    )
+    for (model_id, setting_key), candidates in engine_candidates.items():
+        has_setting = setting_key in normalized
+        has_instance = instances_copy is not None and model_id in instances_copy
+        if not has_setting and not has_instance:
+            continue
+        current_raw = (
+            (instances_copy.get(model_id) or {}).get("root_path")
+            if has_instance and instances_copy is not None
+            else None
+        ) or normalized.get(setting_key)
+        keep_current = False
+        if current_raw:
+            try:
+                current_path = Path(current_raw).expanduser()
+                if _is_within_directory(current_path, model_root) and current_path.is_dir():
+                    keep_current = True
+            except (OSError, TypeError, ValueError):
+                pass
+        if keep_current:
+            resolved_engine_root = str(Path(current_raw).expanduser())
+        else:
+            resolved_engine_root = str(_pick_managed_candidate(candidates, expect_file=False))
+        if has_setting:
+            normalized[setting_key] = resolved_engine_root
+        if has_instance and instances_copy is not None:
+            instances_copy[model_id]["root_path"] = resolved_engine_root
+    if instances_copy is not None:
+        normalized["model_instances"] = instances_copy
+
     return normalized
 
 

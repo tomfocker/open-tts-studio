@@ -210,3 +210,82 @@ def test_settings_recovers_dot_placeholder_for_separation_and_enhancement_python
 
     assert repaired["audio_enhancement_python"] == str(enh_py)
     assert repaired["audio_separation_python"] == str(sep_py)
+
+
+def test_patch_settings_ignores_empty_or_dot_paths(tmp_path: Path, monkeypatch):
+    _data_root, client = _setup_isolated_env(tmp_path, monkeypatch)
+
+    response = client.patch(
+        "/v1/settings",
+        json={
+            "audio_enhancement_python": "",
+            "audio_separation_python": ".",
+            "deepfilternet3_root": "   ",
+            "default_model_id": "voxcpm2",
+        },
+    )
+
+    assert response.status_code == 200
+    saved_file = tmp_path / "data" / "config" / "user-settings.json"
+    stored = saved_file.read_text(encoding="utf-8")
+    assert '"audio_enhancement_python": "."' not in stored
+    assert '"audio_separation_python": "."' not in stored
+    assert '"deepfilternet3_root": "."' not in stored
+    assert response.json()["default_model_id"] == "voxcpm2"
+
+
+def test_managed_storage_layout_consolidates_all_models_and_runtimes_on_drive_change(
+    tmp_path: Path, monkeypatch
+):
+    new_root = tmp_path / "E-open-tts"
+    models_root = new_root / "models"
+    expected_paths = {
+        "voxcpm2_root": models_root / "VoxCPM2-managed",
+        "indextts2_root": models_root / "IndexTTS2",
+        "breeze_tts2_root": models_root / "Breeze-TTS-2",
+        "deepfilternet3_root": models_root / "DeepFilterNet3",
+        "mossformer2_se_root": models_root / "MossFormer2_SE_48K",
+        "audio_separation_root": models_root / "MDX_Net_Models",
+        "sensevoice_model_dir": models_root / "SenseVoiceSmall",
+        "qwen_asr_model_dir": models_root / "Qwen3-ASR-1.7B",
+    }
+    for folder in expected_paths.values():
+        folder.mkdir(parents=True, exist_ok=True)
+
+    enh_py = models_root / "audio-enhancement-runtime" / "Scripts" / "python.exe"
+    sep_py = models_root / "audio-separation-runtime-full" / "Scripts" / "python.exe"
+    enh_py.parent.mkdir(parents=True, exist_ok=True)
+    sep_py.parent.mkdir(parents=True, exist_ok=True)
+    enh_py.touch()
+    sep_py.touch()
+
+    from tts_api import config as config_mod
+
+    monkeypatch.setattr(config_mod, "MANAGED_STORAGE_ROOT", new_root)
+    stale_settings = {
+        "voxcpm2_root": r"D:\old-open-tts\models\VoxCPM2",
+        "indextts2_root": r"D:\old-open-tts\models\IndexTTS2",
+        "breeze_tts2_root": r"D:\old-open-tts\models\Breeze-TTS-2",
+        "deepfilternet3_root": r"D:\old-open-tts\models\DeepFilterNet3",
+        "mossformer2_se_root": r"D:\old-open-tts\models\MossFormer2_SE_48K",
+        "audio_separation_root": r"D:\old-open-tts\models\MDX_Net_Models",
+        "sensevoice_model_dir": r"D:\old-open-tts\models\SenseVoiceSmall",
+        "qwen_asr_model_dir": r"D:\old-open-tts\models\Qwen3-ASR-1.7B",
+        "audio_enhancement_python": r"D:\old-open-tts\models\audio-enhancement-runtime\Scripts\python.exe",
+        "audio_separation_python": r"D:\old-open-tts\models\audio-separation-runtime-full\Scripts\python.exe",
+        "model_instances": {
+            "voxcpm2": {"root_path": r"D:\old-open-tts\models\VoxCPM2", "enabled": True},
+            "indextts2": {"root_path": r"D:\old-open-tts\models\IndexTTS2", "enabled": True},
+            "breeze_tts2": {"root_path": r"D:\old-open-tts\models\Breeze-TTS-2", "enabled": True},
+        },
+    }
+
+    consolidated = config_mod._apply_managed_storage_layout(stale_settings)
+
+    for key, target in expected_paths.items():
+        assert consolidated[key] == str(target), f"{key} was not consolidated to {target}"
+    assert consolidated["audio_enhancement_python"] == str(enh_py)
+    assert consolidated["audio_separation_python"] == str(sep_py)
+    assert consolidated["model_instances"]["voxcpm2"]["root_path"] == str(expected_paths["voxcpm2_root"])
+    assert consolidated["model_instances"]["indextts2"]["root_path"] == str(expected_paths["indextts2_root"])
+    assert consolidated["model_instances"]["breeze_tts2"]["root_path"] == str(expected_paths["breeze_tts2_root"])

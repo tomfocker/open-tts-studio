@@ -35,6 +35,17 @@ export type TaskCenterResult = TaskResult & {
   summary_only?: boolean;
 };
 
+export type DesktopStorageInfo = {
+  currentRoot: string;
+  configuredRoot: string | null;
+  defaultRoot: string;
+  pendingRestartRoot: string | null;
+  envOverridden: boolean;
+  modelStoreRoot: string;
+  dataRoot: string;
+  outputsRoot: string;
+};
+
 declare global {
   interface Window {
     desktopWindow?: {
@@ -44,6 +55,12 @@ declare global {
     };
     desktopBackend?: {
       ensureOnline: () => Promise<{ ready: boolean; status: string; message?: string | null }>;
+    };
+    desktopStorage?: {
+      getInfo: () => Promise<DesktopStorageInfo>;
+      chooseRoot: () => Promise<{ success: boolean; cancelled?: boolean; error?: string; data: DesktopStorageInfo }>;
+      resetDefault: () => Promise<{ success: boolean; error?: string; data: DesktopStorageInfo }>;
+      relaunch: () => Promise<{ success: boolean }>;
     };
     desktopLlmSettings?: {
       load: () => Promise<GlobalLlmSettings>;
@@ -242,7 +259,7 @@ export type SettingsDraft = {
   prewarm_default_model_on_startup: boolean;
 };
 
-export type SettingsSection = "common" | "assets" | "system";
+export type SettingsSection = "common" | "engines" | "tools" | "system";
 
 export type ModelProfileDraft = {
   package_label: string;

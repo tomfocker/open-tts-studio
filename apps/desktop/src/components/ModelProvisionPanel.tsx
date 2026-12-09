@@ -242,7 +242,7 @@ export function ModelProvisionPanel({ onProvisionCompleted }: ModelProvisionPane
         <label className="settingsField">
           <span>下载镜像源</span>
           <select value={mirror} onChange={(event) => setMirror(event.target.value as ProvisionMirror)} disabled={hasActiveJob}>
-            <option value="auto">自动（ModelScope 优先，自动回退 HF-Mirror）</option>
+            <option value="auto">自动（ModelScope 优先）</option>
             <option value="modelscope">ModelScope（国内直连）</option>
             <option value="hf_mirror">HF-Mirror（hf-mirror.com）</option>
             <option value="huggingface">HuggingFace 官方</option>

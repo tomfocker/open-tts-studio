@@ -103,6 +103,19 @@ class BatchProjectStore:
             self._save(projects)
             return updated
 
+    def delete_terminal(self, project_id: str) -> dict[str, str]:
+        """Remove one finished batch project record without deleting generated audio files."""
+        with self._lock:
+            projects = self._load()
+            project = projects.get(project_id)
+            if project is None:
+                raise KeyError(project_id)
+            if project.status in {BatchProjectStatus.queued, BatchProjectStatus.running, BatchProjectStatus.cancelling}:
+                raise RuntimeError("进行中的批量项目不能删除记录。")
+            projects.pop(project_id, None)
+            self._save(projects)
+            return {"project_id": project_id}
+
     def queue(self, project_id: str) -> BatchProject:
         with self._lock:
             projects = self._load()

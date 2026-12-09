@@ -1,12 +1,14 @@
 const childProcess = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 
 const DEFAULT_API_PORT = 8765;
 const DEFAULT_DEV_URL = "http://127.0.0.1:5173";
 const DEFAULT_API_HOST = "127.0.0.1";
 const DEFAULT_WINDOWS_STORAGE_ROOT = "D:\\open-tts";
+const STORAGE_POINTER_FILE_NAME = "storage-root.json";
 const MAX_TRANSCRIPTION_MEDIA_BYTES = 8 * 1024 * 1024 * 1024;
 const TRANSCRIPTION_MEDIA_EXTENSIONS = [
   "wav", "mp3", "flac", "m4a", "aac", "ogg", "opus", "webm",
@@ -45,13 +47,103 @@ function createDesktopPaths(electronDir, workspaceRoot, options = {}) {
   };
 }
 
+function getStoragePointerFile(options = {}) {
+  const pathImpl = options.path || path;
+  const env = options.env || process.env;
+  const platform = options.platform || process.platform;
+  if (platform === "win32") {
+    const localAppData = (typeof env?.LOCALAPPDATA === "string" && env.LOCALAPPDATA.trim())
+      ? env.LOCALAPPDATA.trim()
+      : pathImpl.join(os.homedir(), "AppData", "Local");
+    return pathImpl.join(localAppData, "OpenTTS Studio", STORAGE_POINTER_FILE_NAME);
+  }
+  const baseDir = (typeof env?.XDG_CONFIG_HOME === "string" && env.XDG_CONFIG_HOME.trim())
+    ? env.XDG_CONFIG_HOME.trim()
+    : pathImpl.join(os.homedir(), ".config");
+  return pathImpl.join(baseDir, "OpenTTS Studio", STORAGE_POINTER_FILE_NAME);
+}
+
+function readConfiguredStorageRoot(pointerFile, options = {}) {
+  const fsImpl = options.fs || fs;
+  const pathImpl = options.path || path;
+  if (!pointerFile || !fsImpl.existsSync(pointerFile)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(fsImpl.readFileSync(pointerFile, "utf8"));
+    const configured = typeof parsed?.storageRoot === "string" ? parsed.storageRoot.trim() : "";
+    if (!configured || !pathImpl.isAbsolute(configured)) {
+      return null;
+    }
+    return pathImpl.resolve(configured);
+  } catch {
+    return null;
+  }
+}
+
+function validateStorageRootChoice(targetPath, options = {}) {
+  const pathImpl = options.path || path;
+  const raw = typeof targetPath === "string" ? targetPath.trim() : "";
+  if (!raw || !pathImpl.isAbsolute(raw)) {
+    throw new Error("请选择一个有效的绝对路径目录作为统一存储位置。");
+  }
+  const resolved = pathImpl.resolve(raw);
+  const platform = options.platform || process.platform;
+  if (platform === "win32") {
+    const lowered = resolved.toLowerCase();
+    for (const blocked of ["c:\\windows", "c:\\program files", "c:\\program files (x86)"]) {
+      if (lowered === blocked || lowered.startsWith(`${blocked}\\`)) {
+        throw new Error("请不要将统一存储目录设在系统目录或 Program Files 下，建议选择独立数据盘目录（例如 D:\\open-tts 或 E:\\open-tts）。");
+      }
+    }
+  }
+  for (const forbidden of options.forbiddenRoots || []) {
+    if (typeof forbidden !== "string" || !forbidden.trim()) {
+      continue;
+    }
+    if (isPathWithin(resolved, forbidden, pathImpl)) {
+      throw new Error("不能将统一存储目录设在软件安装程序目录内，否则升级软件时可能影响模型与数据。");
+    }
+  }
+  return resolved;
+}
+
+function writeConfiguredStorageRoot(pointerFile, storageRoot, options = {}) {
+  const fsImpl = options.fs || fs;
+  const pathImpl = options.path || path;
+  const resolved = validateStorageRootChoice(storageRoot, options);
+  fsImpl.mkdirSync(pathImpl.dirname(pointerFile), { recursive: true });
+  const payload = JSON.stringify(
+    {
+      version: 1,
+      storageRoot: resolved,
+      updatedAt: new Date().toISOString()
+    },
+    null,
+    2
+  );
+  const temporary = `${pointerFile}.${process.pid}.tmp`;
+  fsImpl.writeFileSync(temporary, `${payload}\n`, "utf8");
+  fsImpl.renameSync(temporary, pointerFile);
+  return resolved;
+}
+
+function clearConfiguredStorageRoot(pointerFile, options = {}) {
+  const fsImpl = options.fs || fs;
+  if (pointerFile && fsImpl.existsSync(pointerFile)) {
+    fsImpl.unlinkSync(pointerFile);
+  }
+}
+
 function resolvePreferredStorageRoot(options = {}) {
   const pathImpl = options.path || path;
   const configured = typeof options.storageRoot === "string" && options.storageRoot.trim()
     ? options.storageRoot.trim()
     : typeof options.env?.OPEN_TTS_STORAGE_ROOT === "string" && options.env.OPEN_TTS_STORAGE_ROOT.trim()
       ? options.env.OPEN_TTS_STORAGE_ROOT.trim()
-      : "";
+      : options.pointerFile
+        ? readConfiguredStorageRoot(options.pointerFile, options) || ""
+        : "";
   if (configured) {
     return pathImpl.resolve(configured);
   }
@@ -1021,11 +1113,14 @@ module.exports = {
   DEFAULT_API_HOST,
   DEFAULT_API_PORT,
   DEFAULT_DEV_URL,
+  DEFAULT_WINDOWS_STORAGE_ROOT,
   buildBackendLaunchOptions,
   chooseFrontendTarget,
+  clearConfiguredStorageRoot,
   createDesktopPaths,
   createBackendSupervisor,
   ensureBackend,
+  getStoragePointerFile,
   isBackendHealthy,
   isHttpOk,
   loadFrontend,
@@ -1034,6 +1129,7 @@ module.exports = {
   migrateManagedStorage,
   openLegadoImportUrl,
   openLocalPath,
+  readConfiguredStorageRoot,
   revealLocalItem,
   resolveBilibiliInputsDirectory,
   resolveBilibiliOutputDirectory,
@@ -1060,5 +1156,7 @@ module.exports = {
   spawnBackendProcess,
   terminateProcessTree,
   validateLegadoImportUrl,
-  waitForBackend
+  validateStorageRootChoice,
+  waitForBackend,
+  writeConfiguredStorageRoot
 };

@@ -1,6 +1,7 @@
 from pathlib import Path
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Body, HTTPException
+from pydantic import BaseModel
 
 from tts_api.alignment import get_alignment_store
 from tts_api.jobs import get_job_store
@@ -12,6 +13,12 @@ from tts_api.separation import get_audio_separation_store
 
 
 router = APIRouter()
+
+ACTIVE_TASK_STATUSES = {"queued", "running", "cancelling", "processing", "pending"}
+
+
+class ClearTasksRequest(BaseModel):
+    task_ids: list[str] | None = None
 
 
 def _file_result(
@@ -328,3 +335,78 @@ def list_tasks() -> dict:
     ]
     tasks = sorted([*speech_tasks, *alignment_tasks, *batch_tasks, *transcription_tasks, *enhancement_tasks, *separation_tasks], key=lambda task: task.updated_at, reverse=True)
     return {"tasks": [task.model_dump(mode="json") for task in tasks]}
+
+
+def _delete_single_task_record(task_id: str) -> dict[str, int | str]:
+    """Delete one finished task history record from its owning store without deleting output files."""
+    if task_id.startswith("project:"):
+        get_project_store().delete_terminal(task_id.removeprefix("project:"))
+        return {"task_id": task_id, "removed_logs": 0}
+    if task_id.startswith("alignment:"):
+        get_alignment_store().delete_terminal(task_id.removeprefix("alignment:"))
+        return {"task_id": task_id, "removed_logs": 0}
+    if task_id.startswith("transcription:"):
+        get_transcription_store().delete_terminal(task_id.removeprefix("transcription:"))
+        return {"task_id": task_id, "removed_logs": 0}
+    if task_id.startswith("audio-enhancement:"):
+        get_audio_enhancement_store().delete_terminal(task_id.removeprefix("audio-enhancement:"))
+        return {"task_id": task_id, "removed_logs": 0}
+    if task_id.startswith("audio-separation:"):
+        get_audio_separation_store().delete_terminal(task_id.removeprefix("audio-separation:"))
+        return {"task_id": task_id, "removed_logs": 0}
+    if task_id.startswith("ebook:"):
+        from tts_api.routes.legado import get_legado_services
+
+        raw_id = task_id.removeprefix("ebook:")
+        prefetch = get_legado_services().prefetch
+        task = prefetch.get(raw_id)
+        if task is None:
+            raise KeyError(task_id)
+        if str(task.get("status") or "").lower() in ACTIVE_TASK_STATUSES:
+            raise RuntimeError("进行中的电子书预制任务不能移除记录。")
+        if not prefetch.delete_task(raw_id):
+            raise KeyError(task_id)
+        return {"task_id": task_id, "removed_logs": 0}
+
+    result = get_job_store().delete_terminal(task_id)
+    return {"task_id": task_id, "removed_logs": int(result.get("removed_logs", 0))}
+
+
+@router.delete("/v1/tasks/{task_id:path}")
+def delete_task_record(task_id: str) -> dict[str, int | str]:
+    try:
+        return _delete_single_task_record(task_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=f"Unknown task: {task_id}") from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/v1/tasks/clear")
+def clear_task_records(payload: ClearTasksRequest | None = Body(default=None)) -> dict:
+    requested_ids = payload.task_ids if payload and payload.task_ids is not None else None
+    if requested_ids is None:
+        target_ids = [
+            item["id"]
+            for item in list_tasks()["tasks"]
+            if str(item.get("status", "")).lower() not in ACTIVE_TASK_STATUSES
+        ]
+    else:
+        target_ids = list(dict.fromkeys(requested_ids))
+
+    removed_ids: list[str] = []
+    skipped_ids: list[str] = []
+    removed_logs = 0
+    for task_id in target_ids:
+        try:
+            outcome = _delete_single_task_record(task_id)
+            removed_ids.append(task_id)
+            removed_logs += int(outcome.get("removed_logs", 0))
+        except (KeyError, RuntimeError):
+            skipped_ids.append(task_id)
+    return {
+        "removed_tasks": len(removed_ids),
+        "removed_logs": removed_logs,
+        "skipped_tasks": len(skipped_ids),
+        "removed_ids": removed_ids,
+    }

@@ -123,3 +123,156 @@ def test_force_cancelled_running_job_stays_cancelled_when_model_process_exits(tm
     assert cancelled.status == JobStatus.cancelled
     assert after_worker_error.status == JobStatus.cancelled
     assert after_worker_error.error == "用户终止了无响应的本地模型任务。"
+
+
+def test_unified_task_delete_and_clear_cover_all_sources_while_preserving_outputs(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("OPEN_TTS_ALIGNMENT_JOBS_FILE", str(tmp_path / "alignments.json"))
+    monkeypatch.setenv("OPEN_TTS_TRANSCRIPTION_JOBS_FILE", str(tmp_path / "transcriptions.json"))
+    monkeypatch.setenv("OPEN_TTS_AUDIO_ENHANCEMENT_JOBS_FILE", str(tmp_path / "enhancements.json"))
+    monkeypatch.setenv("OPEN_TTS_AUDIO_SEPARATION_JOBS_FILE", str(tmp_path / "separations.json"))
+    client = make_tasks_client(tmp_path, monkeypatch)
+
+    # 1. Speech job (produces real WAV in outputs/)
+    speech_resp = client.post("/v1/audio/speech", json={"model": "mock-tts", "input": "保留音频删记录"})
+    assert speech_resp.status_code == 200
+    speech_wav = Path(speech_resp.json()["file_path"])
+    assert speech_wav.is_file()
+
+    # 2. Batch project (cancelled terminal state)
+    proj_resp = client.post(
+        "/v1/projects",
+        json={"title": "可清理批量项目", "model": "mock-tts", "segments": [{"text": "段落一"}]},
+    )
+    assert proj_resp.status_code == 200
+    project_id = proj_resp.json()["id"]
+    proj_store = get_project_store()
+    proj_store.queue(project_id)
+    proj_store.cancel(project_id)
+
+    # 3. Transcription, alignment, enhancement, separation finished jobs
+    from tts_api.alignment import AlignmentWork, get_alignment_store
+    from tts_api.enhancement import AudioEnhancementWork, get_audio_enhancement_store
+    from tts_api.schemas import (
+        AlignmentRequest,
+        AudioEnhancementBackend,
+        AudioEnhancementJobRequest,
+        AudioEnhancementOutput,
+        TranscriptionJobRequest,
+    )
+    from tts_api.separation import AudioSeparationJobRequest, AudioSeparationOutput, _Work as SepWork, get_audio_separation_store
+    from tts_api.transcription import TranscriptionWork, get_transcription_store
+
+    align_store = get_alignment_store()
+    align_job = align_store.create(
+        AlignmentWork(
+            audio_path=speech_wav,
+            audio_url=speech_resp.json()["audio_url"],
+            transcript="对齐文本",
+            language="zh",
+            granularity=AlignmentRequest(enabled=True),
+            duration_seconds=1.0,
+            sample_rate=24000,
+            audio_sha256="a" * 64,
+            transcript_sha256="b" * 64,
+            cache_key="c" * 64,
+            speech_job_id=None,
+        ),
+        get_settings(),
+    )
+    align_store.mark_failed(align_job.id, "模拟对齐失败")
+
+    trans_store = get_transcription_store()
+    trans_job = trans_store.create(
+        TranscriptionWork(
+            request=TranscriptionJobRequest(input_id="media-000001", source_file_name="sample.wav", output_format="txt"),
+            input_path=speech_wav,
+            file_size_bytes=128,
+        )
+    )
+    trans_store.mark_failed(trans_job.id, "模拟转写失败")
+
+    enh_output = tmp_path / "outputs" / "enhanced.wav"
+    enh_output.write_bytes(b"RIFFdemo")
+    enh_store = get_audio_enhancement_store()
+    enh_job = enh_store.create(
+        AudioEnhancementWork(
+            request=AudioEnhancementJobRequest(
+                input_id="media-000002",
+                source_file_name="noisy.wav",
+                backends=[AudioEnhancementBackend.deepfilternet3],
+            ),
+            input_path=speech_wav,
+            file_size_bytes=128,
+        )
+    )
+    enh_store.mark_completed(
+        enh_job.id,
+        [
+            AudioEnhancementOutput(
+                backend=AudioEnhancementBackend.deepfilternet3,
+                model="DeepFilterNet3",
+                file_path=str(enh_output),
+                audio_url="/outputs/enhanced.wav",
+                duration_seconds=1.0,
+                sample_rate=48000,
+            )
+        ],
+    )
+
+    sep_output = tmp_path / "outputs" / "vocals.wav"
+    sep_output.write_bytes(b"RIFFdemo")
+    sep_store = get_audio_separation_store()
+    sep_job = sep_store.create(
+        SepWork(
+            request=AudioSeparationJobRequest(input_id="media-000003", source_file_name="song.wav"),
+            input_path=speech_wav,
+            file_size_bytes=128,
+        )
+    )
+    sep_store.mark_completed(
+        sep_job.id,
+        [
+            AudioSeparationOutput(
+                stem="vocals",
+                file_path=str(sep_output),
+                audio_url="/outputs/vocals.wav",
+                duration_seconds=1.0,
+                sample_rate=44100,
+            )
+        ],
+        [],
+    )
+
+    # Also add one active queued speech job to verify it is PROTECTED from deletion!
+    from tts_api.jobs import get_job_store
+
+    active_job = get_job_store().create(SpeechRequest(model="mock-tts", input="进行中保护"))
+
+    all_before = client.get("/v1/tasks").json()["tasks"]
+    sources_before = {item["source"] for item in all_before}
+    assert {"speech", "batch_project", "alignment", "transcription", "audio_enhancement", "audio_separation"} <= sources_before
+
+    # Single delete via percent-encoded colon works on transcription & active returns 409
+    del_trans = client.delete(f"/v1/tasks/transcription%3A{trans_job.id}")
+    assert del_trans.status_code == 200
+    del_active = client.delete(f"/v1/tasks/{active_job.id}")
+    assert del_active.status_code == 409
+
+    # Batch clear removes all remaining finished tasks across every source, skips active job
+    clear_resp = client.post("/v1/tasks/clear", json={})
+    assert clear_resp.status_code == 200
+    clear_payload = clear_resp.json()
+    assert clear_payload["removed_tasks"] == 5
+    assert clear_payload["skipped_tasks"] == 0
+
+    remaining = client.get("/v1/tasks").json()["tasks"]
+    assert [item["id"] for item in remaining] == [active_job.id]
+
+    # CRITICAL: Output audio files remain intact on disk AND visible in 成果中心 (/v1/audio-assets)!
+    assert speech_wav.is_file()
+    assert enh_output.is_file()
+    assert sep_output.is_file()
+    asset_paths = {item["file_path"] for item in client.get("/v1/audio-assets").json()["assets"]}
+    assert str(speech_wav.resolve()) in asset_paths
+    assert str(enh_output.resolve()) in asset_paths
+    assert str(sep_output.resolve()) in asset_paths

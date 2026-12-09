@@ -1,16 +1,32 @@
-import { CheckCircle2, Loader2, Sparkles, Volume2, X } from "lucide-react";
-import { type CSSProperties, type MouseEvent, useEffect, useRef } from "react";
+import {
+  AlertCircle,
+  AudioLines,
+  CheckCircle2,
+  Disc3,
+  Loader2,
+  Mic2,
+  Pause,
+  Play,
+  SlidersHorizontal,
+  Sparkles,
+  Volume2,
+  Wand2,
+  X
+} from "lucide-react";
+import { type CSSProperties, type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import type {
   AccentTheme,
   AppTheme,
+  CloneMode,
+  ControlPromptPreset,
   DrawCandidate,
   DrawSession,
   ModelWarmupState,
   VoiceAvatar,
   VoicePreset
 } from "../app-types";
-import type { SpeechResult } from "../types";
+import type { LlmPolishResult, SpeechResult } from "../types";
 import { voiceAvatarAuraFor, voiceAvatarStyle } from "../utils/app-presets";
 
 type GenerationProgressInfo = {
@@ -29,14 +45,46 @@ export type VinylStageHeroProps = {
   isDoubao: boolean;
   modelId: string;
   modelDisplayName: string;
+  nativeSampleRate?: number;
   isModelLoaded?: boolean;
   modelWarmupState?: ModelWarmupState | null;
-  cloneMode: string;
+  cloneMode: CloneMode;
+  supportedCloneModes?: CloneMode[];
+  onSelectCloneMode?: (mode: CloneMode) => void;
   selectedVoice?: VoicePreset;
+  quickVoices?: VoicePreset[];
+  onSelectVoice?: (voice: VoicePreset) => void;
   voiceAvatars: Record<string, VoiceAvatar>;
   currentVoiceName: string;
   inputLength: number;
   canGenerate: boolean;
+  compactStage?: boolean;
+  needsReferenceText?: boolean;
+  referenceText?: string;
+  onRecognizeReference?: () => void;
+  recognizingReference?: boolean;
+  canRecognizeReference?: boolean;
+  canPlayVoiceSample?: boolean;
+  voiceSamplePlaying?: boolean;
+  voiceSampleLoading?: boolean;
+  voiceSampleError?: string | null;
+  voiceSampleLabel?: string;
+  onToggleVoiceSamplePlayback?: () => void;
+  showControlPrompt?: boolean;
+  controlPrompt?: string;
+  controlPromptPlaceholder?: string;
+  controlPromptPresets?: ControlPromptPreset[];
+  onChangeControlPrompt?: (value: string) => void;
+  onPolishControlPrompt?: () => void;
+  promptPolishBusy?: boolean;
+  promptPolishResult?: LlmPolishResult | null;
+  promptPolishError?: string | null;
+  onApplyPolishedPrompt?: (prompt: string) => void;
+  onDismissPolishedPrompt?: () => void;
+  paramsSummaryLabel?: string;
+  hasParameterControls?: boolean;
+  paramsPopoverContent?: ReactNode;
+  onTogglePlayback?: () => void;
   result: SpeechResult | null;
   resultVoiceName: string;
   resultModelName: string;
@@ -66,6 +114,20 @@ function modelWatermarkText(modelId: string, displayName: string): string {
   return displayName.toUpperCase().slice(0, 12);
 }
 
+function modeEyebrow(cloneMode: CloneMode, hasResult: boolean, isDoubao: boolean): string {
+  if (hasResult) return "MASTER READY · 成品已载入";
+  if (isDoubao) return "CLOUD SYNTHESIS · 云端预设";
+  if (cloneMode === "音色设计") return "VOICE DESIGN · 自然语言造声";
+  if (cloneMode === "文本生成") return "DIRECT TTS · 纯文本直出";
+  if (cloneMode === "极致克隆") return "ZERO-SHOT CLONE · 高保真续写";
+  return "VOICE DIRECTION · 可控克隆";
+}
+
+function formatKhz(sampleRate?: number): string {
+  if (!sampleRate || sampleRate <= 0) return "24 kHz";
+  return `${(sampleRate / 1000).toFixed(1).replace(/\.0$/, "")} kHz`;
+}
+
 export function VinylStageHero({
   theme,
   accentTheme,
@@ -74,14 +136,46 @@ export function VinylStageHero({
   isDoubao,
   modelId,
   modelDisplayName,
+  nativeSampleRate,
   isModelLoaded = false,
   modelWarmupState = null,
   cloneMode,
+  supportedCloneModes = [],
+  onSelectCloneMode,
   selectedVoice,
+  quickVoices = [],
+  onSelectVoice,
   voiceAvatars,
   currentVoiceName,
   inputLength,
   canGenerate,
+  compactStage = false,
+  needsReferenceText = false,
+  referenceText = "",
+  onRecognizeReference,
+  recognizingReference = false,
+  canRecognizeReference = false,
+  canPlayVoiceSample = false,
+  voiceSamplePlaying = false,
+  voiceSampleLoading = false,
+  voiceSampleError = null,
+  voiceSampleLabel,
+  onToggleVoiceSamplePlayback,
+  showControlPrompt = false,
+  controlPrompt = "",
+  controlPromptPlaceholder = "输入情绪、语速或音色风格指令…",
+  controlPromptPresets = [],
+  onChangeControlPrompt,
+  onPolishControlPrompt,
+  promptPolishBusy = false,
+  promptPolishResult = null,
+  promptPolishError = null,
+  onApplyPolishedPrompt,
+  onDismissPolishedPrompt,
+  paramsSummaryLabel,
+  hasParameterControls = false,
+  paramsPopoverContent,
+  onTogglePlayback,
   result,
   resultVoiceName,
   resultModelName,
@@ -95,24 +189,54 @@ export function VinylStageHero({
   onSelectDrawCandidate,
   onForceStop
 }: VinylStageHeroProps) {
-  const ringCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const horizonCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const paramsPopoverRef = useRef<HTMLDivElement | null>(null);
+  const [paramsOpen, setParamsOpen] = useState(false);
+
   const aura = voiceAvatarAuraFor(selectedVoice, voiceAvatars);
   const avatarStyle = selectedVoice ? voiceAvatarStyle(selectedVoice, voiceAvatars) : undefined;
   const watermark = modelWatermarkText(modelId, modelDisplayName);
   const isWarmingModel = !isDoubao
     && modelWarmupState?.modelId === modelId
     && (modelWarmupState.status === "warming" || modelWarmupState.status === "waiting");
-  const showRing = !loading && drawCandidates.length === 0;
+  const discActive = loading || isPlaying || voiceSamplePlaying;
+  const discEngaged = loading || isPlaying || voiceSamplePlaying || Boolean(result) || Boolean(selectedVoice);
+  const needsVoiceSelection = !isDoubao && !selectedVoice && cloneMode !== "音色设计" && cloneMode !== "文本生成";
+  const effectiveSampleRate = result?.sample_rate ?? nativeSampleRate;
+  const showSampleAudition = Boolean(selectedVoice && canPlayVoiceSample && onToggleVoiceSamplePlayback && !isDoubao);
+  const missingRequiredReferenceText = Boolean(needsReferenceText && selectedVoice && !referenceText.trim());
 
+  // Close parameter popover on outside click or Escape
   useEffect(() => {
-    const canvas = ringCanvasRef.current;
-    if (!canvas || !showRing) {
+    if (!paramsOpen) return undefined;
+    const onPointerDown = (event: globalThis.MouseEvent) => {
+      if (paramsPopoverRef.current && !paramsPopoverRef.current.contains(event.target as Node)) {
+        setParamsOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setParamsOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [paramsOpen]);
+
+  // Subtle ambient acoustic horizon ribbon anchoring the bottom of the stage
+  useEffect(() => {
+    const canvas = horizonCanvasRef.current;
+    if (!canvas) {
       return;
     }
     const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     let frameId = 0;
 
-    const renderFrame = (ts: number) => {
+    const drawHorizon = (ts: number) => {
       const rect = canvas.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
         const dpr = window.devicePixelRatio || 1;
@@ -127,41 +251,50 @@ export function VinylStageHero({
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
           ctx.clearRect(0, 0, rect.width, rect.height);
           const cs = getComputedStyle(document.documentElement);
-          const ac = cs.getPropertyValue("--accent").trim() || "#4f7cff";
-          const ac2 = cs.getPropertyValue("--accent-2").trim() || "#22d3ee";
-          const ac3 = cs.getPropertyValue("--accent-3").trim() || "#8b5cf6";
+          const ac = cs.getPropertyValue("--accent").trim() || "#3d82d6";
+          const ac2 = cs.getPropertyValue("--accent-2").trim() || "#35b4d9";
 
-          const cx = rect.width / 2;
-          const cy = rect.height / 2;
-          const baseR = 60;
-          const count = 44;
-          const t = reducedMotion ? 0 : ts * 0.001;
-          const energy = isPlaying ? 1.0 : 0.26;
+          const t = reducedMotion ? 0.4 : ts * 0.001;
+          const active = isPlaying || voiceSamplePlaying || loading;
+          const midY = rect.height * 0.56;
 
-          for (let i = 0; i < count; i += 1) {
-            const ang = (i / count) * Math.PI * 2 + t * (isPlaying ? 0.85 : 0.22);
-            const wave = Math.abs(Math.sin(i * 0.45 + t * (isPlaying ? 6.2 : 2.0)));
-            const len = 3 + wave * 13 * energy;
-            ctx.strokeStyle = i % 2 === 0 ? ac : ac2;
-            ctx.globalAlpha = isPlaying ? 0.78 : 0.34;
-            ctx.lineWidth = 2.1;
-            ctx.lineCap = "round";
+          const drawRibbon = (freq: number, speed: number, amp: number, alpha: number, width: number, phase: number) => {
+            const grad = ctx.createLinearGradient(0, 0, rect.width, 0);
+            grad.addColorStop(0, "transparent");
+            grad.addColorStop(0.16, ac);
+            grad.addColorStop(0.52, ac2);
+            grad.addColorStop(0.84, ac);
+            grad.addColorStop(1, "transparent");
+
+            ctx.strokeStyle = grad;
+            ctx.globalAlpha = alpha;
+            ctx.lineWidth = width;
             ctx.beginPath();
-            ctx.moveTo(cx + Math.cos(ang) * baseR, cy + Math.sin(ang) * baseR);
-            ctx.lineTo(cx + Math.cos(ang) * (baseR + len), cy + Math.sin(ang) * (baseR + len));
+            for (let x = 0; x <= rect.width; x += 3) {
+              const nx = x / rect.width;
+              const env = Math.pow(Math.sin(nx * Math.PI), 1.45);
+              const y = midY
+                + Math.sin(nx * freq + t * speed + phase) * amp * env
+                + Math.cos(nx * (freq * 1.7) - t * (speed * 0.7)) * (amp * 0.35) * env;
+              if (x === 0) ctx.moveTo(x, y);
+              else ctx.lineTo(x, y);
+            }
             ctx.stroke();
-          }
+          };
+
+          drawRibbon(12, active ? 5.2 : 1.35, active ? 7.8 : 2.6, active ? 0.52 : 0.22, 1.5, 0);
+          drawRibbon(19, active ? 4.1 : 0.95, active ? 5.2 : 1.7, active ? 0.30 : 0.12, 1.0, 1.4);
           ctx.globalAlpha = 1;
         }
       }
       if (!reducedMotion) {
-        frameId = requestAnimationFrame(renderFrame);
+        frameId = requestAnimationFrame(drawHorizon);
       }
     };
 
-    frameId = requestAnimationFrame(renderFrame);
+    frameId = requestAnimationFrame(drawHorizon);
     return () => cancelAnimationFrame(frameId);
-  }, [accentTheme, isPlaying, showRing, theme]);
+  }, [accentTheme, isPlaying, loading, theme, voiceSamplePlaying]);
 
   const handleHoloMove = (event: MouseEvent<HTMLButtonElement>) => {
     const card = event.currentTarget;
@@ -177,52 +310,227 @@ export function VinylStageHero({
     event.currentTarget.style.transform = "";
   };
 
-  return (
-    <div className="vinylStageWrap" style={{ "--stage-aura": aura } as CSSProperties}>
-      <div className="vinylStageGlow" aria-hidden="true" />
-      <div className="vinylStageWatermark" aria-hidden="true">{watermark}</div>
+  const statusTone = loading || isPlaying || voiceSamplePlaying
+    ? "live"
+    : isWarmingModel
+      ? "warming"
+      : isModelLoaded && !isDoubao
+        ? "warm"
+        : "idle";
 
-      {loading ? (
-        <div className="vinylGenStage">
-          <div className="vinylTurntable" style={{ width: 142, height: 142 }}>
-            <div className="vinylDisc fast" style={{ width: 98, height: 98 }} />
-            {avatarStyle ? (
-              <span
-                className="vinylHeroAvatar grooving"
-                style={{ width: 92, height: 92, ...avatarStyle }}
-                aria-hidden="true"
-              />
-            ) : (
-              <span className="vinylHeroFallback" aria-hidden="true">
-                <Loader2 className="spin" size={28} />
-              </span>
-            )}
+  const statusText = loading
+    ? (drawSession ? `抽卡 ${drawSession.currentIndex}/${drawSession.total}` : `正在合成 ${generationProgress.percent}%`)
+    : isWarmingModel
+      ? "正在预热显存"
+      : voiceSamplePlaying
+        ? "正在试听样音"
+        : isPlaying
+          ? "正在播放成品"
+          : isDoubao
+            ? "云端就绪"
+            : isModelLoaded
+              ? "已热驻留 · 秒出声"
+              : "按需加载";
+
+  // Authentic LP Collector's Sleeve + Sliding Matte Black Vinyl Disc (zero pasted-on-record look, zero fake stick tonearm!)
+  const lpArtwork = (size: "default" | "compact" | "mini" = "default") => {
+    const canClickSleeveAudition = showSampleAudition && !loading;
+    return (
+      <div
+        className={`vsLpStage ${size !== "default" ? size : ""} ${discActive ? "isActive" : discEngaged ? "isEngaged" : ""}`}
+        aria-hidden={!canClickSleeveAudition}
+      >
+        {/* Sliding Deep-Groove Black Vinyl Record peeking naturally from inside the jacket */}
+        <div className="vsLpDiscWrap" aria-hidden="true">
+          <div className={`vsLpDisc ${discActive ? "fast" : discEngaged ? "spinning" : ""}`}>
+            <div className="vsVinylGrooves" />
+            <div className="vsVinylSheen" />
+            <div className="vsLpDiscLabel">
+              <span className="vsLpDiscLabelRing" />
+              <span className="vsLpDiscHole" />
+            </div>
           </div>
+        </div>
 
-          <div className="vinylDioramaInfo">
-            <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12 }}>
-              <div style={{ minWidth: 0 }}>
-                <div className="vinylPillRow" style={{ marginBottom: 4 }}>
-                  <span className="vinylPillGrad" role="status" aria-live="polite">
-                    {drawSession ? `抽卡 ${drawSession.currentIndex}/${drawSession.total}` : "SYNTHESIZING"}
-                  </span>
-                  <span className="vinylPillSoft">{modelDisplayName}</span>
-                  <span className="vinylPillSoft">{formatDuration(elapsedSeconds)}</span>
+        {/* Front LP Album Jacket Sleeve — cleanly frames either the 3D figurine or typographic studio emblem */}
+        <div className={`vsLpSleeve ${avatarStyle ? "hasPortrait" : "isTypographic"}${canClickSleeveAudition ? " isAuditionable" : ""}${voiceSamplePlaying ? " isAuditioning" : ""}`}>
+          <span className="vsLpSleeveSpine" aria-hidden="true" />
+          {avatarStyle ? (
+            <>
+              <div className="vsLpPortraitBackdrop" aria-hidden="true" />
+              <span className={discActive ? "vsLpPortraitFigure grooving" : "vsLpPortraitFigure"} style={avatarStyle} aria-hidden="true" />
+              <span className="vsLpPortraitShadow" aria-hidden="true" />
+              {size !== "mini" && (
+                <div className="vsLpSleeveFooter" aria-hidden="true">
+                  <span className="vsLpSleeveTag">{selectedVoice?.name ?? currentVoiceName}</span>
+                  <span className="vsLpSleeveCode">{formatKhz(effectiveSampleRate)}</span>
                 </div>
-                <strong style={{ fontSize: 13.5, color: "var(--text)" }}>
-                  {generationProgress.phaseTitle}
-                </strong>
-                <p className="vinylDioramaSub" style={{ marginTop: 2 }}>{generationProgress.detail}</p>
+              )}
+              {canClickSleeveAudition && (
+                <button
+                  type="button"
+                  className={voiceSamplePlaying ? "vsLpPlayOverlay playing" : "vsLpPlayOverlay"}
+                  disabled={voiceSampleLoading}
+                  aria-label={voiceSamplePlaying ? `暂停 ${selectedVoice?.name ?? ""} 样音试听` : `试听 ${selectedVoice?.name ?? ""} 样音`}
+                  title={voiceSamplePlaying ? "暂停样音试听" : "点击试听当前角色样音"}
+                  onClick={onToggleVoiceSamplePlayback}
+                >
+                  <span className="vsLpPlayBadge">
+                    {voiceSampleLoading ? (
+                      <Loader2 className="spin" size={size === "mini" ? 14 : 16} strokeWidth={2.2} />
+                    ) : voiceSamplePlaying ? (
+                      <Pause size={size === "mini" ? 14 : 16} fill="currentColor" strokeWidth={2} />
+                    ) : (
+                      <Play size={size === "mini" ? 14 : 16} fill="currentColor" strokeWidth={2} />
+                    )}
+                  </span>
+                </button>
+              )}
+            </>
+          ) : (
+            <div className="vsLpEmblemCover" aria-hidden="true">
+              <div className="vsLpEmblemHeader">
+                <span>{watermark}</span>
+                <span>{formatKhz(effectiveSampleRate)}</span>
               </div>
-              <span className="vinylGenPercent">{generationProgress.percent}%</span>
+              <div className="vsLpEmblemCore">
+                <span className="vsLpEmblemBadge">
+                  {loading ? (
+                    <Loader2 className="spin" size={size === "mini" ? 18 : 24} strokeWidth={2} />
+                  ) : result ? (
+                    <Volume2 size={size === "mini" ? 18 : 24} strokeWidth={1.9} />
+                  ) : cloneMode === "音色设计" ? (
+                    <Sparkles size={size === "mini" ? 18 : 24} strokeWidth={1.9} />
+                  ) : cloneMode === "文本生成" ? (
+                    <AudioLines size={size === "mini" ? 18 : 24} strokeWidth={1.9} />
+                  ) : (
+                    <Disc3 size={size === "mini" ? 18 : 24} strokeWidth={1.9} />
+                  )}
+                </span>
+              </div>
+              {size !== "mini" && (
+                <div className="vsLpEmblemFoot">
+                  <strong>{cloneMode}</strong>
+                  <small>{isDoubao ? "CLOUD STUDIO" : "STUDIO EDITION"}</small>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className={`vinylStageWrap${compactStage ? " isCompactStage" : ""}`} style={{ "--stage-aura": aura } as CSSProperties}>
+      <div className="vinylStageBackdrop" aria-hidden="true">
+        <div className="vinylStageGlow" />
+        <div className="vinylStageWatermark">{watermark}</div>
+        <div className="vsAcousticHorizon">
+          <canvas ref={horizonCanvasRef} />
+        </div>
+      </div>
+
+      {/* Top Precision Studio Bar: Interactive Mode Selector + Hardware Telemetry + Inline Params Popover */}
+      <div className="vsStageTopBar">
+        <div className="vsStageTopLeft">
+          {!isDoubao && supportedCloneModes.length > 0 && onSelectCloneMode ? (
+            <div className="vsModeRail" role="tablist" aria-label="合成模式切换">
+              {supportedCloneModes.map((mode) => {
+                const active = mode === cloneMode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    disabled={loading}
+                    className={active ? "vsModeChip active" : "vsModeChip"}
+                    onClick={() => onSelectCloneMode(mode)}
+                  >
+                    <span className="vsModeDot" aria-hidden="true" />
+                    <span>{mode}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <span className="vsModeStaticTag">
+              <Sparkles size={12} strokeWidth={2} />
+              <span>{isDoubao ? "云端豆包语音" : cloneMode}</span>
+            </span>
+          )}
+        </div>
+
+        <div className="vsStageTopRight" ref={paramsPopoverRef}>
+          <span className={`vsTelemetryPill ${statusTone}`} role={isWarmingModel ? "status" : undefined} aria-live={isWarmingModel ? "polite" : undefined}>
+            <span className="vsTelemetryLed" aria-hidden="true" />
+            <span>{statusText}</span>
+            <em className="vsTelemetrySep" aria-hidden="true">·</em>
+            <span className="vsTelemetryHz">{formatKhz(effectiveSampleRate)}</span>
+          </span>
+
+          {hasParameterControls && paramsPopoverContent && (
+            <div className="vsParamsAnchor">
+              <button
+                type="button"
+                className={paramsOpen ? "vsParamsShortcut active" : "vsParamsShortcut"}
+                aria-expanded={paramsOpen}
+                aria-haspopup="dialog"
+                title="调节当前模型的数值参数与开关"
+                onClick={() => setParamsOpen((open) => !open)}
+              >
+                <SlidersHorizontal size={13} strokeWidth={2} />
+                <span>{paramsSummaryLabel ? `调参 · ${paramsSummaryLabel}` : "调参"}</span>
+              </button>
+
+              {paramsOpen && (
+                <div className="vsParamsPopover" role="dialog" aria-label="声学参数调节">
+                  <header className="vsParamsPopoverHead">
+                    <div>
+                      <strong>声学参数调节</strong>
+                      <span>{modelDisplayName} · {cloneMode}</span>
+                    </div>
+                    <button type="button" className="vsDirectionClear" aria-label="关闭参数面板" onClick={() => setParamsOpen(false)}>
+                      <X size={14} strokeWidth={2} />
+                    </button>
+                  </header>
+                  <div className="vsParamsPopoverBody">
+                    {paramsPopoverContent}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Center Stage Body */}
+      {loading ? (
+        <div className="vsDeckMain generating">
+          {lpArtwork("compact")}
+
+          <div className="vsDirectorPanel">
+            <div className="vsGenHead">
+              <div className="vsGenHeadCopy">
+                <span className="vsEyebrow">
+                  {drawSession ? `BLIND BOX DRAW · 第 ${drawSession.currentIndex}/${drawSession.total} 条` : "STUDIO SYNTHESIS · 正在合成"}
+                </span>
+                <h2 className="vsHeroTitle">{generationProgress.phaseTitle}</h2>
+                <p className="vsHeroSub">{generationProgress.detail}</p>
+              </div>
+              <div className="vsGenMetrics">
+                <span className="vinylGenPercent">{generationProgress.percent}%</span>
+                <small>{formatDuration(elapsedSeconds)}</small>
+              </div>
             </div>
 
             <div className="vinylGenEq" aria-hidden="true">
-              {Array.from({ length: 22 }).map((_, index) => (
+              {Array.from({ length: 24 }).map((_, index) => (
                 <span
                   key={index}
                   style={{
-                    "--h": `${26 + ((index * 23) % 72)}%`,
+                    "--h": `${24 + ((index * 23) % 74)}%`,
                     "--d": `${(0.35 + (index % 5) * 0.09).toFixed(2)}s`,
                     animationDelay: `${(index * 0.03).toFixed(2)}s`
                   } as CSSProperties}
@@ -242,7 +550,7 @@ export function VinylStageHero({
               <span style={{ width: `${generationProgress.percent}%` }} />
             </div>
 
-            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 2 }}>
+            <div className="vsGenFooter">
               <div className="phaseTimeline" style={{ margin: 0 }}>
                 {activeGenerationPhases.map((phase, index) => (
                   <span
@@ -339,84 +647,248 @@ export function VinylStageHero({
           </div>
         </section>
       ) : (
-        <div className="vinylDiorama">
-          <div className="vinylTurntable">
-            <canvas ref={ringCanvasRef} className="vinylRingCanvas" aria-hidden="true" />
-            <div className={isPlaying ? "vinylDisc fast" : "vinylDisc"} aria-hidden="true" />
-            {avatarStyle ? (
-              <span
-                className={isPlaying ? "vinylHeroAvatar grooving" : "vinylHeroAvatar"}
-                style={avatarStyle}
-                aria-hidden="true"
-              />
-            ) : (
-              <span className="vinylHeroFallback" aria-hidden="true">
-                {result ? <Volume2 size={28} strokeWidth={1.9} /> : <Sparkles size={28} strokeWidth={1.9} />}
-              </span>
-            )}
-          </div>
+        <div className={compactStage ? "vsDeckMain mini" : "vsDeckMain"}>
+          {lpArtwork(compactStage ? "mini" : "default")}
 
-          <div className="vinylDioramaInfo">
-            <div className="vinylPillRow">
-              <span className="vinylPillGrad" role={isWarmingModel ? "status" : undefined} aria-live={isWarmingModel ? "polite" : undefined}>
-                {isWarmingModel ? (
-                  <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                    <Loader2 className="spin" size={12} />
-                    <span>PREWARMING · 正在预热显存</span>
+          <div className="vsDirectorPanel">
+            <div className="vsDirectorHead">
+              <div className="vsDirectorTitleWrap">
+                {!compactStage && (
+                  <span className="vsEyebrow">
+                    {isWarmingModel ? "PREWARMING GPU · 正在预热显存" : modeEyebrow(cloneMode, Boolean(result), isDoubao)}
                   </span>
-                ) : result
-                  ? "✓ 合成完成 · 已载入波形"
-                  : canGenerate
-                    ? (isModelLoaded && !isDoubao ? "ON STAGE · 已热驻留" : "ON STAGE · 准备就绪")
-                    : !selectedVoice && !isDoubao && cloneMode !== "音色设计" && cloneMode !== "文本生成"
-                      ? "ON STAGE · 请先选角"
-                      : "ON STAGE · 角色已登台"}
-              </span>
-              <span className="vinylPillSoft">{result ? (resultModelName || modelDisplayName) : modelDisplayName}</span>
-              <span className="vinylPillSoft">{cloneMode}</span>
+                )}
+                <h2 className="vsHeroTitle">
+                  <span>
+                    {result && !selectedVoice
+                      ? (resultVoiceName || currentVoiceName)
+                      : selectedVoice
+                        ? selectedVoice.name
+                        : isDoubao
+                          ? currentVoiceName
+                          : needsVoiceSelection
+                            ? "选择一位声音角色"
+                            : cloneMode === "音色设计"
+                              ? "自由音色设计"
+                              : "纯文本直出配音"}
+                  </span>
+                </h2>
+                {!compactStage && (
+                  <p className="vsHeroSub">
+                    {isWarmingModel
+                      ? (modelWarmupState?.message ?? `${modelDisplayName} 正在加载权重到显存，预热完成后即可秒进推理。`)
+                      : selectedVoice
+                        ? `${selectedVoice.subtitle || "本地参考音色"}${voiceSampleLabel ? ` · ${voiceSampleLabel}` : ""}${result ? ` · 最新成品 ${formatDuration(result.duration_seconds)}` : showSampleAudition ? " · 点击可试听角色样音" : ""}`
+                        : result
+                          ? `${resultModelName || modelDisplayName} · ${formatKhz(result.sample_rate)} · 时长 ${formatDuration(result.duration_seconds)} · 可直接试听或加入音色库`
+                          : needsVoiceSelection
+                            ? "从下方快速选角登台，或在左侧音色库选择与导入新角色。"
+                            : cloneMode === "音色设计"
+                              ? "用自然语言描述性别、年龄、音色与情绪，无需参考音频即可生成专属声音。"
+                              : "输入配音文案即可直接合成，无需选择参考音色。"}
+                  </p>
+                )}
+              </div>
+
+              {(showSampleAudition || (result && onTogglePlayback)) && (
+                <div className="vsDirectorActions">
+                  {showSampleAudition && (
+                    <button
+                      type="button"
+                      className={voiceSamplePlaying ? "vsSamplePlayBtn playing" : "vsSamplePlayBtn"}
+                      disabled={voiceSampleLoading}
+                      onClick={onToggleVoiceSamplePlayback}
+                      title={voiceSamplePlaying ? "暂停角色样音" : "直接试听当前角色参考样音"}
+                    >
+                      {voiceSampleLoading ? (
+                        <Loader2 className="spin" size={14} strokeWidth={2} />
+                      ) : voiceSamplePlaying ? (
+                        <Pause size={14} fill="currentColor" strokeWidth={2} />
+                      ) : (
+                        <Volume2 size={14} strokeWidth={2} />
+                      )}
+                      <span>{voiceSampleLoading ? "加载样音…" : voiceSamplePlaying ? "暂停样音" : "试听样音"}</span>
+                    </button>
+                  )}
+
+                  {result && onTogglePlayback && (
+                    <button
+                      type="button"
+                      className={isPlaying ? "vsHeroPlayBtn playing" : "vsHeroPlayBtn"}
+                      onClick={onTogglePlayback}
+                    >
+                      {isPlaying ? <Pause size={14} fill="currentColor" strokeWidth={2} /> : <Play size={14} fill="currentColor" strokeWidth={2} />}
+                      <span>{isPlaying ? "暂停成品" : showSampleAudition ? "试听成品" : "直接试听"}</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
-            <h2 className="vinylDioramaTitle">
-              <span>{result ? (resultVoiceName || currentVoiceName) : (selectedVoice?.name ?? (isDoubao ? currentVoiceName : cloneMode))}</span>
-              <small>
-                {result
-                  ? `${result.sample_rate} Hz · ${formatDuration(result.duration_seconds)}`
-                  : (selectedVoice?.subtitle ?? (isDoubao ? "云端预设音色" : (cloneMode === "音色设计" || cloneMode === "文本生成") ? "按风格描述或文本直接合成" : "请先从左侧音色库选择一位角色"))}
-              </small>
-            </h2>
-
-            {isWarmingModel ? (
-              <p className="vinylDioramaSub">
-                {modelWarmupState?.message ?? `${modelDisplayName} 正在加载权重到显存，预热完成后即可秒进推理。`}
-              </p>
-            ) : result ? (
-              <p className="vinylDioramaSub">
-                点击下方播控台随时试听、拖动波形定位，或一键收藏到角色音色库。
-              </p>
-            ) : (
-              <div className="vinylReadyChips" aria-label="生成准备状态">
-                <span className={selectedVoice || !isDoubao && (cloneMode === "音色设计" || cloneMode === "文本生成") ? "vinylReadyChip ready" : "vinylReadyChip"}>
-                  <CheckCircle2 size={13} strokeWidth={2.1} />
-                  <span>
-                    {selectedVoice
-                      ? `音色：${selectedVoice.name}`
-                      : isDoubao
-                        ? `音色：${currentVoiceName}`
-                        : cloneMode === "音色设计" || cloneMode === "文本生成"
-                          ? `模式：${cloneMode}`
-                          : "音色：未选择"}
-                  </span>
-                </span>
-                <span className={inputLength > 0 ? "vinylReadyChip ready" : "vinylReadyChip"}>
-                  <CheckCircle2 size={13} strokeWidth={2.1} />
-                  <span>文本：{inputLength > 0 ? `${inputLength} 字` : "待输入"}</span>
-                </span>
-                <span className={isModelLoaded || canGenerate ? "vinylReadyChip ready" : "vinylReadyChip"}>
-                  <CheckCircle2 size={13} strokeWidth={2.1} />
-                  <span>引擎：{modelDisplayName}{isModelLoaded && !isDoubao ? " · 已热驻留" : ""}</span>
-                </span>
+            {voiceSampleError && !compactStage && (
+              <div className="vsPolishFeedback error" role="alert">
+                <AlertCircle size={13} strokeWidth={2} />
+                <span>{voiceSampleError}</span>
               </div>
             )}
+
+            {/* Rare edge-case guard: only shown if the selected voice lacks a saved transcript in a mode that strictly needs it */}
+            {missingRequiredReferenceText && onRecognizeReference && !compactStage && (
+              <div className="vsMissingRefHint" role="status">
+                <AlertCircle size={13} strokeWidth={2} />
+                <span>该角色尚未写入参考原文，当前模式需先识别一次才可生成</span>
+                <button
+                  type="button"
+                  className="vsRefRecognizeBtn"
+                  disabled={!canRecognizeReference || recognizingReference}
+                  onClick={onRecognizeReference}
+                >
+                  {recognizingReference ? <Loader2 className="spin" size={12} /> : <Wand2 size={12} strokeWidth={2} />}
+                  <span>{recognizingReference ? "识别中…" : "一键识别"}</span>
+                </button>
+              </div>
+            )}
+
+            {/* Interactive Director Slot: Quick-Cast Voices OR Inline Style Direction OR Spec Strip */}
+            {needsVoiceSelection && quickVoices.length > 0 && onSelectVoice ? (
+              <div className={compactStage ? "vsQuickCastBox compact" : "vsQuickCastBox"}>
+                {!compactStage && (
+                  <div className="vsQuickCastHeader">
+                    <span>快速登台</span>
+                    <small>点击角色直接载入专辑封套</small>
+                  </div>
+                )}
+                <div className="vsQuickCastGrid" role="group" aria-label="快捷选择音色角色">
+                  {quickVoices.slice(0, 4).map((voice) => (
+                    <button
+                      key={voice.id}
+                      type="button"
+                      className="vsQuickVoiceBtn"
+                      onClick={() => onSelectVoice(voice)}
+                      title={`选用 ${voice.name}`}
+                    >
+                      <span
+                        className="vsQuickVoiceAvatar"
+                        style={voiceAvatarStyle(voice, voiceAvatars)}
+                        aria-hidden="true"
+                      />
+                      <span className="vsQuickVoiceName">{voice.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : showControlPrompt && !isDoubao && onChangeControlPrompt ? (
+              <div className={compactStage ? "vsDirectionDeck compact" : "vsDirectionDeck"}>
+                <div className="vsDirectionInputRow">
+                  <Wand2 size={14} strokeWidth={2} className="vsDirectionIcon" aria-hidden="true" />
+                  <input
+                    value={controlPrompt}
+                    onChange={(event) => onChangeControlPrompt(event.target.value)}
+                    placeholder={controlPromptPlaceholder}
+                    aria-label={cloneMode === "音色设计" ? "音色设计描述" : "风格与情绪引导指令"}
+                  />
+                  {controlPrompt.trim() && (
+                    <button
+                      type="button"
+                      className="vsDirectionClear"
+                      title="清空指令"
+                      aria-label="清空指令"
+                      onClick={() => onChangeControlPrompt("")}
+                    >
+                      <X size={13} strokeWidth={2.2} />
+                    </button>
+                  )}
+                  {onPolishControlPrompt && (
+                    <button
+                      type="button"
+                      className="vsDirectionPolishBtn"
+                      disabled={promptPolishBusy || !controlPrompt.trim()}
+                      title="使用全局 AI 文本助手把关键词润色成更自然的风格描述"
+                      onClick={onPolishControlPrompt}
+                    >
+                      {promptPolishBusy ? <Loader2 className="spin" size={13} /> : <Sparkles size={13} strokeWidth={2} />}
+                      <span>AI 润色</span>
+                    </button>
+                  )}
+                </div>
+
+                {!compactStage && promptPolishError && (
+                  <div className="vsPolishFeedback error" role="alert">
+                    <AlertCircle size={13} strokeWidth={2} />
+                    <span>{promptPolishError}</span>
+                  </div>
+                )}
+
+                {!compactStage && promptPolishResult && onApplyPolishedPrompt && (
+                  <div className="vsPolishBanner">
+                    <p title={promptPolishResult.prompt}>{promptPolishResult.prompt}</p>
+                    <div className="vsPolishBannerActions">
+                      <button
+                        type="button"
+                        className="vsPolishApplyBtn"
+                        onClick={() => onApplyPolishedPrompt(promptPolishResult.prompt)}
+                      >
+                        采用建议
+                      </button>
+                      {onDismissPolishedPrompt && (
+                        <button
+                          type="button"
+                          className="vsDirectionClear"
+                          title="关闭建议"
+                          aria-label="关闭 AI 建议"
+                          onClick={onDismissPolishedPrompt}
+                        >
+                          <X size={13} strokeWidth={2.2} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {!compactStage && controlPromptPresets.length > 0 && (
+                  <div className="vsPresetStrip" role="group" aria-label="快捷风格预设">
+                    {controlPromptPresets.slice(0, 5).map((preset) => {
+                      const active = controlPrompt.trim() === preset.prompt.trim();
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          className={active ? "vsPresetChip active" : "vsPresetChip"}
+                          onClick={() => onChangeControlPrompt(active ? "" : preset.prompt)}
+                          title={preset.prompt}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : !compactStage ? (
+              <div className="vsStudioSpecGrid" aria-label="当前合成概况">
+                <div className={selectedVoice || !needsVoiceSelection ? "vsSpecCell ready" : "vsSpecCell"}>
+                  <span>配音角色</span>
+                  <strong>
+                    <Mic2 size={13} strokeWidth={2} />
+                    <em>{selectedVoice?.name ?? (isDoubao ? currentVoiceName : "引擎原生声线")}</em>
+                  </strong>
+                </div>
+                <div className={inputLength > 0 ? "vsSpecCell ready" : "vsSpecCell"}>
+                  <span>配音文案</span>
+                  <strong>
+                    <CheckCircle2 size={13} strokeWidth={2} />
+                    <em>{inputLength > 0 ? `${inputLength} 字就绪` : "等待输入"}</em>
+                  </strong>
+                </div>
+                <div className={canGenerate ? "vsSpecCell ready" : "vsSpecCell"}>
+                  <span>运行状态</span>
+                  <strong>
+                    <AudioLines size={13} strokeWidth={2} />
+                    <em>{canGenerate ? "随时可合成" : "待完善条件"}</em>
+                  </strong>
+                </div>
+              </div>
+            ) : null}
           </div>
         </div>
       )}

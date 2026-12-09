@@ -7,13 +7,17 @@ const test = require("node:test");
 const {
   buildBackendLaunchOptions,
   chooseFrontendTarget,
+  clearConfiguredStorageRoot,
   createBackendSupervisor,
   createDesktopPaths,
+  DEFAULT_WINDOWS_STORAGE_ROOT,
   ensureBackend,
+  getStoragePointerFile,
   isBackendHealthy,
   mergeLoopbackNoProxy,
   migrateLegacyManagedModelAssets,
   migrateManagedStorage,
+  readConfiguredStorageRoot,
   remapManagedJsonFiles,
   openLegadoImportUrl,
   openLocalPath,
@@ -36,7 +40,9 @@ const {
   selectReferenceAudio,
   selectVoicePackage,
   terminateProcessTree,
-  validateLegadoImportUrl
+  validateLegadoImportUrl,
+  validateStorageRootChoice,
+  writeConfiguredStorageRoot
 } = require("./desktop-runtime.cjs");
 
 test("buildBackendLaunchOptions points at the bundled API environment", () => {
@@ -687,4 +693,62 @@ test("terminateProcessTree uses taskkill on Windows", () => {
     ["/PID", "1234", "/T", "/F"],
     { windowsHide: true, stdio: "ignore" }
   ]]);
+});
+
+test("storage root pointer persists custom unified directory and respects env override", () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "opentts-storage-ptr-"));
+  try {
+    const pointerFile = getStoragePointerFile(tempDir);
+    assert.equal(readConfiguredStorageRoot(pointerFile), null);
+
+    const customRoot = path.join(tempDir, "E-open-tts");
+    const written = writeConfiguredStorageRoot(pointerFile, customRoot, { platform: "win32" });
+    assert.equal(written, path.resolve(customRoot));
+    assert.equal(readConfiguredStorageRoot(pointerFile), path.resolve(customRoot));
+
+    assert.equal(
+      resolvePreferredStorageRoot({ platform: "win32", pointerFile, env: {} }),
+      path.resolve(customRoot)
+    );
+
+    const envRoot = path.join(tempDir, "Env-open-tts");
+    assert.equal(
+      resolvePreferredStorageRoot({
+        platform: "win32",
+        pointerFile,
+        env: { OPEN_TTS_STORAGE_ROOT: envRoot }
+      }),
+      path.resolve(envRoot)
+    );
+
+    clearConfiguredStorageRoot(pointerFile);
+    assert.equal(readConfiguredStorageRoot(pointerFile), null);
+    assert.equal(
+      resolvePreferredStorageRoot({ platform: "win32", pointerFile, env: {} }),
+      path.resolve(DEFAULT_WINDOWS_STORAGE_ROOT)
+    );
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("validateStorageRootChoice rejects relative, Windows system, and install directories", () => {
+  assert.throws(() => validateStorageRootChoice("models/open-tts", { platform: "win32" }), /绝对路径/);
+  assert.throws(() => validateStorageRootChoice("C:\\Windows\\open-tts", { platform: "win32" }), /系统目录/);
+  assert.throws(() => validateStorageRootChoice("C:\\Program Files\\OpenTTS", { platform: "win32" }), /Program Files/);
+  assert.throws(
+    () =>
+      validateStorageRootChoice("D:\\Apps\\OpenTTS\\sub", {
+        platform: "win32",
+        forbiddenRoots: ["D:\\Apps\\OpenTTS"]
+      }),
+    /安装程序目录/
+  );
+  assert.equal(
+    validateStorageRootChoice("E:\\open-tts", {
+      platform: "win32",
+      forbiddenRoots: ["D:\\Apps\\OpenTTS"]
+    }),
+    path.resolve("E:\\open-tts")
+  );
 });

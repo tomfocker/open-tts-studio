@@ -556,6 +556,24 @@ export function deleteSpeechJobHistoryRecord(jobId: string): Promise<{ job_id: s
   return jobRequest(`/v1/tts/jobs/${encodeURIComponent(jobId)}/history`, { method: "DELETE" });
 }
 
+export function deleteTaskRecord(taskId: string): Promise<{ task_id: string; removed_logs: number }> {
+  const encoded = taskId.split("/").map((part) => encodeURIComponent(part)).join("/");
+  return jobRequest(`/v1/tasks/${encoded}`, { method: "DELETE" });
+}
+
+export function clearTaskRecords(taskIds?: string[]): Promise<{
+  removed_tasks: number;
+  removed_logs: number;
+  skipped_tasks: number;
+  removed_ids: string[];
+}> {
+  return jobRequest("/v1/tasks/clear", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(taskIds ? { task_ids: taskIds } : {})
+  });
+}
+
 export async function fetchTaskSummaries(): Promise<TaskSummary[]> {
   const payload = await jobRequest<{ tasks: TaskSummary[] }>("/v1/tasks");
   return payload.tasks;
@@ -906,7 +924,26 @@ export async function importSettingsBackup(backup: SettingsBackup): Promise<AppS
 }
 
 export function toAudioUrl(audioUrl: string): string {
-  return `${getApiBase()}${audioUrl}`;
+  if (!audioUrl) {
+    return "";
+  }
+  if (/^(?:https?:|blob:|data:|file:)/i.test(audioUrl)) {
+    return audioUrl;
+  }
+  const [rawPath, ...queryParts] = audioUrl.split("?");
+  const encodedPath = rawPath
+    .split("/")
+    .map((segment) => {
+      if (!segment) return "";
+      try {
+        return encodeURIComponent(decodeURIComponent(segment));
+      } catch {
+        return encodeURIComponent(segment);
+      }
+    })
+    .join("/");
+  const query = queryParts.length > 0 ? `?${queryParts.join("?")}` : "";
+  return `${getApiBase()}${encodedPath}${query}`;
 }
 
 async function doubaoRequest<T>(path: string, init?: RequestInit, timeoutMs = 30_000): Promise<T> {

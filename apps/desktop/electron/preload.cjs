@@ -14,6 +14,13 @@ contextBridge.exposeInMainWorld("desktopBackend", {
   ensureOnline: () => ipcRenderer.invoke("backend:ensure-online")
 });
 
+contextBridge.exposeInMainWorld("desktopStorage", {
+  getInfo: () => ipcRenderer.invoke("storage:get-info"),
+  chooseRoot: () => ipcRenderer.invoke("storage:choose-root"),
+  resetDefault: () => ipcRenderer.invoke("storage:reset-default"),
+  relaunch: () => ipcRenderer.invoke("storage:relaunch")
+});
+
 contextBridge.exposeInMainWorld("desktopRealtimeSettings", {
   load: () => ipcRenderer.invoke("realtime-settings:load"),
   save: (settings) => ipcRenderer.invoke("realtime-settings:save", settings)
