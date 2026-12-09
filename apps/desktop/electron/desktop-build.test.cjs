@@ -31,3 +31,14 @@ test("desktop package configures an existing Windows multi-resolution app icon",
   assert.equal(configuredIcon, "icon.ico");
   assert.ok(fs.existsSync(path.join(desktopRoot, "build", configuredIcon)));
 });
+
+test("desktop voice avatar packs exist and have valid WebP headers", () => {
+  const assetsDir = path.resolve(__dirname, "..", "src", "assets");
+  for (const filename of ["voice-avatar-pack-cutout.webp", "voice-avatar-pack-studio.webp"]) {
+    const filePath = path.join(assetsDir, filename);
+    assert.ok(fs.existsSync(filePath), `missing avatar pack: ${filename}`);
+    const header = fs.readFileSync(filePath).subarray(0, 12);
+    assert.equal(header.subarray(0, 4).toString("ascii"), "RIFF");
+    assert.equal(header.subarray(8, 12).toString("ascii"), "WEBP");
+  }
+});

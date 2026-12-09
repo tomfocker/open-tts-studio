@@ -114,10 +114,10 @@ const paths = createDesktopPaths(__dirname, packagedWorkspaceRoot, {
 });
 const windowStateFile = path.join(paths.dataRoot, "config", "window-state.json");
 const defaultWindowBounds = {
-  width: 1600,
-  height: 960,
-  minWidth: 1120,
-  minHeight: 700
+  width: 1520,
+  height: 920,
+  minWidth: 960,
+  minHeight: 640
 };
 let desktopSettings = resolveDesktopSettings(paths, { backendToken });
 const bilibiliSamplerService = new BilibiliSamplerService({
@@ -282,11 +282,40 @@ function scheduleWindowStateSave() {
   }, 300);
 }
 
+function resolveInitialWindowSize(initialWindowState) {
+  if (initialWindowState) {
+    return {
+      width: initialWindowState.width,
+      height: initialWindowState.height
+    };
+  }
+  try {
+    const workArea = screen.getPrimaryDisplay().workAreaSize;
+    return {
+      width: Math.max(defaultWindowBounds.minWidth, Math.min(defaultWindowBounds.width, workArea.width - 48)),
+      height: Math.max(defaultWindowBounds.minHeight, Math.min(defaultWindowBounds.height, workArea.height - 48))
+    };
+  } catch {
+    return {
+      width: defaultWindowBounds.width,
+      height: defaultWindowBounds.height
+    };
+  }
+}
+
+function broadcastWindowMaximizedState() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    return;
+  }
+  mainWindow.webContents.send("window:maximized-changed", mainWindow.isMaximized());
+}
+
 async function createWindow() {
   const restoredWindowState = await loadWindowState();
   const initialWindowState = restoredWindowState && isWindowStateVisible(restoredWindowState)
     ? restoredWindowState
     : null;
+  const initialSize = resolveInitialWindowSize(initialWindowState);
   const frontendTarget = await chooseFrontendTarget(paths, {
     preferDevServer: process.env.OPEN_TTS_DESKTOP_FORCE_DIST === "1" ? false : !app.isPackaged
   });
@@ -297,8 +326,8 @@ async function createWindow() {
   ];
   const windowIconPath = windowIconCandidates.find((candidate) => fsSync.existsSync(candidate));
   mainWindow = new BrowserWindow({
-    width: initialWindowState?.width ?? defaultWindowBounds.width,
-    height: initialWindowState?.height ?? defaultWindowBounds.height,
+    width: initialSize.width,
+    height: initialSize.height,
     minWidth: defaultWindowBounds.minWidth,
     minHeight: defaultWindowBounds.minHeight,
     ...(initialWindowState?.x !== undefined && initialWindowState?.y !== undefined
@@ -308,7 +337,7 @@ async function createWindow() {
     show: false,
     title: "OpenTTS Studio",
     frame: false,
-    backgroundColor: "#edf1f8",
+    backgroundColor: "#dfe6ef",
     webPreferences: {
       contextIsolation: true,
       preload: path.join(__dirname, "preload.cjs")
@@ -321,13 +350,20 @@ async function createWindow() {
     if (initialWindowState?.isMaximized) {
       mainWindow?.maximize();
     }
+    broadcastWindowMaximizedState();
     mainWindow?.show();
   });
 
   mainWindow.on("resize", scheduleWindowStateSave);
   mainWindow.on("move", scheduleWindowStateSave);
-  mainWindow.on("maximize", scheduleWindowStateSave);
-  mainWindow.on("unmaximize", scheduleWindowStateSave);
+  mainWindow.on("maximize", () => {
+    scheduleWindowStateSave();
+    broadcastWindowMaximizedState();
+  });
+  mainWindow.on("unmaximize", () => {
+    scheduleWindowStateSave();
+    broadcastWindowMaximizedState();
+  });
   mainWindow.on("close", () => {
     if (windowStateSaveTimer) {
       clearTimeout(windowStateSaveTimer);
@@ -404,6 +440,15 @@ ipcMain.on("window:maximize", () => {
 
 ipcMain.on("window:close", () => {
   mainWindow?.close();
+});
+
+ipcMain.handle("window:is-maximized", () => Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isMaximized()));
+
+ipcMain.on("window:set-theme", (_event, theme) => {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    return;
+  }
+  mainWindow.setBackgroundColor(theme === "dark" ? "#0c1017" : "#dfe6ef");
 });
 
 ipcMain.handle("file:open-path", (_event, targetPath) => openLocalPath(targetPath, shell));

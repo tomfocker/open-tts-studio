@@ -52,6 +52,9 @@ declare global {
       minimize: () => void;
       maximize: () => void;
       close: () => void;
+      isMaximized?: () => Promise<boolean>;
+      setTheme?: (theme: AppTheme) => void;
+      onMaximizedChanged?: (listener: (maximized: boolean) => void) => () => void;
     };
     desktopBackend?: {
       ensureOnline: () => Promise<{ ready: boolean; status: string; message?: string | null }>;
@@ -151,8 +154,10 @@ export type VoicePreset = {
   };
 };
 
+export type VoiceAvatarPackId = "studio" | "classic";
+
 export type VoiceAvatar =
-  | { kind: "pack"; index: number }
+  | { kind: "pack"; packId?: VoiceAvatarPackId; index: number }
   | { kind: "custom"; dataUrl: string };
 
 export type VoiceManagerDraft = {

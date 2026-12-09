@@ -505,7 +505,8 @@ export function VinylStageHero({
         </div>
       </div>
 
-      {/* Center Stage Body */}
+      {/* Center Stage Body — independently scrollable with CSS container queries so it never overflows onto the composer/player */}
+      <div className="vsStageBody">
       {loading ? (
         <div className="vsDeckMain generating">
           {lpArtwork("compact")}
@@ -892,6 +893,7 @@ export function VinylStageHero({
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

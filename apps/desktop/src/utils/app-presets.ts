@@ -1,7 +1,8 @@
 import type { CSSProperties } from "react";
 
 import voiceAvatarPack from "../assets/voice-avatar-pack-cutout.webp";
-import type { AccentTheme, AppTheme, ControlPromptPreset, VoiceAvatar, VoicePreset } from "../app-types";
+import voiceAvatarPackStudio from "../assets/voice-avatar-pack-studio.webp";
+import type { AccentTheme, AppTheme, ControlPromptPreset, VoiceAvatar, VoiceAvatarPackId, VoicePreset } from "../app-types";
 import type { GlobalLlmSettings } from "../types";
 
 export const VOICE_AVATAR_PACK_URL = voiceAvatarPack;
@@ -10,6 +11,60 @@ export const VOICE_FAVORITES_STORAGE_KEY = "open-tts-studio.voice-favorites";
 export const VOICE_AVATAR_COLUMNS = 4;
 export const VOICE_AVATAR_ROWS = 6;
 export const VOICE_AVATAR_COUNT = VOICE_AVATAR_COLUMNS * VOICE_AVATAR_ROWS;
+
+export const STUDIO_AVATAR_NAMES = [
+  "青釉耳机 · 播客女声",
+  "琥珀眼镜 · 温润男声",
+  "珊瑚贝雷 · 元气少女",
+  "曜石墨镜 · 磁性低音",
+  "薄荷发夹 · 知性旁白",
+  "钴蓝针织 · 活力少年",
+  "绯红鸭舌 · 酷飒女主",
+  "翠墨耳机 · 深夜电台",
+  "丁香圆框 · 温柔学姐",
+  "银霜侧分 · 清冷青年",
+  "蜜糖渔夫 · 甜美生活",
+  "陶红围巾 · 沉稳熟男"
+] as const;
+
+export type VoiceAvatarPackMeta = {
+  id: VoiceAvatarPackId;
+  label: string;
+  badge?: string;
+  description: string;
+  url: string;
+  columns: number;
+  rows: number;
+  count: number;
+  names?: readonly string[];
+};
+
+export const VOICE_AVATAR_PACKS: readonly VoiceAvatarPackMeta[] = [
+  {
+    id: "studio",
+    label: "时尚潮玩",
+    badge: "新",
+    description: "12 位 3D 时尚潮玩角色（透明精抠）",
+    url: voiceAvatarPackStudio,
+    columns: 4,
+    rows: 3,
+    count: 12,
+    names: STUDIO_AVATAR_NAMES
+  },
+  {
+    id: "classic",
+    label: "经典盲盒",
+    description: "24 位经典圆脸 Q 版盲盒公仔",
+    url: voiceAvatarPack,
+    columns: VOICE_AVATAR_COLUMNS,
+    rows: VOICE_AVATAR_ROWS,
+    count: VOICE_AVATAR_COUNT
+  }
+];
+
+export function resolveVoiceAvatarPack(packId?: VoiceAvatarPackId): VoiceAvatarPackMeta {
+  return VOICE_AVATAR_PACKS.find((pack) => pack.id === packId) ?? VOICE_AVATAR_PACKS[1];
+}
 
 export const APP_THEME_STORAGE_KEY = "open-tts-studio.theme";
 export const APP_ACCENT_STORAGE_KEY = "open-tts-studio.accent";
@@ -33,11 +88,29 @@ const VOICE_AVATAR_AURAS = [
   "rgba(20, 184, 166, 0.24)"
 ];
 
+const STUDIO_AVATAR_AURAS = [
+  "rgba(56, 189, 248, 0.26)",  // 01 青釉耳机
+  "rgba(245, 158, 11, 0.24)",  // 02 琥珀眼镜
+  "rgba(244, 63, 94, 0.24)",   // 03 珊瑚贝雷
+  "rgba(249, 115, 22, 0.24)",  // 04 曜石墨镜
+  "rgba(45, 212, 191, 0.24)",  // 05 薄荷发夹
+  "rgba(59, 130, 246, 0.26)",  // 06 钴蓝针织
+  "rgba(225, 29, 72, 0.24)",   // 07 绯红鸭舌
+  "rgba(16, 185, 129, 0.24)",  // 08 翠墨耳机
+  "rgba(168, 85, 247, 0.24)",  // 09 丁香圆框
+  "rgba(14, 165, 233, 0.24)",  // 10 银霜侧分
+  "rgba(234, 179, 8, 0.24)",   // 11 蜜糖渔夫
+  "rgba(234, 88, 12, 0.24)"    // 12 陶红围巾
+];
+
 export function voiceAvatarAuraFor(voice: VoicePreset | undefined, avatars: Record<string, VoiceAvatar>): string {
   if (!voice) {
     return VOICE_AVATAR_AURAS[0];
   }
   const avatar = voiceAvatarFor(voice, avatars);
+  if (avatar.kind === "pack" && avatar.packId === "studio") {
+    return STUDIO_AVATAR_AURAS[Math.abs(avatar.index) % STUDIO_AVATAR_AURAS.length];
+  }
   const idx = avatar.kind === "pack"
     ? avatar.index
     : Array.from(voice.id).reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
@@ -51,9 +124,12 @@ export function readVoiceAvatars(): Record<string, VoiceAvatar> {
     return Object.fromEntries(Object.entries(stored).filter(([, value]) => {
       if (!value || typeof value !== "object") return false;
       const avatar = value as Partial<VoiceAvatar>;
-      return avatar.kind === "pack"
-        ? Number.isInteger(avatar.index) && Number(avatar.index) >= 0 && Number(avatar.index) < VOICE_AVATAR_COUNT
-        : avatar.kind === "custom" && typeof avatar.dataUrl === "string" && avatar.dataUrl.startsWith("data:image/");
+      if (avatar.kind === "pack") {
+        const packId = avatar.packId ?? "classic";
+        const pack = VOICE_AVATAR_PACKS.find((item) => item.id === packId);
+        return Boolean(pack && Number.isInteger(avatar.index) && Number(avatar.index) >= 0 && Number(avatar.index) < pack.count);
+      }
+      return avatar.kind === "custom" && typeof avatar.dataUrl === "string" && avatar.dataUrl.startsWith("data:image/");
     })) as Record<string, VoiceAvatar>;
   } catch {
     return {};
@@ -75,7 +151,19 @@ export function voiceAvatarFor(voice: VoicePreset, avatars: Record<string, Voice
   const saved = avatars[voice.id];
   if (saved) return saved;
   const total = Array.from(voice.id).reduce((sum, character) => sum + character.charCodeAt(0), 0);
-  return { kind: "pack", index: total % VOICE_AVATAR_COUNT };
+  return { kind: "pack", packId: "classic", index: total % VOICE_AVATAR_COUNT };
+}
+
+export function voiceAvatarPackStyle(packId: VoiceAvatarPackId, index: number): CSSProperties {
+  const pack = resolveVoiceAvatarPack(packId);
+  const safeIndex = Math.max(0, Math.min(pack.count - 1, index));
+  const column = safeIndex % pack.columns;
+  const row = Math.floor(safeIndex / pack.columns);
+  return {
+    backgroundImage: `url(${pack.url})`,
+    backgroundSize: `${pack.columns * 100}% ${pack.rows * 100}%`,
+    backgroundPosition: `${column * (100 / Math.max(1, pack.columns - 1))}% ${row * (100 / Math.max(1, pack.rows - 1))}%`
+  };
 }
 
 export function voiceAvatarStyle(voice: VoicePreset, avatars: Record<string, VoiceAvatar>): CSSProperties {
@@ -83,13 +171,7 @@ export function voiceAvatarStyle(voice: VoicePreset, avatars: Record<string, Voi
   if (avatar.kind === "custom") {
     return { backgroundImage: `url(${avatar.dataUrl})`, backgroundSize: "cover", backgroundPosition: "center" };
   }
-  const column = avatar.index % VOICE_AVATAR_COLUMNS;
-  const row = Math.floor(avatar.index / VOICE_AVATAR_COLUMNS);
-  return {
-    backgroundImage: `url(${voiceAvatarPack})`,
-    backgroundSize: `${VOICE_AVATAR_COLUMNS * 100}% ${VOICE_AVATAR_ROWS * 100}%`,
-    backgroundPosition: `${column * (100 / Math.max(1, VOICE_AVATAR_COLUMNS - 1))}% ${row * (100 / Math.max(1, VOICE_AVATAR_ROWS - 1))}%`
-  };
+  return voiceAvatarPackStyle(avatar.packId ?? "classic", avatar.index);
 }
 
 export function readAppTheme(): AppTheme {

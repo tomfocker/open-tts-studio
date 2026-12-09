@@ -1,0 +1,2041 @@
+/* ============================================================================
+   OpenTTS Studio · Tactile Hardware Workstation Shell & Full Responsive System
+   1. 拟态硬件声学工作站窗体形态（阳极云瓷银灰 / 深空拉丝石墨机身 × 模块化机架 × 实体播控）
+   2. 全尺寸二维响应式矩阵（960×640 半屏最小窗 → 1120×700 → 1280×720 → 1366×768 → 1440×900 → 1920×1080+）
+   3. 容器级隔离防穿模（主舞台独立滚动 + 浮层绝不裁切 + 六大子工作台与弹窗全尺寸加固）
+   ============================================================================ */
+
+:root {
+  /* 拟态硬件机箱材质变量 · 日间阳极氧化云瓷机身 */
+  --ws-chassis-bg: linear-gradient(160deg, #e7edf4 0%, #dde5ef 52%, #d4dde9 100%);
+  --ws-chassis-rim: rgba(70, 92, 118, 0.24);
+  --ws-chassis-bevel-hi: rgba(255, 255, 255, 0.92);
+  --ws-chassis-bevel-lo: rgba(74, 96, 122, 0.16);
+  --ws-rivet-dark: rgba(72, 92, 116, 0.28);
+  --ws-rivet-light: rgba(255, 255, 255, 0.92);
+
+  --ws-rack-bg: linear-gradient(165deg, rgba(252, 254, 255, 0.94) 0%, rgba(240, 245, 251, 0.90) 100%);
+  --ws-rack-border: rgba(76, 98, 124, 0.17);
+  --ws-rack-shadow:
+    0 10px 24px -14px rgba(34, 52, 76, 0.22),
+    0 2px 5px -2px rgba(34, 52, 76, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(76, 98, 124, 0.08);
+
+  --ws-topbar-bg: linear-gradient(180deg, rgba(252, 254, 255, 0.96) 0%, rgba(238, 244, 250, 0.94) 100%);
+  --ws-topbar-shadow:
+    0 8px 20px -12px rgba(34, 52, 76, 0.22),
+    0 1px 3px rgba(34, 52, 76, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 0 rgba(76, 98, 124, 0.12);
+
+  --ws-well-bg: linear-gradient(180deg, rgba(218, 227, 238, 0.86) 0%, rgba(228, 236, 245, 0.82) 100%);
+  --ws-well-border: rgba(74, 96, 122, 0.17);
+  --ws-well-shadow:
+    inset 0 2px 5px rgba(46, 66, 90, 0.12),
+    inset 0 1px 1px rgba(46, 66, 90, 0.08),
+    0 1px 0 rgba(255, 255, 255, 0.86);
+
+  --ws-key-bg: linear-gradient(180deg, #ffffff 0%, #eef3f9 100%);
+  --ws-key-hover-bg: linear-gradient(180deg, #ffffff 0%, #f5f9fd 100%);
+  --ws-key-border: rgba(74, 96, 122, 0.19);
+  --ws-key-shadow:
+    0 3px 6px -2px rgba(38, 56, 80, 0.16),
+    0 1px 1px rgba(38, 56, 80, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98);
+  --ws-key-press-shadow:
+    inset 0 2px 4px rgba(40, 58, 82, 0.18),
+    0 1px 0 rgba(255, 255, 255, 0.8);
+
+  --ws-oled-bg: linear-gradient(180deg, #e2eaf3 0%, #eaf0f7 100%);
+  --ws-oled-border: rgba(68, 90, 116, 0.22);
+  --ws-oled-shadow:
+    inset 0 2px 5px rgba(36, 54, 78, 0.14),
+    0 1px 0 rgba(255, 255, 255, 0.88);
+  --ws-oled-text: #2a3c52;
+}
+
+:root[data-theme="dark"] {
+  /* 拟态硬件机箱材质变量 · 暗夜深空阳极拉丝石墨机身 */
+  --ws-chassis-bg: linear-gradient(160deg, #131822 0%, #0d1119 52%, #090d14 100%);
+  --ws-chassis-rim: rgba(188, 208, 232, 0.14);
+  --ws-chassis-bevel-hi: rgba(255, 255, 255, 0.09);
+  --ws-chassis-bevel-lo: rgba(0, 0, 0, 0.72);
+  --ws-rivet-dark: rgba(0, 0, 0, 0.62);
+  --ws-rivet-light: rgba(255, 255, 255, 0.13);
+
+  --ws-rack-bg: linear-gradient(165deg, rgba(30, 38, 52, 0.94) 0%, rgba(20, 26, 36, 0.96) 100%);
+  --ws-rack-border: rgba(186, 206, 230, 0.12);
+  --ws-rack-shadow:
+    0 14px 30px -14px rgba(0, 0, 0, 0.72),
+    0 2px 6px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.075),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45);
+
+  --ws-topbar-bg: linear-gradient(180deg, rgba(33, 42, 56, 0.96) 0%, rgba(22, 28, 39, 0.96) 100%);
+  --ws-topbar-shadow:
+    0 10px 24px -12px rgba(0, 0, 0, 0.68),
+    0 1px 3px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.55);
+
+  --ws-well-bg: linear-gradient(180deg, #0d121a 0%, #131924 100%);
+  --ws-well-border: rgba(180, 202, 228, 0.09);
+  --ws-well-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.58),
+    inset 0 1px 2px rgba(0, 0, 0, 0.42),
+    0 1px 0 rgba(255, 255, 255, 0.05);
+
+  --ws-key-bg: linear-gradient(180deg, #2b3648 0%, #1e2635 100%);
+  --ws-key-hover-bg: linear-gradient(180deg, #334056 0%, #242e40 100%);
+  --ws-key-border: rgba(190, 210, 234, 0.14);
+  --ws-key-shadow:
+    0 4px 8px -2px rgba(0, 0, 0, 0.52),
+    0 1px 2px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.11);
+  --ws-key-press-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.65),
+    0 1px 0 rgba(255, 255, 255, 0.05);
+
+  --ws-oled-bg: linear-gradient(180deg, #0a0f16 0%, #101722 100%);
+  --ws-oled-border: rgba(180, 204, 232, 0.12);
+  --ws-oled-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.7),
+    0 1px 0 rgba(255, 255, 255, 0.055);
+  --ws-oled-text: #c8d8ec;
+}
+
+/* ============================================================================
+   1. 一体成型硬件机箱外壳（Chassis Frame + 四角微沉定位铆钉 + 最大化无缝收边）
+   ============================================================================ */
+body {
+  background: var(--ws-chassis-bg);
+}
+
+.studioShell {
+  position: relative;
+  height: 100dvh;
+  padding: 11px 12px 12px;
+  grid-template-rows: 58px minmax(0, 1fr);
+  gap: 11px;
+  background-color: transparent;
+  background-image:
+    radial-gradient(ellipse 46% 32% at 14% 0%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 64%),
+    radial-gradient(var(--vs-dot) 1px, transparent 1px),
+    var(--ws-chassis-bg);
+  background-size: 100% 100%, 20px 20px, 100% 100%;
+  border: 1px solid var(--ws-chassis-rim);
+  box-shadow:
+    inset 0 1px 0 var(--ws-chassis-bevel-hi),
+    inset 1px 0 0 color-mix(in srgb, var(--ws-chassis-bevel-hi) 68%, transparent),
+    inset 0 -1px 0 var(--ws-chassis-bevel-lo),
+    inset -1px 0 0 var(--ws-chassis-bevel-lo);
+  box-sizing: border-box;
+}
+
+/* 机身四角精微沉孔铆钉（仅在常规窗口态出现，最大化贴屏时自动隐藏） */
+.studioShell::before,
+.studioShell::after {
+  content: "";
+  position: fixed;
+  left: 0;
+  right: 0;
+  height: 12px;
+  pointer-events: none;
+  z-index: 4;
+  opacity: 0.72;
+  transition: opacity 200ms ease;
+}
+
+.studioShell::before {
+  top: 0;
+  background:
+    radial-gradient(circle 2.1px at 7px 6px, var(--ws-rivet-dark) 0%, var(--ws-rivet-dark) 56%, var(--ws-rivet-light) 78%, transparent 100%),
+    radial-gradient(circle 2.1px at calc(100% - 7px) 6px, var(--ws-rivet-dark) 0%, var(--ws-rivet-dark) 56%, var(--ws-rivet-light) 78%, transparent 100%);
+}
+
+.studioShell::after {
+  bottom: 0;
+  background:
+    radial-gradient(circle 2.1px at 7px 6px, var(--ws-rivet-dark) 0%, var(--ws-rivet-dark) 56%, var(--ws-rivet-light) 78%, transparent 100%),
+    radial-gradient(circle 2.1px at calc(100% - 7px) 6px, var(--ws-rivet-dark) 0%, var(--ws-rivet-dark) 56%, var(--ws-rivet-light) 78%, transparent 100%);
+}
+
+.studioShell.isWindowMaximized {
+  border-color: transparent;
+  padding: 9px 10px 10px;
+}
+
+.studioShell.isWindowMaximized::before,
+.studioShell.isWindowMaximized::after {
+  opacity: 0;
+}
+
+/* ============================================================================
+   2. 主控制台顶栏（Master Console Deck）
+   ============================================================================ */
+.desktopTopbar,
+:root[data-theme="dark"] .desktopTopbar {
+  position: relative;
+  height: 58px;
+  min-height: 58px;
+  padding: 0 12px;
+  border-radius: 14px;
+  border: 1px solid var(--ws-rack-border);
+  background: var(--ws-topbar-bg);
+  box-shadow: var(--ws-topbar-shadow);
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 10px;
+}
+
+/* 顶部极细拉丝金属饰线 */
+.desktopTopbar::before {
+  content: "";
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent 0%, var(--ws-chassis-bevel-hi) 24%, var(--ws-chassis-bevel-hi) 76%, transparent 100%);
+  pointer-events: none;
+}
+
+.brandMark {
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.brandGlyph,
+:root[data-theme="dark"] .brandGlyph {
+  position: relative;
+  width: 35px;
+  height: 35px;
+  flex-shrink: 0;
+}
+
+/* 物理沉孔 LED 电源指示灯（实时反映本地后端在线状态） */
+.chassisPowerLed {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: #d4943a;
+  border: 2px solid var(--panel-strong);
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.16), 0 0 6px rgba(212, 148, 58, 0.45);
+  transition: background 240ms ease, box-shadow 240ms ease;
+}
+
+.chassisPowerLed.online {
+  background: #18b878;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.14), 0 0 8px rgba(24, 184, 120, 0.65);
+}
+
+:root[data-theme="dark"] .chassisPowerLed {
+  border-color: #1c2432;
+}
+
+.brandCopy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.brandMark strong {
+  font-size: 15.5px;
+  line-height: 1.15;
+}
+
+.brandStudioBadge {
+  padding: 1.5px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--accent-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  font-size: 9.5px;
+}
+
+:root[data-theme="dark"] .brandStudioBadge {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+
+.brandSubline {
+  margin-top: 1px;
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 9.5px !important;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted) !important;
+}
+
+/* 中央下沉式物理按键槽（Recessed Switch Bay） */
+.workbenchNavWrap {
+  justify-content: center;
+}
+
+.workbenchNav,
+:root[data-theme="dark"] .workbenchNav {
+  min-height: 40px;
+  padding: 3.5px;
+  border-radius: 12px;
+  border: 1px solid var(--ws-well-border);
+  background: var(--ws-well-bg);
+  box-shadow: var(--ws-well-shadow);
+  gap: 2px;
+}
+
+/* 禁用 styles.css 在滚动容器内的绝对定位伪元素渐变，防止横向滚动后白雾漂移遮挡中间页签 */
+.workbenchNav::before,
+.workbenchNav::after {
+  display: none !important;
+}
+
+.workbenchNavButton {
+  height: 31px;
+  min-height: 31px;
+  padding: 0 10.5px;
+  gap: 6px;
+  border-radius: 8.5px;
+  font-size: 12px;
+}
+
+.workbenchNavButton svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* 选中的实体浮起键帽 + 底部柔光 LED 灯条 */
+.workbenchNavIndicator,
+:root[data-accent] .workbenchNavIndicator,
+:root[data-theme="dark"] .workbenchNavIndicator,
+:root[data-theme="dark"][data-accent] .workbenchNavIndicator {
+  top: 3.5px;
+  bottom: 3.5px;
+  border-radius: 8.5px !important;
+  border: 1px solid var(--accent-border) !important;
+  background: linear-gradient(180deg, var(--panel-strong) 0%, color-mix(in srgb, var(--accent-soft) 72%, var(--panel-strong)) 100%) !important;
+  box-shadow:
+    0 3px 8px -3px rgba(24, 38, 58, 0.22),
+    0 1px 2px rgba(24, 38, 58, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92) !important;
+}
+
+:root[data-theme="dark"] .workbenchNavIndicator,
+:root[data-theme="dark"][data-accent] .workbenchNavIndicator {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 26%, #263246) 0%, color-mix(in srgb, var(--accent) 18%, #1c2536) 100%) !important;
+  box-shadow:
+    0 4px 10px -3px rgba(0, 0, 0, 0.58),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+}
+
+.workbenchNavIndicator::after {
+  content: "";
+  position: absolute;
+  left: 24%;
+  right: 24%;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent-glow);
+}
+
+/* 右侧双组实体按键托槽（Global Tools Bay + Power/Window Controls Pod） */
+.windowTools {
+  gap: 8px;
+}
+
+.globalToolGroup,
+.windowControlGroup {
+  padding: 3px;
+  gap: 4px;
+  border-radius: 11px;
+  border: 1px solid var(--ws-well-border);
+  background: var(--ws-well-bg);
+  box-shadow: var(--ws-well-shadow);
+}
+
+.windowControlGroup {
+  padding-left: 3px;
+  border-left: 1px solid var(--ws-well-border);
+}
+
+.toolButton,
+:root[data-theme="dark"] .toolButton {
+  width: 31px !important;
+  height: 31px !important;
+  border-radius: 8px !important;
+  border: 1px solid var(--ws-key-border) !important;
+  background: var(--ws-key-bg) !important;
+  box-shadow: var(--ws-key-shadow) !important;
+  color: var(--muted);
+}
+
+.toolButton:hover:not(:disabled),
+:root[data-theme="dark"] .toolButton:hover:not(:disabled) {
+  background: var(--ws-key-hover-bg) !important;
+  border-color: var(--accent-border) !important;
+  color: var(--accent-dark);
+  transform: translateY(-0.5px);
+}
+
+.toolButton:active:not(:disabled),
+:root[data-theme="dark"] .toolButton:active:not(:disabled) {
+  box-shadow: var(--ws-key-press-shadow) !important;
+  transform: translateY(1px) scale(0.97) !important;
+}
+
+/* 顶部在线胶囊在宽屏做微凹数显仪样式 */
+.topStatus,
+:root[data-theme="dark"] .topStatus {
+  height: 34px !important;
+  border-radius: 10px !important;
+  border: 1px solid var(--ws-well-border) !important;
+  background: var(--ws-well-bg) !important;
+  box-shadow: var(--ws-well-shadow) !important;
+}
+
+/* ============================================================================
+   3. 模块化机架舱（Modular Rack Bays）与拟态触觉控件
+   ============================================================================ */
+:root:not([data-theme="dark"]) .leftRail,
+:root:not([data-theme="dark"]) .rightRail,
+:root:not([data-theme="dark"]) .mainStage,
+:root[data-theme="dark"] .leftRail,
+:root[data-theme="dark"] .rightRail,
+:root[data-theme="dark"] .mainStage {
+  border: 1px solid var(--ws-rack-border);
+  border-radius: 16px;
+  background: var(--ws-rack-bg);
+  box-shadow: var(--ws-rack-shadow);
+}
+
+/* 实体按钮键帽质感统一 */
+.dockButton,
+.secondaryAction,
+.voiceImportButton,
+.voiceManageButton,
+.pathPickButton,
+:root[data-theme="dark"] .dockButton,
+:root[data-theme="dark"] .secondaryAction,
+:root[data-theme="dark"] .voiceImportButton,
+:root[data-theme="dark"] .voiceManageButton,
+:root[data-theme="dark"] .pathPickButton {
+  border-color: var(--ws-key-border);
+  background: var(--ws-key-bg);
+  box-shadow: var(--ws-key-shadow);
+}
+
+.dockButton:hover:not(:disabled),
+.secondaryAction:hover:not(:disabled),
+.voiceImportButton:hover:not(:disabled),
+.voiceManageButton:hover:not(:disabled),
+.pathPickButton:hover:not(:disabled),
+:root[data-theme="dark"] .dockButton:hover:not(:disabled),
+:root[data-theme="dark"] .secondaryAction:hover:not(:disabled),
+:root[data-theme="dark"] .voiceImportButton:hover:not(:disabled),
+:root[data-theme="dark"] .voiceManageButton:hover:not(:disabled),
+:root[data-theme="dark"] .pathPickButton:hover:not(:disabled) {
+  background: var(--ws-key-hover-bg);
+}
+
+.dockButton:active:not(:disabled),
+.secondaryAction:active:not(:disabled),
+.voiceImportButton:active:not(:disabled),
+.voiceManageButton:active:not(:disabled),
+.pathPickButton:active:not(:disabled) {
+  box-shadow: var(--ws-key-press-shadow);
+}
+
+/* 凹槽输入井 / 模式轨 / 示波条 */
+.vsModeRail,
+.generationWorkspaceTabs,
+.vinylScopeRibbon {
+  border-color: var(--ws-well-border) !important;
+  background: var(--ws-well-bg) !important;
+  box-shadow: var(--ws-well-shadow) !important;
+}
+
+.targetText,
+:root:not([data-theme="dark"]) .editorDock textarea {
+  box-shadow: var(--ws-well-shadow) !important;
+}
+
+/* 暗夜/日间空音色库提示卡统一拟态沉槽质感 */
+.voiceEmptyState,
+:root[data-theme="dark"] .voiceEmptyState {
+  border: 1px solid var(--ws-well-border) !important;
+  border-radius: 13px !important;
+  background: var(--ws-well-bg) !important;
+  box-shadow: var(--ws-well-shadow) !important;
+  color: var(--muted) !important;
+}
+
+.voiceEmptyState strong,
+:root[data-theme="dark"] .voiceEmptyState strong {
+  color: var(--text) !important;
+}
+
+.voiceEmptyState span,
+:root[data-theme="dark"] .voiceEmptyState span {
+  color: var(--text-muted) !important;
+}
+
+/* 音响面板级精密微凹刻槽分隔线 */
+.engineStrip {
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--ws-well-border);
+  box-shadow: 0 1px 0 var(--ws-chassis-bevel-hi);
+}
+
+:root[data-theme="dark"] .engineStrip {
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+/* 音色卡带微凸质感 */
+.voiceCard,
+:root[data-theme="dark"] .voiceCard {
+  box-shadow: var(--ws-key-shadow) !important;
+}
+
+.voiceCard.active,
+:root[data-theme="dark"] .voiceCard.active {
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent),
+    0 8px 18px -10px var(--accent-glow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72) !important;
+}
+
+:root[data-theme="dark"] .voiceCard.active {
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--accent) 26%, transparent),
+    0 10px 22px -10px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+}
+
+/* ============================================================================
+   4. 实体硬件播控座（Hardware Transport Deck）+ 零裁切容器自适应
+   ============================================================================ */
+.mainStage[data-workspace="creation"] {
+  container-type: inline-size;
+  container-name: main-stage;
+}
+
+.mainStage[data-workspace="creation"] .playerPanel,
+.playerPanel {
+  padding: 10px 14px !important;
+  border-radius: 14px !important;
+  border: 1px solid var(--ws-rack-border) !important;
+  background: var(--ws-rack-bg) !important;
+  box-shadow: var(--ws-rack-shadow) !important;
+  display: grid !important;
+  grid-template-columns: auto auto minmax(100px, 1fr) minmax(110px, 210px) auto !important;
+  align-items: center !important;
+  gap: 11px !important;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.playButton:not(:disabled),
+:root[data-theme="dark"] .playButton:not(:disabled) {
+  width: 40px !important;
+  height: 40px !important;
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--ws-well-border) 70%, transparent),
+    0 6px 14px -4px var(--accent-glow),
+    inset 0 1px 1px rgba(255, 255, 255, 0.42) !important;
+}
+
+.playButton:disabled,
+:root[data-theme="dark"] .playButton:disabled {
+  width: 40px !important;
+  height: 40px !important;
+  background: var(--ws-well-bg) !important;
+  border-color: var(--ws-well-border) !important;
+  box-shadow: var(--ws-well-shadow) !important;
+}
+
+/* 微凹 OLED 数字时间读数窗 */
+.playerPanel .timeReadout {
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--ws-oled-border);
+  background: var(--ws-oled-bg);
+  box-shadow: var(--ws-oled-shadow);
+  color: var(--ws-oled-text);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 凹槽示波显示窗 */
+.playerPanel .playerWaveform {
+  min-width: 0;
+  border-radius: 10px;
+  border: 1px solid var(--ws-well-border);
+  background: var(--ws-well-bg);
+  box-shadow: var(--ws-well-shadow);
+}
+
+.playerPanel .playerInfo {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.playerPanel .playerInfo strong,
+.playerPanel .playerInfo span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.playerPanel .voiceSaveButton {
+  white-space: nowrap;
+  flex-shrink: 0;
+  height: 36px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+/* ============================================================================
+   5. 黑胶主舞台分层架构：顶部控制条不裁浮层 + 中部独立滚动防穿模 + 容器查询
+   ============================================================================ */
+.taskCanvas,
+:root[data-theme="dark"] .taskCanvas {
+  border: 1px solid var(--ws-well-border) !important;
+  box-shadow:
+    inset 0 2px 10px rgba(34, 52, 76, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.86),
+    0 1px 0 rgba(255, 255, 255, 0.85) !important;
+  min-height: 0;
+  min-width: 0;
+  overflow: visible !important;
+}
+
+:root[data-theme="dark"] .taskCanvas {
+  box-shadow:
+    inset 0 3px 14px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 1px 0 rgba(255, 255, 255, 0.04) !important;
+}
+
+.vinylStageWrap {
+  padding: 0 !important;
+  gap: 0 !important;
+  justify-content: flex-start !important;
+  overflow: visible !important;
+}
+
+.vinylStageWrap.isCompactStage {
+  padding: 0 !important;
+  gap: 0 !important;
+}
+
+/* 顶栏：外置于滚动体，保证 .vsParamsPopover 永远不被裁切 */
+.vsStageTopBar {
+  flex-shrink: 0;
+  z-index: 25 !important;
+  padding: 11px 16px 8px;
+  gap: 8px;
+}
+
+.vinylStageWrap.isCompactStage .vsStageTopBar {
+  padding: 8px 14px 4px;
+}
+
+/* 中部舞台内容体：独立滚动 + 容器宽度查询，物理杜绝向下穿模遮挡输入框/播放器 */
+.vsStageBody {
+  position: relative;
+  z-index: 2;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  padding: 4px 18px 20px;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+  container-type: inline-size;
+  container-name: vinyl-stage;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.vsStageBody:hover {
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.vinylStageWrap.isCompactStage .vsStageBody {
+  padding: 2px 16px 12px;
+}
+
+.vsStageBody > .vsDeckMain,
+.vsStageBody > .vinylHoloStage {
+  margin: auto;
+  width: 100%;
+}
+
+.vsStageBody > .vsDeckMain.mini {
+  margin: auto 0;
+}
+
+.vsLpEmblemHeader {
+  gap: 4px;
+}
+
+.vsLpEmblemHeader span {
+  white-space: nowrap;
+}
+
+/* 修复“快速登台”标题竖拆字问题 */
+.vsQuickCastHeader {
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.vsQuickCastHeader span {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.vsQuickCastHeader small {
+  min-width: 0;
+}
+
+.vsParamsPopover {
+  max-width: min(312px, calc(100vw - 48px));
+  z-index: 40;
+}
+
+/* 容器级响应：根据黑胶舞台真实宽度平滑缩放，摆脱窗口宽度耦合 */
+@container vinyl-stage (max-width: 680px) {
+  .vsDeckMain {
+    grid-template-columns: 164px minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .vsDeckMain.generating {
+    grid-template-columns: 150px minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .vsLpStage {
+    width: 164px;
+    height: 124px;
+  }
+
+  .vsLpStage.compact {
+    width: 150px;
+    height: 114px;
+  }
+
+  .vsLpSleeve {
+    width: 114px;
+    height: 114px;
+    border-radius: 14px;
+  }
+
+  .vsLpStage.compact .vsLpSleeve {
+    width: 104px;
+    height: 104px;
+  }
+
+  .vsLpDiscWrap {
+    left: 48px;
+  }
+
+  .vsLpStage.compact .vsLpDiscWrap {
+    left: 42px;
+  }
+
+  .vsLpDisc {
+    width: 104px;
+    height: 104px;
+  }
+
+  .vsLpStage.compact .vsLpDisc {
+    width: 94px;
+    height: 94px;
+  }
+
+  .vsLpPortraitFigure {
+    width: 78px;
+    height: 78px;
+  }
+
+  .vsLpPortraitShadow {
+    bottom: 24px;
+    width: 48px;
+  }
+
+  .vsLpEmblemCover {
+    padding: 8px 8px 8px 11px;
+  }
+
+  .vsLpEmblemHeader {
+    font-size: 7.5px;
+    letter-spacing: 0.03em;
+  }
+
+  .vsLpEmblemBadge {
+    width: 38px;
+    height: 38px;
+    border-radius: 11px;
+  }
+
+  .vsLpEmblemFoot strong {
+    font-size: 11px;
+  }
+
+  .vsLpEmblemFoot small {
+    font-size: 7.5px;
+  }
+
+  .vsHeroTitle {
+    font-size: 19px;
+  }
+
+  .vsHeroSub {
+    font-size: 12px;
+    line-height: 1.42;
+  }
+
+  .vsQuickCastBox {
+    padding: 9px 10px;
+    gap: 6px;
+  }
+
+  .vsQuickCastGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .vsQuickVoiceBtn {
+    height: 38px;
+    padding: 3px 8px 3px 5px;
+    gap: 6px;
+  }
+
+  .vsQuickVoiceAvatar {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+  }
+
+  .vsStudioSpecGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .vsSpecCell {
+    padding: 7px 9px;
+  }
+}
+
+@container vinyl-stage (max-width: 520px) {
+  .vsDeckMain {
+    grid-template-columns: 124px minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+  }
+
+  .vsLpStage {
+    width: 124px;
+    height: 92px;
+  }
+
+  .vsLpSleeve {
+    width: 86px;
+    height: 86px;
+    border-radius: 12px;
+  }
+
+  .vsLpDiscWrap {
+    left: 36px;
+  }
+
+  .vsLpDisc {
+    width: 78px;
+    height: 78px;
+  }
+
+  .vsLpDiscLabel {
+    width: 28px;
+    height: 28px;
+  }
+
+  .vsLpDiscHole {
+    width: 6px;
+    height: 6px;
+  }
+
+  .vsLpPortraitFigure {
+    width: 64px;
+    height: 64px;
+    margin-top: -6px;
+  }
+
+  .vsLpSleeveFooter {
+    display: none;
+  }
+
+  .vsLpEmblemFoot small,
+  .vsQuickCastHeader small {
+    display: none;
+  }
+
+  .vsLpEmblemCover {
+    padding: 7px 7px 7px 10px;
+  }
+
+  .vsLpEmblemBadge {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
+  .vsLpEmblemFoot strong {
+    font-size: 10.5px;
+  }
+
+  .vsHeroTitle {
+    font-size: 17px;
+  }
+
+  .vsDirectorHead {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .vsQuickCastGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .vsStudioSpecGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ============================================================================
+   6. 本地 TTS 主控台容器级响应（引擎栏防截断 + 工具栏单行紧凑 + 播控条零裁切）
+   ============================================================================ */
+.dockLabelTail {
+  font-style: normal;
+}
+
+.modelPillTitle {
+  min-width: 0;
+}
+
+.modelPillLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.engineHeader {
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.engineHeader > div {
+  min-width: 0;
+  max-width: 118px;
+}
+
+.engineHeader .modelWarmupStatus,
+.engineHeader .modelSwitchLock {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 主区 ≤ 960px 时隐去引擎头内冗长预热副行（下方舞台右上角遥测胶囊已有实时状态），把完整宽度让给模型卡片 */
+@container main-stage (max-width: 960px) {
+  .engineStrip:not(.realtimeEngineStrip) .engineHeader .modelWarmupStatus {
+    display: none;
+  }
+
+  .engineStrip:not(.realtimeEngineStrip) .engineHeader > div {
+    max-width: 72px;
+  }
+
+  .modelPill,
+  :root:not([data-theme="dark"]) .modelPill:not(.active),
+  :root[data-theme="dark"] .modelPill {
+    min-width: 74px !important;
+    padding: 5px 8px !important;
+  }
+
+  .generationWorkspaceTabs,
+  :root:not([data-theme="dark"]) .generationWorkspaceTabs,
+  :root[data-theme="dark"] .generationWorkspaceTabs {
+    width: 196px !important;
+  }
+}
+
+.editorTools {
+  flex-wrap: nowrap !important;
+  gap: 6px !important;
+  min-width: 0;
+}
+
+.editorTools .dockButton {
+  white-space: nowrap;
+  flex-shrink: 0;
+  height: 36px !important;
+  padding: 0 11px !important;
+  font-size: 12px !important;
+}
+
+.editorTools .dockButton.compactDockButton {
+  width: 36px !important;
+  padding: 0 !important;
+}
+
+.generateSplitAction {
+  height: 36px !important;
+  flex-shrink: 0;
+}
+
+.generateSplitAction .editorGenerateButton {
+  min-width: 112px !important;
+  padding: 0 13px !important;
+  font-size: 13px !important;
+}
+
+.generateSplitAction .generateMenuTrigger {
+  width: 32px !important;
+  min-width: 32px !important;
+}
+
+/* 当本地 TTS 主区宽度 ≤ 780px：精简引擎头与工具栏冗余尾字，杜绝滚动条截断与换行 */
+@container main-stage (max-width: 780px) {
+  .engineStrip:not(.realtimeEngineStrip) {
+    gap: 7px !important;
+  }
+
+  .engineStrip:not(.realtimeEngineStrip) .engineHeader > div {
+    display: none;
+  }
+
+  .modelPill,
+  :root:not([data-theme="dark"]) .modelPill:not(.active),
+  :root[data-theme="dark"] .modelPill {
+    min-width: 68px !important;
+    height: 44px !important;
+    padding: 5px 7px !important;
+  }
+
+  .modelPill span {
+    font-size: 11.5px !important;
+  }
+
+  .modelPill small {
+    font-size: 10px !important;
+  }
+
+  .generationWorkspaceTabs,
+  :root:not([data-theme="dark"]) .generationWorkspaceTabs,
+  :root[data-theme="dark"] .generationWorkspaceTabs {
+    width: 174px !important;
+  }
+
+  .generationWorkspaceTabs button {
+    min-height: 34px !important;
+    padding: 4px !important;
+    gap: 4px !important;
+  }
+
+  .generationWorkspaceTabs button span {
+    font-size: 11.5px !important;
+  }
+
+  .dockLabelTail {
+    display: none;
+  }
+
+  .editorTools .dockButton {
+    height: 34px !important;
+    padding: 0 9px !important;
+    font-size: 11.5px !important;
+    gap: 5px !important;
+  }
+
+  .editorTools .dockButton.compactDockButton {
+    width: 34px !important;
+  }
+
+  .generateSplitAction {
+    height: 34px !important;
+  }
+
+  .generateSplitAction .editorGenerateButton {
+    min-width: 98px !important;
+    padding: 0 11px !important;
+    font-size: 12.5px !important;
+  }
+
+  .playerPanel {
+    grid-template-columns: auto auto minmax(76px, 1fr) minmax(90px, 155px) auto !important;
+    gap: 9px !important;
+    padding: 9px 12px !important;
+  }
+
+  .playerPanel .timeReadout {
+    padding: 0 7px;
+    font-size: 11px;
+  }
+
+  .playerPanel .voiceSaveButton {
+    padding: 0 10px;
+    font-size: 11.5px;
+  }
+}
+
+/* 当本地 TTS 主区宽度 ≤ 640px：引擎条自动分两行零截断，播控条隐藏冗余路径只保核心 */
+@container main-stage (max-width: 640px) {
+  .engineStrip:not(.realtimeEngineStrip) {
+    grid-template-columns: minmax(0, 1fr) auto !important;
+    row-gap: 6px !important;
+  }
+
+  .engineStrip:not(.realtimeEngineStrip) .engineHeader {
+    display: none;
+  }
+
+  .engineStrip:not(.realtimeEngineStrip) .modelScroller {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    padding: 1px !important;
+  }
+
+  .engineStrip:not(.realtimeEngineStrip) .generationWorkspaceTabs {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100% !important;
+    max-width: 260px;
+  }
+
+  .editorTools {
+    flex-wrap: wrap !important;
+  }
+
+  .playerPanel {
+    grid-template-columns: auto auto minmax(80px, 1fr) auto !important;
+  }
+
+  .playerPanel .playerInfo {
+    display: none;
+  }
+}
+
+/* ============================================================================
+   7. 全局宽度阶梯响应式矩阵（彻底修复 vinyl-studio.css 覆盖三栏→两栏断点的缺陷）
+   ============================================================================ */
+
+/* 桌面模式隔离保护（≥ 960px）：彻底免疫 styles.css 中旧版 max-width: 980px 单栏断点对 960~980px 窗口的干扰 */
+@media (min-width: 960px) {
+  body {
+    overflow: hidden;
+  }
+
+  .studioShell {
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .desktopTopbar .workbenchNavWrap,
+  .desktopTopbar .windowTools {
+    grid-column: auto;
+    grid-row: auto;
+    flex-wrap: nowrap;
+  }
+
+  .mainStage {
+    overflow: hidden;
+  }
+
+  .workspaceMainStage,
+  .workspaceMainStage .workspaceScreen {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .playerPanel .timeReadout {
+    justify-self: stretch;
+  }
+
+  .playerPanel .playerWaveform,
+  .playerPanel .playerInfo,
+  .playerPanel .voiceSaveButton {
+    grid-column: auto;
+  }
+}
+
+.workbenchNavScroll {
+  border: 1px solid var(--ws-key-border) !important;
+  background: var(--ws-key-bg) !important;
+  box-shadow: var(--ws-key-shadow) !important;
+  color: var(--muted) !important;
+  width: 26px !important;
+  height: 26px !important;
+  flex-basis: 26px !important;
+  border-radius: 7px !important;
+}
+
+.workbenchNavScroll:hover:not(:disabled) {
+  border-color: var(--accent-border) !important;
+  color: var(--accent-dark) !important;
+}
+
+/* 舒展桌面三栏（≥ 1440px） */
+.workbench {
+  grid-template-columns: 292px minmax(0, 1fr) 248px;
+  gap: 11px;
+}
+
+/* 中等宽屏三栏（1281px ~ 1439px）：收窄左右两翼与顶栏间距，7 页签尽量全显 */
+@media (max-width: 1439px) and (min-width: 1281px) {
+  .workbench {
+    grid-template-columns: 256px minmax(0, 1fr) 222px;
+    gap: 10px;
+  }
+
+  .desktopTopbar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+
+  .topStatus {
+    display: none !important;
+  }
+
+  .brandSubline {
+    display: none !important;
+  }
+
+  .workbenchNavButton {
+    padding: 0 9px;
+    gap: 5px;
+    font-size: 11.5px;
+  }
+
+  .voiceCard,
+  :root[data-theme="dark"] .voiceCard {
+    min-height: 100px !important;
+    padding: 9px 6px 8px !important;
+  }
+
+  .voiceCard .voiceAvatar.hasImage {
+    width: 54px !important;
+    height: 54px !important;
+  }
+}
+
+/* 中窄窗口两栏（1060px ~ 1280px）：隐藏右栏并回收 256px 空白柱，顶栏 7 页签直出全显 */
+@media (max-width: 1280px) {
+  .workbench:not(.workspaceWorkbench) {
+    grid-template-columns: 238px minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .rightRail {
+    display: none !important;
+  }
+
+  .monitorToolButton {
+    display: inline-grid !important;
+  }
+
+  .desktopTopbar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 0 10px;
+  }
+
+  .topStatus {
+    display: none !important;
+  }
+
+  .brandSubline {
+    display: none !important;
+  }
+
+  .brandGlyph,
+  :root[data-theme="dark"] .brandGlyph {
+    width: 31px;
+    height: 31px;
+  }
+
+  .brandMark {
+    gap: 7px;
+  }
+
+  .brandMark strong {
+    font-size: 14px;
+    gap: 4px;
+  }
+
+  .brandStudioBadge {
+    padding: 1px 5px;
+    font-size: 8.5px;
+  }
+
+  .workbenchNavButton {
+    padding: 0 7px;
+    gap: 4px;
+    font-size: 11px;
+  }
+
+  .workbenchNavButton svg {
+    width: 13.5px;
+    height: 13.5px;
+  }
+
+  .windowTools {
+    gap: 6px;
+  }
+
+  .toolButton,
+  :root[data-theme="dark"] .toolButton {
+    width: 28px !important;
+    height: 28px !important;
+  }
+
+  .leftRail.leftRailTabbed {
+    padding: 9px 9px !important;
+    gap: 8px !important;
+  }
+
+  .voicePanelTitle {
+    gap: 5px !important;
+  }
+
+  .voicePanelTitle .panelTitleGroup {
+    gap: 4px !important;
+    font-size: 12.5px !important;
+    white-space: nowrap;
+  }
+
+  .voicePanelTitle .panelTitleGroup > svg {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+  }
+
+  .voicePanelActions {
+    gap: 4px !important;
+    flex-shrink: 0;
+  }
+
+  .voiceImportButton,
+  .voiceManageButton {
+    height: 28px !important;
+    padding: 0 6.5px !important;
+    font-size: 11px !important;
+    gap: 3px !important;
+  }
+
+  .voiceImportButton svg,
+  .voiceManageButton svg {
+    width: 12.5px;
+    height: 12.5px;
+  }
+
+  .voiceGrid.vinylVoiceShelf {
+    gap: 7px !important;
+  }
+
+  .voiceCard,
+  :root[data-theme="dark"] .voiceCard {
+    min-height: 94px !important;
+    padding: 8px 5px 7px !important;
+    border-radius: 12px !important;
+  }
+
+  .voiceCard .voiceAvatar.hasImage {
+    width: 50px !important;
+    height: 50px !important;
+  }
+
+  .voiceCard .voiceName,
+  :root[data-theme="dark"] .voiceCard .voiceName {
+    font-size: 11.5px !important;
+  }
+
+  .voiceCardSub {
+    font-size: 10px;
+  }
+}
+
+/* 半屏 / 紧凑工作站最小窗（960px ~ 1059px）：精干左栏把 710px+ 宽度全留给主舞台 */
+@media (max-width: 1059px) {
+  .studioShell {
+    padding: 8px 9px 9px;
+    gap: 8px;
+    grid-template-rows: 52px minmax(0, 1fr);
+  }
+
+  .desktopTopbar,
+  :root[data-theme="dark"] .desktopTopbar {
+    height: 52px;
+    min-height: 52px;
+    border-radius: 12px;
+    padding: 0 8px;
+    gap: 6px;
+  }
+
+  .brandGlyph,
+  :root[data-theme="dark"] .brandGlyph {
+    width: 30px;
+    height: 30px;
+  }
+
+  .brandStudioBadge {
+    display: none;
+  }
+
+  .brandMark strong {
+    font-size: 13.5px;
+  }
+
+  .workbenchNav,
+  :root[data-theme="dark"] .workbenchNav {
+    min-height: 36px;
+    padding: 3px;
+  }
+
+  .workbenchNavButton {
+    height: 28px;
+    min-height: 28px;
+    padding: 0 7.5px;
+    gap: 4px;
+    font-size: 11px;
+  }
+
+  .workbenchNavButton svg {
+    width: 13.5px;
+    height: 13.5px;
+  }
+
+  .workbench:not(.workspaceWorkbench) {
+    grid-template-columns: 206px minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  /* 206px 精干左栏：标题行与导入/管理按钮分上下两行，保证“音色库”完整不截断 */
+  .voicePanelTitle {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 6px !important;
+  }
+
+  .voicePanelTitle .voicePanelActions {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    gap: 5px !important;
+  }
+
+  .voicePanelTitle .voiceImportMenu {
+    display: flex;
+    width: 100%;
+  }
+
+  .voicePanelTitle .voiceImportButton,
+  .voicePanelTitle .voiceManageButton {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .voiceCard,
+  :root[data-theme="dark"] .voiceCard {
+    min-height: 86px !important;
+    padding: 7px 4px 6px !important;
+  }
+
+  .voiceCard .voiceAvatar.hasImage {
+    width: 44px !important;
+    height: 44px !important;
+  }
+
+  .voiceCardSub {
+    display: none;
+  }
+}
+
+/* 极窄窗（≤ 959px，浏览器预览 / 超窄窗口兜底）：流式单栏零裁切 */
+@media (max-width: 959px) {
+  body {
+    overflow: auto;
+  }
+
+  .studioShell {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+    grid-template-rows: auto auto;
+    padding: 10px;
+  }
+
+  .desktopTopbar,
+  :root[data-theme="dark"] .desktopTopbar {
+    height: auto;
+    min-height: 56px;
+    padding: 8px 10px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 8px;
+  }
+
+  .workbenchNavWrap {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-content: flex-start;
+  }
+
+  .workbench:not(.workspaceWorkbench) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .leftRail.leftRailTabbed {
+    max-height: 250px;
+  }
+
+  .voiceGrid.vinylVoiceShelf {
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)) !important;
+  }
+
+  .mainStage {
+    overflow: visible;
+  }
+
+  .canvasPanel.singleCanvasPanel {
+    grid-template-rows: auto minmax(260px, auto) auto !important;
+  }
+}
+
+/* ============================================================================
+   8. 矮屏纵向高度精准阶梯（780px / 720px / 640px 笔记本与小窗一屏舒展零遮挡）
+   ============================================================================ */
+@media (min-width: 960px) and (max-height: 820px) {
+  .studioShell {
+    padding: 9px 10px 10px;
+    gap: 9px;
+    grid-template-rows: 54px minmax(0, 1fr);
+  }
+
+  .desktopTopbar,
+  :root[data-theme="dark"] .desktopTopbar {
+    height: 54px;
+    min-height: 54px;
+  }
+
+  .mainStage {
+    gap: 9px !important;
+    padding: 11px !important;
+  }
+
+  .canvasPanel {
+    gap: 9px !important;
+    padding: 11px 12px !important;
+  }
+
+  .canvasPanel.singleCanvasPanel {
+    grid-template-rows: auto minmax(180px, 1.85fr) minmax(168px, 1fr) !important;
+  }
+
+  .canvasPanel.singleCanvasPanel.editorExpanded {
+    grid-template-rows: auto minmax(128px, 0.58fr) minmax(226px, 2.2fr) !important;
+  }
+
+  .canvasPanel.singleCanvasPanel .editorDock {
+    padding-top: 4px !important;
+    gap: 6px !important;
+  }
+
+  .canvasPanel.singleCanvasPanel .editorDock .targetText {
+    min-height: 62px;
+  }
+
+  .vsStageTopBar {
+    padding: 8px 14px 5px;
+  }
+
+  .vsStageBody {
+    padding: 2px 16px 14px;
+  }
+
+  .vsDeckMain {
+    gap: 20px;
+  }
+
+  .vsHeroTitle {
+    font-size: 20px;
+  }
+
+  .vsDirectorPanel {
+    gap: 7px;
+  }
+
+  .vsQuickCastBox,
+  .vsDirectionDeck {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .vsQuickVoiceBtn {
+    height: 38px;
+  }
+
+  .vsQuickVoiceAvatar {
+    width: 28px;
+    height: 28px;
+  }
+}
+
+@media (min-width: 960px) and (max-height: 700px) {
+  .studioShell {
+    padding: 7px 8px 8px;
+    gap: 7px;
+    grid-template-rows: 50px minmax(0, 1fr);
+  }
+
+  .desktopTopbar,
+  :root[data-theme="dark"] .desktopTopbar {
+    height: 50px;
+    min-height: 50px;
+  }
+
+  .mainStage {
+    gap: 7px !important;
+    padding: 9px !important;
+  }
+
+  .canvasPanel {
+    gap: 7px !important;
+    padding: 9px 10px !important;
+  }
+
+  .canvasPanel.singleCanvasPanel {
+    grid-template-rows: auto minmax(156px, 1.45fr) minmax(148px, 1fr) !important;
+  }
+
+  .canvasPanel.singleCanvasPanel.editorExpanded {
+    grid-template-rows: auto minmax(112px, 0.55fr) minmax(194px, 2.0fr) !important;
+  }
+
+  .canvasPanel.singleCanvasPanel .editorDock .targetText {
+    min-height: 52px;
+    padding: 8px 11px !important;
+  }
+
+  .modelPill,
+  :root:not([data-theme="dark"]) .modelPill:not(.active),
+  :root[data-theme="dark"] .modelPill {
+    height: 42px !important;
+    padding: 4px 9px !important;
+  }
+
+  .playerPanel {
+    padding: 7px 12px !important;
+  }
+
+  .playButton:not(:disabled),
+  .playButton:disabled,
+  :root[data-theme="dark"] .playButton:not(:disabled),
+  :root[data-theme="dark"] .playButton:disabled {
+    width: 36px !important;
+    height: 36px !important;
+  }
+
+  .vsLpStage {
+    width: 144px;
+    height: 108px;
+  }
+
+  .vsLpSleeve {
+    width: 100px;
+    height: 100px;
+    border-radius: 13px;
+  }
+
+  .vsLpDiscWrap {
+    left: 42px;
+  }
+
+  .vsLpDisc {
+    width: 90px;
+    height: 90px;
+  }
+
+  .vsLpPortraitFigure {
+    width: 68px;
+    height: 68px;
+  }
+
+  .vsLpEmblemCover {
+    padding: 7px 7px 7px 10px;
+  }
+
+  .vsLpEmblemHeader {
+    font-size: 7.5px;
+    letter-spacing: 0.02em;
+  }
+
+  .vsLpEmblemBadge {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+  }
+
+  .vsLpEmblemFoot strong {
+    font-size: 10.5px;
+  }
+
+  .vsLpEmblemFoot small {
+    font-size: 7px;
+  }
+
+  .vsLpStage.mini {
+    width: 98px;
+    height: 66px;
+  }
+
+  .vsLpStage.mini .vsLpSleeve {
+    width: 64px;
+    height: 64px;
+    border-radius: 10px;
+  }
+
+  .vsLpStage.mini .vsLpDiscWrap {
+    left: 28px;
+  }
+
+  .vsLpStage.mini .vsLpDisc {
+    width: 58px;
+    height: 58px;
+  }
+
+  .vsLpStage.mini .vsLpEmblemBadge {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+  }
+
+  .vsDeckMain {
+    grid-template-columns: 144px minmax(0, 1fr);
+    gap: 15px;
+  }
+
+  .vsDeckMain.mini {
+    grid-template-columns: 98px minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .vsStageTopBar {
+    padding: 6px 12px 4px;
+  }
+
+  .vsModeRail {
+    padding: 2px;
+  }
+
+  .vsModeChip {
+    height: 23px;
+    padding: 0 9px;
+    font-size: 11px;
+  }
+
+  .vsTelemetryPill,
+  .vsParamsShortcut {
+    height: 24px;
+    padding: 0 9px;
+    font-size: 10.5px;
+  }
+
+  .vsStageBody {
+    padding: 2px 14px 8px;
+  }
+
+  .vsDirectorPanel {
+    gap: 5px;
+  }
+
+  .vsDirectorTitleWrap {
+    gap: 1px;
+  }
+
+  .vsEyebrow {
+    font-size: 9px;
+  }
+
+  .vsHeroTitle {
+    font-size: 17px;
+  }
+
+  .vsHeroSub {
+    margin-top: 0;
+    font-size: 11px;
+    line-height: 1.3;
+  }
+
+  .vsSamplePlayBtn,
+  .vsHeroPlayBtn {
+    height: 28px;
+    padding: 0 10px;
+    font-size: 11px;
+  }
+
+  .vsQuickCastBox,
+  .vsDirectionDeck {
+    padding: 6px 8px;
+    gap: 5px;
+    border-radius: 11px;
+  }
+
+  .vsQuickCastHeader span {
+    font-size: 11px;
+  }
+
+  .vsQuickCastHeader small {
+    font-size: 10px;
+  }
+
+  .vsQuickVoiceBtn {
+    height: 32px;
+    padding: 2px 7px 2px 4px;
+    border-radius: 8px;
+  }
+
+  .vsQuickVoiceAvatar {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+  }
+
+  .vsDirectionInputRow {
+    height: 29px;
+    padding: 0 5px 0 9px;
+  }
+
+  .vsDirectionInputRow input {
+    font-size: 11.5px;
+  }
+
+  .vsDirectionPolishBtn {
+    height: 22px;
+    padding: 0 7px;
+    font-size: 10.5px;
+  }
+
+  .vsPresetChip {
+    height: 22px;
+    padding: 0 8px;
+    font-size: 10.5px;
+  }
+
+  .vsAcousticHorizon {
+    height: 10px;
+  }
+
+  .vsParamsPopover {
+    max-height: 230px;
+  }
+}
+
+/* ============================================================================
+   9. 六大子工作台 & 弹窗全尺寸响应式加固（960×640 ~ 1440×900 专业桌面双栏、零压扁穿模）
+   ============================================================================ */
+
+/* 转写文字 & 语音增强 / 音频分轨 / 成果中心 / 媒体采样：中窗平滑收窄 */
+@media (max-width: 1340px) {
+  .transcriptionBody {
+    grid-template-columns: 272px minmax(0, 1fr) 220px;
+  }
+
+  .enhancementBody {
+    grid-template-columns: 280px minmax(0, 1fr) 220px;
+  }
+
+  .assetCenterLayout {
+    grid-template-columns: 202px minmax(0, 1fr) 304px;
+  }
+}
+
+/* 900px ~ 1160px（含 960×640 最小窗与 1120×700）：保持专业双栏工作流，用 grid-template-rows 保障永不压扁重叠 */
+@media (max-width: 1160px) and (min-width: 900px) {
+  .transcriptionBody {
+    grid-template-columns: 268px minmax(0, 1fr) !important;
+    grid-template-rows: minmax(0, 1fr) auto !important;
+    overflow: hidden !important;
+  }
+
+  .transcriptionSetup,
+  .transcriptionResult {
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .transcriptionHistory {
+    grid-column: 1 / -1;
+    max-height: 150px;
+    overflow-y: auto;
+  }
+
+  .enhancementBody {
+    grid-template-columns: 274px minmax(0, 1fr) !important;
+    grid-template-rows: minmax(0, 1fr) auto !important;
+    overflow: hidden !important;
+  }
+
+  .enhancementSetup,
+  .enhancementResult {
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .enhancementHistory {
+    grid-column: 1 / -1;
+    max-height: 150px;
+    overflow-y: auto;
+  }
+
+  .assetCenterLayout {
+    grid-template-columns: 188px minmax(0, 1fr) !important;
+    grid-template-rows: minmax(0, 1fr) auto !important;
+    overflow: hidden !important;
+  }
+
+  .assetCenterFilters,
+  .assetCenterListPanel {
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .assetCenterInspector {
+    grid-column: 1 / -1;
+    max-height: 185px;
+    overflow-y: auto;
+  }
+
+  .mediaSamplerGrid {
+    grid-template-columns: minmax(0, 1fr) 320px !important;
+    overflow: hidden !important;
+  }
+
+  .doubaoSynthesisLayout {
+    grid-template-columns: minmax(0, 1fr) 268px !important;
+  }
+
+  .doubaoRealtimeLayout,
+  .doubaoReaderLayout,
+  .doubaoAccountsLayout,
+  .doubaoMaintenanceLayout,
+  .doubaoDocsLayout {
+    grid-template-columns: 240px minmax(0, 1fr) !important;
+  }
+}
+
+/* 仅在 < 900px 极窄视口切为纵向 Flex 滚动流，彻底杜绝 CSS Grid 子项被压缩穿模 */
+@media (max-width: 899px) {
+  .transcriptionBody,
+  .enhancementBody,
+  .mediaSamplerGrid,
+  .realtimeWorkspace,
+  .assetCenterLayout {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 12px !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+  }
+
+  .transcriptionSetup,
+  .transcriptionResult,
+  .transcriptionHistory,
+  .enhancementSetup,
+  .enhancementResult,
+  .enhancementHistory,
+  .mediaSamplerMain,
+  .mediaSamplerSide,
+  .assetCenterFilters,
+  .assetCenterListPanel,
+  .assetCenterInspector {
+    flex: 0 0 auto !important;
+    min-height: auto !important;
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  .transcriptionResult,
+  .enhancementResult,
+  .assetCenterListPanel {
+    min-height: 200px !important;
+  }
+
+  .doubaoSynthesisLayout,
+  .doubaoRealtimeLayout,
+  .doubaoReaderLayout,
+  .doubaoAccountsLayout,
+  .doubaoMaintenanceLayout,
+  .doubaoDocsLayout,
+  .doubaoCacheInspectorBody {
+    grid-template-columns: 1fr !important;
+  }
+
+  .doubaoWorkspaceBody {
+    overflow-y: auto !important;
+  }
+}
+
+/* 弹窗与抽屉：在 960×640 最小窗下始终贴合视口，不切底栏按钮 */
+@media (max-width: 1060px), (max-height: 740px) {
+  .settingsOverlay .settingsCenterDialog {
+    width: min(880px, calc(100vw - 24px)) !important;
+    max-height: calc(100dvh - 24px) !important;
+    border-radius: 16px !important;
+  }
+
+  .scHeader {
+    padding: 11px 16px 10px;
+  }
+
+  .scOverview {
+    padding: 8px 16px;
+    gap: 6px;
+  }
+
+  .scOverviewCard {
+    padding: 7px 9px;
+  }
+
+  .settingsDialog.voiceManagerDialog {
+    width: min(920px, calc(100vw - 24px)) !important;
+    max-height: calc(100dvh - 24px) !important;
+  }
+
+  .settingsDialog.voiceManagerDialog .voiceManagerLayout {
+    grid-template-columns: 236px minmax(0, 1fr) !important;
+  }
+}
+
+@media (max-width: 960px) {
+  .scOverview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .settingsDialog.voiceManagerDialog .voiceManagerLayout {
+    grid-template-columns: 1fr !important;
+  }
+}

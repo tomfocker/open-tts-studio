@@ -1268,6 +1268,69 @@ body {
   filter: drop-shadow(0 4px 6px rgba(20, 32, 54, 0.16));
 }
 
+.voiceAvatarPackTabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  padding: 3px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+}
+
+.voiceAvatarPackTab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.voiceAvatarPackTab:hover {
+  color: var(--text);
+}
+
+.voiceAvatarPackTab.active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.voiceAvatarPackTab small {
+  font-size: 11px;
+  opacity: 0.78;
+  font-variant-numeric: tabular-nums;
+}
+
+.voiceAvatarPackBadge {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.voiceAvatarPickerGrid.studioPack {
+  grid-template-columns: repeat(6, minmax(46px, 1fr));
+  gap: 9px;
+}
+
+.voiceAvatarPickerGrid.studioPack .voiceAvatarOption {
+  border-radius: 16px;
+}
+
 /* 清扫同类穿帮：快速预设标签与底部正则化/降噪开关统一柔雾轻质感 */
 .promptPreset,
 :root[data-theme="dark"] .promptPreset {

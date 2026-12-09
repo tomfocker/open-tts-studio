@@ -134,7 +134,6 @@ import { VinylStageHero } from "./components/VinylStageHero";
 import { SeparationWorkspace } from "./SeparationWorkspace";
 import { RealtimeWorkspace } from "./RealtimeWorkspace";
 import { TranscriptionWorkspace } from "./TranscriptionWorkspace";
-import voiceAvatarPack from "./assets/voice-avatar-pack-cutout.webp";
 import type {
   AudioAsset,
   AppUpdateState,
@@ -209,6 +208,7 @@ import {
   type TaskCenterResult,
   type ThemeTransitionDocument,
   type VoiceAvatar,
+  type VoiceAvatarPackId,
   type VoiceLibrarySaveSource,
   type VoiceManagerDraft,
   type VoicePreset,
@@ -219,9 +219,7 @@ import {
 import {
   APP_ACCENT_STORAGE_KEY,
   APP_THEME_STORAGE_KEY,
-  VOICE_AVATAR_COLUMNS,
-  VOICE_AVATAR_COUNT,
-  VOICE_AVATAR_ROWS,
+  VOICE_AVATAR_PACKS,
   VOICE_AVATAR_STORAGE_KEY,
   VOICE_FAVORITES_STORAGE_KEY,
   accentThemeOptions,
@@ -232,8 +230,10 @@ import {
   readAppTheme,
   readVoiceAvatars,
   readVoiceFavorites,
+  resolveVoiceAvatarPack,
   voiceAvatarAuraFor,
   voiceAvatarFor,
+  voiceAvatarPackStyle,
   voiceAvatarStyle,
   breezeTts2ParameterHints,
   voicePresets,
@@ -337,6 +337,7 @@ export function App() {
   const [theme, setTheme] = useState<AppTheme>(readAppTheme);
   const [accentTheme, setAccentTheme] = useState<AccentTheme>(readAccentTheme);
   const [themeTransitioning, setThemeTransitioning] = useState(false);
+  const [isWindowMaximized, setIsWindowMaximized] = useState(false);
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [selectedModel, setSelectedModel] = useState("indextts2");
   const [pendingModelSwitch, setPendingModelSwitch] = useState<PendingModelSwitch | null>(null);
@@ -361,6 +362,7 @@ export function App() {
   const [voiceManagerPreviewPeaks, setVoiceManagerPreviewPeaks] = useState<number[]>([]);
   const [voiceManagerPreviewWaveformStatus, setVoiceManagerPreviewWaveformStatus] = useState<WaveformStatus>("idle");
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
+  const [avatarPickerPackId, setAvatarPickerPackId] = useState<VoiceAvatarPackId>("studio");
   const [managedReferenceQuality, setManagedReferenceQuality] = useState<VoiceQualityReport | null>(null);
   const [managedReferenceQualityLoading, setManagedReferenceQualityLoading] = useState(false);
   const [voiceCleanCapabilities, setVoiceCleanCapabilities] = useState<VocalCleanCapabilities | null>(null);
@@ -2617,9 +2619,9 @@ export function App() {
     }
   }
 
-  function selectVoiceAvatar(index: number) {
+  function selectVoiceAvatar(index: number, packId: VoiceAvatarPackId = "studio") {
     if (!managedVoice) return;
-    setVoiceAvatars((current) => ({ ...current, [managedVoice.id]: { kind: "pack", index } }));
+    setVoiceAvatars((current) => ({ ...current, [managedVoice.id]: { kind: "pack", packId, index } }));
     setAvatarPickerOpen(false);
     setVoiceManagerMessage("头像已更新，音色卡片和角色列表会立即同步。");
   }
@@ -5838,12 +5840,27 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
+    window.desktopWindow?.setTheme?.(theme);
     try {
       window.localStorage.setItem(APP_THEME_STORAGE_KEY, theme);
     } catch {
       // Theme persistence is optional when the host blocks local storage.
     }
   }, [theme]);
+
+  useEffect(() => {
+    let disposed = false;
+    void window.desktopWindow?.isMaximized?.().then((maximized) => {
+      if (!disposed) setIsWindowMaximized(Boolean(maximized));
+    }).catch(() => {});
+    const unsubscribe = window.desktopWindow?.onMaximizedChanged?.((maximized) => {
+      setIsWindowMaximized(Boolean(maximized));
+    });
+    return () => {
+      disposed = true;
+      unsubscribe?.();
+    };
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.accent = accentTheme;
@@ -7166,15 +7183,16 @@ export function App() {
 
 
   return (
-    <main className={`studioShell theme-${theme}${themeTransitioning ? " isThemeTransitioning" : ""}`}>
+    <main className={`studioShell theme-${theme}${themeTransitioning ? " isThemeTransitioning" : ""}${isWindowMaximized ? " isWindowMaximized" : ""}`}>
       <header className="desktopTopbar">
-        <div className="brandMark">
+        <div className="brandMark" title={online ? `OpenTTS Studio · 引擎在线 (${apiBaseLabel})` : "OpenTTS Studio · 等待本地后端"}>
           <div className="brandGlyph" aria-hidden="true">
             <img className="brandGlyphImg" src={appIconUrl} alt="" draggable={false} />
+            <span className={online ? "chassisPowerLed online" : "chassisPowerLed"} />
           </div>
-          <div>
+          <div className="brandCopy">
             <strong className="brandName" title="OpenTTS Studio"><span className="brandNameFull">OpenTTS</span><span className="brandStudioBadge">STUDIO</span><span className="brandNameCompact" aria-hidden="true">OpenTTS</span></strong>
-            <span>Vinyl Voice Workstation</span>
+            <span className="brandSubline">Vinyl Voice Workstation</span>
           </div>
         </div>
 
@@ -7273,8 +7291,8 @@ export function App() {
             <button className="toolButton" type="button" title="最小化" aria-label="最小化" onClick={() => window.desktopWindow?.minimize()}>
               <Minus size={18} strokeWidth={2} />
             </button>
-            <button className="toolButton" type="button" title="最大化" aria-label="最大化" onClick={() => window.desktopWindow?.maximize()}>
-              <Maximize2 size={16} strokeWidth={1.9} />
+            <button className="toolButton" type="button" title={isWindowMaximized ? "还原窗口" : "最大化"} aria-label={isWindowMaximized ? "还原窗口" : "最大化"} onClick={() => window.desktopWindow?.maximize()}>
+              {isWindowMaximized ? <Minimize2 size={15} strokeWidth={1.9} /> : <Maximize2 size={15} strokeWidth={1.9} />}
             </button>
             <button className="toolButton close" type="button" title="关闭" aria-label="关闭" onClick={() => window.desktopWindow?.close()}>
               <X size={18} strokeWidth={2} />
@@ -7446,7 +7464,7 @@ export function App() {
           </section>
         </aside>
 
-        <section className={`mainStage${activeWorkspace === "creation" ? "" : " workspaceMainStage"}${generationWorkspace === "realtime" && activeWorkspace === "creation" ? " realtimeMainStage" : ""} workspaceTransition-${workspaceTransition}`}>
+        <section data-workspace={activeWorkspace} className={`mainStage${activeWorkspace === "creation" ? "" : " workspaceMainStage"}${generationWorkspace === "realtime" && activeWorkspace === "creation" ? " realtimeMainStage" : ""} workspaceTransition-${workspaceTransition}`}>
           {activeWorkspace === "creation" ? (
             <>
           <section className={generationWorkspace === "batch" ? "softPanel canvasPanel batchCanvasPanel" : generationWorkspace === "realtime" ? "softPanel canvasPanel realtimeCanvasPanel" : `softPanel canvasPanel singleCanvasPanel${isEditorExpanded ? " editorExpanded" : ""}`}>
@@ -7776,19 +7794,19 @@ export function App() {
                   }}
                 >
                   {isEditorExpanded ? <Minimize2 size={15} strokeWidth={2} /> : <Maximize2 size={15} strokeWidth={2} />}
-                  <span>{isEditorExpanded ? "收起输入" : "展开输入"}</span>
+                  <span>{isEditorExpanded ? "收起" : "展开"}<em className="dockLabelTail">输入</em></span>
                 </button>
-                <button className="dockButton" type="button" onClick={() => fileInputRef.current?.click()}>
+                <button className="dockButton" type="button" title="导入本地 TXT 文案" onClick={() => fileInputRef.current?.click()}>
                   <FileText size={16} strokeWidth={1.9} />
-                  <span>导入 TXT</span>
+                  <span>导入<em className="dockLabelTail"> TXT</em></span>
                 </button>
                 <button className="dockButton compactDockButton" type="button" title="清空文本" aria-label="清空文本" onClick={() => setInput("")}>
                   <Trash2 size={16} strokeWidth={1.9} />
                   <span>清空文本</span>
                 </button>
-                <button className="dockButton" type="button" onClick={() => void onRewriteScript()} disabled={scriptRewriteBusy || loading || !input.trim()}>
+                <button className="dockButton" type="button" title="AI 改写配音稿" onClick={() => void onRewriteScript()} disabled={scriptRewriteBusy || loading || !input.trim()}>
                   {scriptRewriteBusy ? <Loader2 className="spin" size={16} /> : <Sparkles size={16} strokeWidth={1.9} />}
-                  <span>{scriptRewriteBusy ? "改写中" : "AI 改写配音稿"}</span>
+                  <span>{scriptRewriteBusy ? "改写中" : <>AI 改写<em className="dockLabelTail">配音稿</em></>}</span>
                 </button>
                 {showVocalEventTags && (
                   <div className="editorVocalAnchor" ref={vocalMenuRef}>
@@ -8336,48 +8354,83 @@ export function App() {
                               <span>用头像快速区分不同音色角色</span>
                             </div>
                           </div>
-                          <button className="secondaryAction voiceAvatarPickerToggle" type="button" onClick={() => setAvatarPickerOpen((open) => !open)}>
+                          <button
+                            className="secondaryAction voiceAvatarPickerToggle"
+                            type="button"
+                            onClick={() => {
+                              setAvatarPickerOpen((open) => {
+                                if (!open && managedVoice) {
+                                  const saved = voiceAvatars[managedVoice.id];
+                                  setAvatarPickerPackId(saved?.kind === "pack" ? (saved.packId ?? "classic") : "studio");
+                                }
+                                return !open;
+                              });
+                            }}
+                          >
                             <Palette size={15} strokeWidth={1.9} />
                             <span>{avatarPickerOpen ? "收起头像" : "更换头像"}</span>
                           </button>
                         </div>
-                        {avatarPickerOpen && (
-                          <div className="voiceAvatarPicker">
-                            <div className="voiceAvatarPickerGrid" role="list" aria-label="潮玩头像">
-                              {Array.from({ length: VOICE_AVATAR_COUNT }, (_, index) => {
-                                const currentAvatar = voiceAvatarFor(managedVoice, voiceAvatars);
-                                const selected = currentAvatar.kind === "pack" && currentAvatar.index === index;
-                                const column = index % VOICE_AVATAR_COLUMNS;
-                                const row = Math.floor(index / VOICE_AVATAR_COLUMNS);
-                                return (
-                                  <button
-                                    key={index}
-                                    className={selected ? "voiceAvatarOption selected" : "voiceAvatarOption"}
-                                    type="button"
-                                    aria-label={`潮玩头像 ${index + 1}`}
-                                    aria-pressed={selected}
-                                    onClick={() => selectVoiceAvatar(index)}
-                                    style={{
-                                      backgroundImage: `url(${voiceAvatarPack})`,
-                                      backgroundSize: `${VOICE_AVATAR_COLUMNS * 100}% ${VOICE_AVATAR_ROWS * 100}%`,
-                                      backgroundPosition: `${column * (100 / Math.max(1, VOICE_AVATAR_COLUMNS - 1))}% ${row * (100 / Math.max(1, VOICE_AVATAR_ROWS - 1))}%`
-                                    }}
-                                  >
-                                    {selected && <CheckCircle2 size={16} strokeWidth={2.4} />}
-                                  </button>
-                                );
-                              })}
+                        {avatarPickerOpen && (() => {
+                          const activeAvatarPack = resolveVoiceAvatarPack(avatarPickerPackId);
+                          const currentAvatar = voiceAvatarFor(managedVoice, voiceAvatars);
+                          return (
+                            <div className="voiceAvatarPicker">
+                              <div className="voiceAvatarPackTabs" role="tablist" aria-label="内置头像包">
+                                {VOICE_AVATAR_PACKS.map((pack) => {
+                                  const active = pack.id === activeAvatarPack.id;
+                                  return (
+                                    <button
+                                      key={pack.id}
+                                      type="button"
+                                      role="tab"
+                                      aria-selected={active}
+                                      className={active ? "voiceAvatarPackTab active" : "voiceAvatarPackTab"}
+                                      onClick={() => setAvatarPickerPackId(pack.id)}
+                                    >
+                                      <span>{pack.label}</span>
+                                      <small>{pack.count}</small>
+                                      {pack.badge && <em className="voiceAvatarPackBadge">{pack.badge}</em>}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              <div
+                                className={activeAvatarPack.id === "studio" ? "voiceAvatarPickerGrid studioPack" : "voiceAvatarPickerGrid"}
+                                role="list"
+                                aria-label={activeAvatarPack.label}
+                              >
+                                {Array.from({ length: activeAvatarPack.count }, (_, index) => {
+                                  const currentPackId = currentAvatar.kind === "pack" ? (currentAvatar.packId ?? "classic") : null;
+                                  const selected = currentPackId === activeAvatarPack.id && currentAvatar.kind === "pack" && currentAvatar.index === index;
+                                  const optionLabel = activeAvatarPack.names?.[index] ?? `${activeAvatarPack.label} ${index + 1}`;
+                                  return (
+                                    <button
+                                      key={`${activeAvatarPack.id}-${index}`}
+                                      className={selected ? "voiceAvatarOption selected" : "voiceAvatarOption"}
+                                      type="button"
+                                      title={optionLabel}
+                                      aria-label={optionLabel}
+                                      aria-pressed={selected}
+                                      onClick={() => selectVoiceAvatar(index, activeAvatarPack.id)}
+                                      style={voiceAvatarPackStyle(activeAvatarPack.id, index)}
+                                    >
+                                      {selected && <CheckCircle2 size={16} strokeWidth={2.4} />}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              <div className="voiceAvatarPickerActions">
+                                <button className="secondaryAction" type="button" onClick={() => avatarFileInputRef.current?.click()}>
+                                  <Upload size={15} strokeWidth={1.9} />
+                                  <span>上传自定义头像</span>
+                                </button>
+                                <input ref={avatarFileInputRef} type="file" accept="image/*" aria-label="上传自定义头像" hidden onChange={onCustomAvatarSelected} />
+                                <span>{activeAvatarPack.description}；也支持上传正方形自定义图片。</span>
+                              </div>
                             </div>
-                            <div className="voiceAvatarPickerActions">
-                              <button className="secondaryAction" type="button" onClick={() => avatarFileInputRef.current?.click()}>
-                                <Upload size={15} strokeWidth={1.9} />
-                                <span>上传自定义头像</span>
-                              </button>
-                              <input ref={avatarFileInputRef} type="file" accept="image/*" aria-label="上传自定义头像" hidden onChange={onCustomAvatarSelected} />
-                              <span>建议使用正方形图片，头像只保存在本机。</span>
-                            </div>
-                          </div>
-                        )}
+                          );
+                        })()}
                       </section>
 
                       <div className="voiceManagerWorkspaceGrid">

@@ -3,7 +3,15 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("desktopWindow", {
   minimize: () => ipcRenderer.send("window:minimize"),
   maximize: () => ipcRenderer.send("window:maximize"),
-  close: () => ipcRenderer.send("window:close")
+  close: () => ipcRenderer.send("window:close"),
+  isMaximized: () => ipcRenderer.invoke("window:is-maximized"),
+  setTheme: (theme) => ipcRenderer.send("window:set-theme", theme),
+  onMaximizedChanged: (listener) => {
+    const channel = "window:maximized-changed";
+    const handler = (_event, maximized) => listener(Boolean(maximized));
+    ipcRenderer.on(channel, handler);
+    return () => ipcRenderer.removeListener(channel, handler);
+  }
 });
 
 contextBridge.exposeInMainWorld("desktopConfig", {
