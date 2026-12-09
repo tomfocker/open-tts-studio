@@ -92,6 +92,8 @@ declare global {
       listHistory: () => Promise<IpcResponse<BilibiliMediaHistoryEntry[]>>;
       getHistoryItem: (historyId: string) => Promise<IpcResponse<BilibiliMediaHistoryItem>>;
       extractHistorySample: (historyId: string, request: BilibiliExtractSampleRequest) => Promise<IpcResponse<BilibiliExtractLocalSampleResult>>;
+      importLocalMedia?: () => Promise<IpcResponse<BilibiliMediaHistoryItem | null>>;
+      revealHistoryItem?: (historyId: string) => Promise<IpcResponse>;
       stageTranscription: (historyId: string) => Promise<IpcResponse<{ id: string; fileName: string; fileSizeBytes: number }>>;
       removeHistory: (historyId: string) => Promise<IpcResponse>;
       cancelExtract: () => Promise<IpcResponse>;
@@ -233,13 +235,10 @@ export type SettingsDraft = {
   voxcpm2_root: string;
   voxcpm2_api_host: string;
   voxcpm2_api_port: number;
-  gptsovits_root: string;
-  gptsovits_api_host: string;
-  gptsovits_api_port: number;
   breeze_tts2_root: string;
   breeze_tts2_api_host: string;
   breeze_tts2_api_port: number;
-  default_model_id: "indextts2" | "voxcpm2" | "gptsovits" | "breeze_tts2";
+  default_model_id: "indextts2" | "voxcpm2" | "breeze_tts2";
   prewarm_default_model_on_startup: boolean;
 };
 

@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-from tts_api.config import Settings, get_settings
+from tts_api.config import RETIRED_LOCAL_MODEL_IDS, Settings, get_settings
 from tts_api.model_health import check_model_instance
 from tts_api.model_instances import ModelInstanceProfile, RuntimeType, get_model_instance, list_model_instances, update_model_instance
 
@@ -399,6 +399,8 @@ class ModelPackageStore:
             packages: dict[str, ModelPackageRecord] = {}
             now = _utc_now()
             for record in records:
+                if record.model_id in RETIRED_LOCAL_MODEL_IDS:
+                    continue
                 path = _normalize_path(record.path)
                 inspection = inspect_model_package(record.model_id, path, record.source_kind, settings)
                 packages[record.id] = record.model_copy(
@@ -419,6 +421,8 @@ class ModelPackageStore:
             try:
                 package = ModelPackageRecord.model_validate(raw)
             except Exception:
+                continue
+            if package.model_id in RETIRED_LOCAL_MODEL_IDS:
                 continue
             packages[package.id] = package
         return packages
@@ -466,10 +470,6 @@ def _ensure_runtime_released(model_id: str, settings: Settings) -> None:
         from tts_api.adapters.voxcpm2 import get_voxcpm2_status
 
         status = get_voxcpm2_status(settings)
-    elif model_id == "gptsovits":
-        from tts_api.adapters.gptsovits import get_gptsovits_status
-
-        status = get_gptsovits_status(settings)
     elif model_id == "breeze_tts2":
         from tts_api.adapters.breeze_tts2 import get_breeze_tts2_status
 

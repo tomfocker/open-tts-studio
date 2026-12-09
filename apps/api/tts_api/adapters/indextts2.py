@@ -1,6 +1,6 @@
 import os
 from pathlib import Path
-from typing import Protocol
+from typing import Callable, Protocol
 
 from tts_api.adapters.base import TtsAdapter
 from tts_api.adapters.indextts2_worker import get_indextts2_worker_client
@@ -26,6 +26,7 @@ class IndexTts2Adapter(TtsAdapter):
         self.lazy_pack_root = self.settings.indextts2_root
         self.python_executable = python_executable or str(resolve_indextts2_python(self.lazy_pack_root))
         self.worker_client = worker_client
+        self.on_inference_started: Callable[[], None] | None = None
 
     @property
     def python_dir(self) -> Path:
@@ -120,7 +121,19 @@ class IndexTts2Adapter(TtsAdapter):
         _, output_path = self.build_command(request)
         prompt_audio = request.reference_audio or str(self.default_prompt_audio)
         worker_client = self.worker_client or get_indextts2_worker_client(self.settings)
-        worker_client.synthesize(request, output_path, prompt_audio)
+        if callable(self.on_inference_started):
+            try:
+                worker_client.synthesize(
+                    request,
+                    output_path,
+                    prompt_audio,
+                    on_inference_started=self.on_inference_started,
+                )
+            except TypeError:
+                self.on_inference_started()
+                worker_client.synthesize(request, output_path, prompt_audio)
+        else:
+            worker_client.synthesize(request, output_path, prompt_audio)
         if not output_path.exists():
             raise RuntimeError("IndexTTS2 completed but did not create an output file.")
         sample_rate, duration_seconds = probe_audio_metadata(output_path, self.settings.ffmpeg_path)

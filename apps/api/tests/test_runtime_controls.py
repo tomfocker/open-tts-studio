@@ -22,21 +22,21 @@ def test_runtime_stop_is_safe_when_no_managed_process_exists(tmp_path, monkeypat
 
 def test_runtime_start_rejects_an_incomplete_model_package(tmp_path, monkeypatch):
     monkeypatch.setenv("OPEN_TTS_SETTINGS_FILE", str(tmp_path / "settings.json"))
-    monkeypatch.setenv("OPEN_TTS_GPTSOVITS_ROOT", str(tmp_path / "incomplete"))
+    monkeypatch.setenv("OPEN_TTS_BREEZE_TTS2_ROOT", str(tmp_path / "incomplete"))
     get_settings.cache_clear()
     client = TestClient(create_app())
 
-    response = client.post("/v1/runtime/models/gptsovits/start")
+    response = client.post("/v1/runtime/models/breeze_tts2/start")
 
     assert response.status_code == 409
-    assert "模型目录" in response.json()["detail"] or "GPT-SoVITS" in response.json()["detail"]
+    assert "模型目录" in response.json()["detail"] or "Breeze" in response.json()["detail"]
 
 
 @pytest.mark.parametrize(
     ("model_id", "manager_getter"),
     [
         ("voxcpm2", "get_voxcpm2_service_manager"),
-        ("gptsovits", "get_gptsovits_service_manager"),
+        ("breeze_tts2", "get_breeze_tts2_service_manager"),
     ],
 )
 def test_runtime_start_waits_until_local_api_model_is_ready(monkeypatch, model_id, manager_getter):
@@ -84,7 +84,7 @@ def test_runtime_start_holds_the_shared_gpu_lock_during_warmup(monkeypatch):
     assert calls == ["lock.acquire", "release_conflicts", "ensure_started", "lock.release"]
 
 
-@pytest.mark.parametrize("model_id", ["voxcpm2", "indextts2", "gptsovits", "sensevoice"])
+@pytest.mark.parametrize("model_id", ["voxcpm2", "indextts2", "breeze_tts2", "sensevoice"])
 def test_runtime_start_rejects_all_local_warmups_while_realtime_has_reserved_gpu(monkeypatch, model_id):
     monkeypatch.setattr(runtime, "_assert_startable", lambda _model_id: get_settings())
     monkeypatch.setattr(runtime, "is_realtime_runtime_reserved", lambda: True)

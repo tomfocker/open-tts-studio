@@ -24,7 +24,7 @@ import httpx
 import numpy as np
 import websockets
 
-from tts_api.adapters.local_http import LOCAL_HTTP_CLIENT
+from tts_api.adapters.local_http import LOCAL_HTTP_CLIENT, get_listening_loopback_ports, should_probe_loopback_port
 from tts_api.config import Settings, get_settings
 from tts_api.model_layouts import resolve_voxcpm2_layout
 
@@ -160,6 +160,12 @@ class WhisperaStreamingServiceManager:
         return environment
 
     def _health_payload(self, timeout_seconds: float) -> dict | None:
+        if self.http_client is LOCAL_HTTP_CLIENT and not should_probe_loopback_port(
+            self.settings.voxcpm2_streaming_api_host,
+            self.settings.voxcpm2_streaming_api_port,
+            get_listening_loopback_ports(),
+        ):
+            return None
         try:
             response = self.http_client.get(f"{self.api_base}/health", timeout=timeout_seconds)
             response.raise_for_status()

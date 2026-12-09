@@ -370,20 +370,6 @@ PROVISION_RECIPES: dict[str, ProvisionRecipe] = {
         smoke_test_voice_prompt="年轻女性，声音清亮温柔，普通话自然清晰，语速适中。",
         note="需要支持 CUDA 12.8+ 与原生 BF16 的 NVIDIA 显卡（建议 ≥12 GB 显存，不支持 CPU）；权重遵循 BreezeBlue 非商用研究许可。",
     ),
-    "gptsovits": ProvisionRecipe(
-        model_id="gptsovits",
-        display_name="GPT-SoVITS",
-        description="支持角色专属微调权重对热切换。本版本暂不接入一键自动安装，请继续通过下方模型中心登记已有目录包。",
-        installable=False,
-        phase="Phase C",
-        strategy="planned_archive_bundle",
-        python_version="3.10",
-        recommended_vram_gb=6,
-        estimated_disk_gb=14.0,
-        default_folder_name="GPT-SoVITS",
-        managed_fallback_folder_name="GPT-SoVITS-managed",
-        note="当前版本暂不提供 GPT-SoVITS 一键安装；已有本地目录包可直接在下方模型中心登记并启用。",
-    ),
 }
 
 

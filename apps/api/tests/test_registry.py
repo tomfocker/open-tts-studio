@@ -78,15 +78,14 @@ def test_capabilities_endpoint_exposes_stable_adapter_boundaries(tmp_path: Path,
 
     assert response.status_code == 200
     body = response.json()
-    gptsovits = next(item for item in body["models"] if item["model"]["id"] == "gptsovits")
+    voxcpm2 = next(item for item in body["models"] if item["model"]["id"] == "voxcpm2")
     assert body["response_formats"] == ["wav", "mp3"]
     assert body["streaming"] is False
-    assert gptsovits["requires_reference_audio"] is True
-    assert "reference_audio" in gptsovits["accepted_parameters"]
+    assert voxcpm2["requires_reference_audio"] is False
+    assert "reference_audio" in voxcpm2["accepted_parameters"]
     assert {item["model"]["id"] for item in body["models"]} == {
         "indextts2",
         "voxcpm2",
-        "gptsovits",
         "breeze_tts2",
         "doubao-web",
     }
@@ -107,7 +106,6 @@ def test_capabilities_endpoint_exposes_stable_adapter_boundaries(tmp_path: Path,
     assert {model["id"] for model in models_response.json()} == {
         "indextts2",
         "voxcpm2",
-        "gptsovits",
         "breeze_tts2",
         "doubao-web",
     }

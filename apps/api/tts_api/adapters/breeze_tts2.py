@@ -445,6 +445,7 @@ class BreezeTts2Adapter(TtsAdapter):
         self.settings = settings if settings is not None else get_settings()
         self.http_client = http_client
         self.request_timeout_seconds = request_timeout_seconds
+        self.on_inference_started: Callable[[], None] | None = None
         self.service_manager = (
             get_breeze_tts2_service_manager(self.settings)
             if service_manager is _DEFAULT_MANAGER
@@ -496,6 +497,8 @@ class BreezeTts2Adapter(TtsAdapter):
             try:
                 if manager is not None:
                     manager.ensure_started()
+                if callable(self.on_inference_started):
+                    self.on_inference_started()
                 url = f"{self.api_base}/tts"
                 try:
                     response = self.http_client.post(url, files=fields, timeout=self.request_timeout_seconds)

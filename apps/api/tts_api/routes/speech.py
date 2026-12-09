@@ -7,7 +7,6 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from tts_api.adapters.breeze_tts2 import BreezeTts2Adapter
 from tts_api.adapters.doubao_web import DoubaoWebAdapter
-from tts_api.adapters.gptsovits import GptSoVitsAdapter
 from tts_api.adapters.indextts2 import IndexTts2Adapter
 from tts_api.adapters.mock import MockTtsAdapter
 from tts_api.adapters.voxcpm2 import VoxCpm2Adapter
@@ -18,7 +17,7 @@ from tts_api.model_capabilities import validate_speech_request_capabilities
 from tts_api.model_health import check_model_instance
 from tts_api.model_instances import get_model_instance, mark_model_instance_success
 from tts_api.registry import ModelRegistry
-from tts_api.runtime_memory import is_realtime_runtime_reserved, local_gpu_generation_lock, release_conflicting_runtimes, resolve_runtime_settings
+from tts_api.runtime_memory import is_realtime_runtime_reserved, local_gpu_generation_lock, release_conflicting_runtimes, resolve_runtime_settings, runtime_workers
 from tts_api.schemas import SpeechRequest, SpeechResult
 
 router = APIRouter()
@@ -128,17 +127,24 @@ def synthesize_with_registered_adapter(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    def synthesize_adapter() -> SpeechResult:
+    def synthesize_adapter(on_inference_started: Callable[[], None] | None = None) -> SpeechResult:
         if model.adapter == "mock":
             return MockTtsAdapter(settings=settings).synthesize(request)
         if model.adapter == "voxcpm2":
-            return VoxCpm2Adapter(settings=settings).synthesize(request)
-        if model.adapter == "gptsovits":
-            return GptSoVitsAdapter(settings=settings).synthesize(request)
+            adapter = VoxCpm2Adapter(settings=settings)
+            if on_inference_started is not None:
+                adapter.on_inference_started = on_inference_started
+            return adapter.synthesize(request)
         if model.adapter == "indextts2":
-            return IndexTts2Adapter(settings=settings).synthesize(request)
+            adapter = IndexTts2Adapter(settings=settings)
+            if on_inference_started is not None:
+                adapter.on_inference_started = on_inference_started
+            return adapter.synthesize(request)
         if model.adapter == "breeze_tts2":
-            return BreezeTts2Adapter(settings=settings).synthesize(request)
+            adapter = BreezeTts2Adapter(settings=settings)
+            if on_inference_started is not None:
+                adapter.on_inference_started = on_inference_started
+            return adapter.synthesize(request)
         if model.adapter == "doubao_web":
             return DoubaoWebAdapter(settings=settings).synthesize(request)
         raise unsupported_adapter_error(model.adapter)
@@ -166,8 +172,41 @@ def synthesize_with_registered_adapter(
                     32,
                     f"已释放 {', '.join(released_models)}，正在加载 {model.display_name}。",
                 )
-            _report_progress(progress_reporter, "starting_adapter", 35, "适配器已启动，模型正在处理请求。")
-            result = synthesize_adapter()
+            already_warm = bool(
+                runtime_workers(settings, detect_external=False)
+                .get(request.model, {})
+                .get("loaded", False)
+            )
+            inference_stage_reported = False
+
+            def report_inference_started() -> None:
+                nonlocal inference_stage_reported
+                if inference_stage_reported:
+                    return
+                inference_stage_reported = True
+                _report_progress(
+                    progress_reporter,
+                    "synthesizing",
+                    56,
+                    f"{model.display_name} 已在显存就绪，正在推理生成语音。",
+                )
+
+            if already_warm:
+                _report_progress(
+                    progress_reporter,
+                    "starting_adapter",
+                    48,
+                    f"{model.display_name} 已热驻留显存，跳过冷加载。",
+                )
+                report_inference_started()
+            else:
+                _report_progress(
+                    progress_reporter,
+                    "starting_adapter",
+                    35,
+                    f"正在加载 {model.display_name} 到显存，完成后自动开始推理。",
+                )
+            result = synthesize_adapter(on_inference_started=report_inference_started)
 
     _report_progress(progress_reporter, "finalizing", 90, "模型已返回结果，正在整理音频与任务记录。")
     if instance is not None:

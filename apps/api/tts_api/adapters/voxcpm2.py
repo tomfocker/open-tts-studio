@@ -251,15 +251,30 @@ class VoxCpm2ServiceManager:
 
     def shutdown(self) -> bool:
         self._cancel_idle_release()
-        if self.process is None or self.process.poll() is not None:
+        process = self.process
+        if process is None or process.poll() is not None:
             self._close_process_log()
             return False
         if self.active_requests > 0:
             return False
-        self.process.terminate()
-        self.process = None
-        self.last_used_at = None
-        self._close_process_log()
+        try:
+            process.terminate()
+            wait = getattr(process, "wait", None)
+            if callable(wait):
+                try:
+                    wait(timeout=5)
+                except Exception:
+                    kill = getattr(process, "kill", None)
+                    if callable(kill):
+                        try:
+                            kill()
+                            wait(timeout=3)
+                        except Exception:
+                            pass
+        finally:
+            self.process = None
+            self.last_used_at = None
+            self._close_process_log()
         return True
 
     def force_shutdown(self) -> bool:
@@ -382,6 +397,7 @@ class VoxCpm2Adapter(TtsAdapter):
         self.python_executable = python_executable
         self.http_client = http_client
         self.request_timeout_seconds = request_timeout_seconds
+        self.on_inference_started: Callable[[], None] | None = None
         self.service_manager = (
             get_voxcpm2_service_manager(self.settings)
             if service_manager is _DEFAULT_SERVICE_MANAGER
@@ -414,6 +430,8 @@ class VoxCpm2Adapter(TtsAdapter):
         if self.service_manager is not None:
             self.service_manager.ensure_started()
             self.service_manager.begin_request()
+        if callable(self.on_inference_started):
+            self.on_inference_started()
 
         output_path = create_output_path(self.settings.output_dir, ".wav", request.input, first_sentence=True)
         is_ultimate_clone = bool(request.reference_audio and (request.reference_text or "").strip())

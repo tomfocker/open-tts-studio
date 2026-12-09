@@ -185,9 +185,9 @@ $package = Invoke-RestMethod `
   -Uri http://127.0.0.1:8765/v1/model-packages `
   -ContentType "application/json" `
   -Body (@{
-    model_id = "gptsovits"
-    path = "D:\code\tts\models\GPT-SoVITS"
-    package_label = "v2pro stable"
+    model_id = "voxcpm2"
+    path = "D:\open-tts\models\VoxCPM2"
+    package_label = "voxcpm2 stable"
     user_note = "用于正式项目的本地稳定包"
   } | ConvertTo-Json)
 

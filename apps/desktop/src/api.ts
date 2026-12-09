@@ -12,6 +12,10 @@ import type {
   BatchProjectCreate,
   BatchProjectExport,
   BatchProjectUpdate,
+  CleanSampleRequest,
+  CleanSampleResult,
+  CleanVoiceReferenceRequest,
+  CleanVoiceReferenceResult,
   CreateVoiceReferenceRequest,
   CreateVoiceRequest,
   DoubaoApiEnvelope,
@@ -56,6 +60,7 @@ import type {
   TranscriptionJobRequest,
   UpdateVoiceRequest,
   UpdateVoiceReferenceRequest,
+  VocalCleanCapabilities,
   VoiceAudioRepair,
   VoicePackageExport,
   VoiceQualityReport,
@@ -183,7 +188,8 @@ export async function createVoice(request: CreateVoiceRequest): Promise<VoiceInf
     body: JSON.stringify(request)
   });
   if (!response.ok) {
-    throw new Error(`Failed to create voice: ${response.status}`);
+    const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
+    throw new Error(payload?.detail ?? `Failed to create voice: ${response.status}`);
   }
   return response.json();
 }
@@ -193,7 +199,8 @@ export async function deleteVoice(voiceId: string): Promise<void> {
     method: "DELETE"
   });
   if (!response.ok) {
-    throw new Error(`Failed to delete voice: ${response.status}`);
+    const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
+    throw new Error(payload?.detail ?? `Failed to delete voice: ${response.status}`);
   }
 }
 
@@ -282,8 +289,9 @@ export async function importVoicePackage(packagePath: string): Promise<VoiceInfo
   return response.json();
 }
 
-export async function fetchVoiceQuality(voiceId: string): Promise<VoiceQualityReport> {
-  const response = await fetch(`${getApiBase()}/v1/tts/voices/${voiceId}/quality`);
+export async function fetchVoiceQuality(voiceId: string, referenceId?: string | null): Promise<VoiceQualityReport> {
+  const query = referenceId ? `?reference_id=${encodeURIComponent(referenceId)}` : "";
+  const response = await fetch(`${getApiBase()}/v1/tts/voices/${encodeURIComponent(voiceId)}/quality${query}`);
   if (!response.ok) {
     const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
     throw new Error(payload?.detail ?? `Failed to inspect voice quality: ${response.status}`);
@@ -291,8 +299,9 @@ export async function fetchVoiceQuality(voiceId: string): Promise<VoiceQualityRe
   return response.json();
 }
 
-export async function repairVoiceAudio(voiceId: string): Promise<VoiceAudioRepair> {
-  const response = await fetch(`${getApiBase()}/v1/tts/voices/${voiceId}/repair-audio`, {
+export async function repairVoiceAudio(voiceId: string, referenceId?: string | null): Promise<VoiceAudioRepair> {
+  const query = referenceId ? `?reference_id=${encodeURIComponent(referenceId)}` : "";
+  const response = await fetch(`${getApiBase()}/v1/tts/voices/${encodeURIComponent(voiceId)}/repair-audio${query}`, {
     method: "POST"
   });
   if (!response.ok) {
@@ -300,6 +309,58 @@ export async function repairVoiceAudio(voiceId: string): Promise<VoiceAudioRepai
     throw new Error(payload?.detail ?? `Failed to repair voice audio: ${response.status}`);
   }
   return response.json();
+}
+
+export async function fetchVocalCleanCapabilities(): Promise<VocalCleanCapabilities> {
+  const response = await fetchWithTimeout(`${getApiBase()}/v1/tts/voices/clean-capabilities`, undefined, 10_000);
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
+    throw new Error(payload?.detail ?? `无法读取人声净化能力状态：${response.status}`);
+  }
+  return response.json();
+}
+
+export async function cleanVocalSample(request: CleanSampleRequest): Promise<CleanSampleResult> {
+  const response = await fetchWithTimeout(
+    `${getApiBase()}/v1/tts/voices/clean-sample`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request)
+    },
+    360_000
+  );
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
+    throw new Error(payload?.detail ?? `提取干净人声失败：${response.status}`);
+  }
+  return response.json();
+}
+
+export async function cleanVoiceReference(
+  voiceId: string,
+  referenceId: string,
+  request: CleanVoiceReferenceRequest
+): Promise<CleanVoiceReferenceResult> {
+  const response = await fetchWithTimeout(
+    `${getApiBase()}/v1/tts/voices/${encodeURIComponent(voiceId)}/references/${encodeURIComponent(referenceId)}/clean`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request)
+    },
+    360_000
+  );
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
+    throw new Error(payload?.detail ?? `提取干净人声失败：${response.status}`);
+  }
+  return response.json();
+}
+
+export function toVoiceReferenceAudioUrl(voiceId: string, referenceId: string, cacheKey?: string | number): string {
+  const base = `${getApiBase()}/v1/tts/voices/${encodeURIComponent(voiceId)}/references/${encodeURIComponent(referenceId)}/audio`;
+  return cacheKey !== undefined ? `${base}?v=${encodeURIComponent(String(cacheKey))}` : base;
 }
 
 export async function recognizeVoiceReference(voiceId: string): Promise<{ voice_id: string; text: string }> {

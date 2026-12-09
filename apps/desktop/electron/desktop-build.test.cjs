@@ -22,3 +22,12 @@ test("desktop package bundles the FFmpeg executable used by Doubao AAC conversio
   assert.equal(resource.from, "node_modules/ffmpeg-static/ffmpeg.exe");
   assert.ok(fs.existsSync(path.join(desktopRoot, resource.from)));
 });
+
+test("desktop package configures an existing Windows multi-resolution app icon", () => {
+  const desktopRoot = path.resolve(__dirname, "..");
+  const manifest = JSON.parse(fs.readFileSync(path.join(desktopRoot, "package.json"), "utf-8"));
+  const configuredIcon = manifest.build?.win?.icon;
+
+  assert.equal(configuredIcon, "icon.ico");
+  assert.ok(fs.existsSync(path.join(desktopRoot, "build", configuredIcon)));
+});

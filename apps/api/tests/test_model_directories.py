@@ -11,16 +11,16 @@ def test_model_directories_returns_known_model_roots(tmp_path: Path, monkeypatch
     settings_file = tmp_path / "settings.json"
     index_root = tmp_path / "IndexTTS2"
     vox_root = tmp_path / "VoxCPM2"
-    gptsovits_root = tmp_path / "GPT-SoVITS"
+    breeze_root = tmp_path / "Breeze-TTS-2"
     output_dir = tmp_path / "outputs"
     index_root.mkdir()
-    gptsovits_root.mkdir()
+    breeze_root.mkdir()
     output_dir.mkdir()
     monkeypatch.setenv("OPEN_TTS_SETTINGS_FILE", str(settings_file))
     monkeypatch.setenv("OPEN_TTS_OUTPUT_DIR", str(output_dir))
     monkeypatch.setenv("OPEN_TTS_INDEXTTS2_ROOT", str(index_root))
     monkeypatch.setenv("OPEN_TTS_VOXCPM2_ROOT", str(vox_root))
-    monkeypatch.setenv("OPEN_TTS_GPTSOVITS_ROOT", str(gptsovits_root))
+    monkeypatch.setenv("OPEN_TTS_BREEZE_TTS2_ROOT", str(breeze_root))
     get_settings.cache_clear()
     client = TestClient(create_app())
 
@@ -33,25 +33,25 @@ def test_model_directories_returns_known_model_roots(tmp_path: Path, monkeypatch
     assert directories["indextts2"]["exists"] is True
     assert directories["voxcpm2"]["path"] == str(vox_root)
     assert directories["voxcpm2"]["exists"] is False
-    assert directories["gptsovits"]["path"] == str(gptsovits_root)
-    assert directories["gptsovits"]["exists"] is True
+    assert directories["breeze_tts2"]["path"] == str(breeze_root)
+    assert directories["breeze_tts2"]["exists"] is True
     assert directories["outputs"]["path"] == str(output_dir)
     assert directories["outputs"]["exists"] is True
 
 
 def test_model_directories_use_active_model_instance_paths(tmp_path: Path, monkeypatch):
     settings_file = tmp_path / "settings.json"
-    old_gptsovits_root = tmp_path / "old-gptsovits"
-    stable_gptsovits_root = tmp_path / "stable-gptsovits"
-    old_gptsovits_root.mkdir()
-    stable_gptsovits_root.mkdir()
+    old_breeze_root = tmp_path / "old-breeze"
+    stable_breeze_root = tmp_path / "stable-breeze"
+    old_breeze_root.mkdir()
+    stable_breeze_root.mkdir()
     monkeypatch.setenv("OPEN_TTS_SETTINGS_FILE", str(settings_file))
-    monkeypatch.setenv("OPEN_TTS_GPTSOVITS_ROOT", str(old_gptsovits_root))
+    monkeypatch.setenv("OPEN_TTS_BREEZE_TTS2_ROOT", str(old_breeze_root))
     get_settings.cache_clear()
     client = TestClient(create_app())
     update_response = client.patch(
-        "/v1/model-instances/gptsovits",
-        json={"root_path": str(stable_gptsovits_root)},
+        "/v1/model-instances/breeze_tts2",
+        json={"root_path": str(stable_breeze_root)},
     )
     assert update_response.status_code == 200
 
@@ -59,8 +59,8 @@ def test_model_directories_use_active_model_instance_paths(tmp_path: Path, monke
 
     assert response.status_code == 200
     directories = {item["id"]: item for item in response.json()["directories"]}
-    assert directories["gptsovits"]["path"] == str(stable_gptsovits_root)
-    assert directories["gptsovits"]["exists"] is True
+    assert directories["breeze_tts2"]["path"] == str(stable_breeze_root)
+    assert directories["breeze_tts2"]["exists"] is True
 
 
 def test_settings_endpoint_persists_voxcpm2_directory(tmp_path: Path, monkeypatch):
@@ -85,9 +85,9 @@ def test_settings_endpoint_persists_voxcpm2_directory(tmp_path: Path, monkeypatc
     assert get_settings().voxcpm2_root == vox_root
 
 
-def test_settings_endpoint_persists_gptsovits_directory(tmp_path: Path, monkeypatch):
+def test_settings_endpoint_persists_breeze_tts2_directory(tmp_path: Path, monkeypatch):
     settings_file = tmp_path / "settings.json"
-    gptsovits_root = tmp_path / "GPT-SoVITS"
+    breeze_root = tmp_path / "Breeze-TTS-2"
     monkeypatch.setenv("OPEN_TTS_SETTINGS_FILE", str(settings_file))
     get_settings.cache_clear()
     client = TestClient(create_app())
@@ -95,16 +95,16 @@ def test_settings_endpoint_persists_gptsovits_directory(tmp_path: Path, monkeypa
     response = client.patch(
         "/v1/settings",
         json={
-            "gptsovits_root": str(gptsovits_root),
-            "gptsovits_api_port": 9890,
+            "breeze_tts2_root": str(breeze_root),
+            "breeze_tts2_api_port": 8016,
         },
     )
 
     assert response.status_code == 200
     body = response.json()
-    assert body["gptsovits_root"] == str(gptsovits_root)
-    assert body["gptsovits_api_port"] == 9890
-    assert get_settings().gptsovits_root == gptsovits_root
+    assert body["breeze_tts2_root"] == str(breeze_root)
+    assert body["breeze_tts2_api_port"] == 8016
+    assert get_settings().breeze_tts2_root == breeze_root
 
 
 def test_managed_storage_layout_keeps_outputs_and_models_under_one_root(tmp_path: Path, monkeypatch):

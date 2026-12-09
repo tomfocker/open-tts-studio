@@ -6,6 +6,7 @@ import type {
   AppTheme,
   DrawCandidate,
   DrawSession,
+  ModelWarmupState,
   VoiceAvatar,
   VoicePreset
 } from "../app-types";
@@ -28,6 +29,8 @@ export type VinylStageHeroProps = {
   isDoubao: boolean;
   modelId: string;
   modelDisplayName: string;
+  isModelLoaded?: boolean;
+  modelWarmupState?: ModelWarmupState | null;
   cloneMode: string;
   selectedVoice?: VoicePreset;
   voiceAvatars: Record<string, VoiceAvatar>;
@@ -59,8 +62,7 @@ function modelWatermarkText(modelId: string, displayName: string): string {
   if (modelId === "breeze_tts2") return "BREEZE 02";
   if (modelId === "voxcpm2") return "VOXCPM 02";
   if (modelId === "indextts2") return "INDEX 2.5";
-  if (modelId === "gpt_sovits") return "SOVITS V2";
-  if (modelId === "doubao_web") return "CLOUD TTS";
+  if (modelId === "doubao-web" || modelId === "doubao_web") return "CLOUD TTS";
   return displayName.toUpperCase().slice(0, 12);
 }
 
@@ -72,6 +74,8 @@ export function VinylStageHero({
   isDoubao,
   modelId,
   modelDisplayName,
+  isModelLoaded = false,
+  modelWarmupState = null,
   cloneMode,
   selectedVoice,
   voiceAvatars,
@@ -95,6 +99,9 @@ export function VinylStageHero({
   const aura = voiceAvatarAuraFor(selectedVoice, voiceAvatars);
   const avatarStyle = selectedVoice ? voiceAvatarStyle(selectedVoice, voiceAvatars) : undefined;
   const watermark = modelWatermarkText(modelId, modelDisplayName);
+  const isWarmingModel = !isDoubao
+    && modelWarmupState?.modelId === modelId
+    && (modelWarmupState.status === "warming" || modelWarmupState.status === "waiting");
   const showRing = !loading && drawCandidates.length === 0;
 
   useEffect(() => {
@@ -351,11 +358,16 @@ export function VinylStageHero({
 
           <div className="vinylDioramaInfo">
             <div className="vinylPillRow">
-              <span className="vinylPillGrad">
-                {result
+              <span className="vinylPillGrad" role={isWarmingModel ? "status" : undefined} aria-live={isWarmingModel ? "polite" : undefined}>
+                {isWarmingModel ? (
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                    <Loader2 className="spin" size={12} />
+                    <span>PREWARMING · 正在预热显存</span>
+                  </span>
+                ) : result
                   ? "✓ 合成完成 · 已载入波形"
                   : canGenerate
-                    ? "ON STAGE · 准备就绪"
+                    ? (isModelLoaded && !isDoubao ? "ON STAGE · 已热驻留" : "ON STAGE · 准备就绪")
                     : !selectedVoice && !isDoubao && cloneMode !== "音色设计" && cloneMode !== "文本生成"
                       ? "ON STAGE · 请先选角"
                       : "ON STAGE · 角色已登台"}
@@ -373,7 +385,11 @@ export function VinylStageHero({
               </small>
             </h2>
 
-            {result ? (
+            {isWarmingModel ? (
+              <p className="vinylDioramaSub">
+                {modelWarmupState?.message ?? `${modelDisplayName} 正在加载权重到显存，预热完成后即可秒进推理。`}
+              </p>
+            ) : result ? (
               <p className="vinylDioramaSub">
                 点击下方播控台随时试听、拖动波形定位，或一键收藏到角色音色库。
               </p>
@@ -395,9 +411,9 @@ export function VinylStageHero({
                   <CheckCircle2 size={13} strokeWidth={2.1} />
                   <span>文本：{inputLength > 0 ? `${inputLength} 字` : "待输入"}</span>
                 </span>
-                <span className={canGenerate ? "vinylReadyChip ready" : "vinylReadyChip"}>
+                <span className={isModelLoaded || canGenerate ? "vinylReadyChip ready" : "vinylReadyChip"}>
                   <CheckCircle2 size={13} strokeWidth={2.1} />
-                  <span>引擎：{modelDisplayName}</span>
+                  <span>引擎：{modelDisplayName}{isModelLoaded && !isDoubao ? " · 已热驻留" : ""}</span>
                 </span>
               </div>
             )}

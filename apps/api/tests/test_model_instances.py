@@ -22,9 +22,6 @@ def test_default_model_instances_are_created_from_settings(tmp_path: Path):
         voxcpm2_root=tmp_path / "VoxCPM2",
         voxcpm2_api_host="127.0.0.1",
         voxcpm2_api_port=8000,
-        gptsovits_root=tmp_path / "GPT-SoVITS",
-        gptsovits_api_host="127.0.0.1",
-        gptsovits_api_port=9880,
         breeze_tts2_root=tmp_path / "Breeze-TTS-2",
         breeze_tts2_api_host="127.0.0.1",
         breeze_tts2_api_port=8006,
@@ -33,15 +30,13 @@ def test_default_model_instances_are_created_from_settings(tmp_path: Path):
     instances = build_default_model_instances(settings)
     by_id = {instance.model_id: instance for instance in instances}
 
-    assert set(by_id) == {"indextts2", "voxcpm2", "gptsovits", "breeze_tts2"}
+    assert set(by_id) == {"indextts2", "voxcpm2", "breeze_tts2"}
     assert by_id["indextts2"].runtime_type == RuntimeType.worker_lazy_pack
     assert by_id["indextts2"].root_path == tmp_path / "IndexTTS2"
     assert by_id["voxcpm2"].runtime_type == RuntimeType.lazy_pack_api
     assert by_id["voxcpm2"].api_host == "127.0.0.1"
     assert by_id["voxcpm2"].api_port == 8000
-    assert by_id["gptsovits"].runtime_type == RuntimeType.lazy_pack_api
-    assert by_id["gptsovits"].api_port == 9880
-    assert by_id["gptsovits"].status == ModelInstanceStatus.untested
+    assert by_id["voxcpm2"].status == ModelInstanceStatus.untested
     assert by_id["breeze_tts2"].runtime_type == RuntimeType.lazy_pack_api
     assert by_id["breeze_tts2"].api_port == 8006
     assert by_id["breeze_tts2"].root_path == tmp_path / "Breeze-TTS-2"
@@ -70,20 +65,19 @@ def test_model_instance_updates_override_defaults(tmp_path: Path):
     assert by_id["indextts2"].last_error == "manually disabled"
 
 
-def test_gptsovits_health_check_passes_for_complete_lazy_pack(tmp_path: Path):
-    root = tmp_path / "GPT-SoVITS"
-    (root / "runtime").mkdir(parents=True)
-    (root / "runtime" / "python.exe").write_text("python", encoding="utf-8")
-    (root / "api_v2.py").write_text("api", encoding="utf-8")
-    (root / "GPT_SoVITS" / "configs").mkdir(parents=True)
-    (root / "GPT_SoVITS" / "configs" / "tts_infer.yaml").write_text("config", encoding="utf-8")
+def test_voxcpm2_health_check_passes_for_complete_lazy_pack(tmp_path: Path):
+    root = tmp_path / "VoxCPM2"
+    (root / "MWAI").mkdir(parents=True)
+    (root / "MWAI" / "python.exe").write_text("python", encoding="utf-8")
+    (root / "api.py").write_text("api", encoding="utf-8")
+    (root / "models").mkdir(parents=True)
     profile = ModelInstanceProfile(
-        model_id="gptsovits",
-        display_name="GPT-SoVITS",
+        model_id="voxcpm2",
+        display_name="VoxCPM2",
         runtime_type=RuntimeType.lazy_pack_api,
         root_path=root,
         api_host="127.0.0.1",
-        api_port=9880,
+        api_port=8000,
     )
 
     result = check_model_instance(profile)
@@ -94,26 +88,26 @@ def test_gptsovits_health_check_passes_for_complete_lazy_pack(tmp_path: Path):
         "root": True,
         "python": True,
         "entrypoint": True,
-        "config": True,
+        "models": True,
     }
 
 
-def test_gptsovits_health_check_reports_missing_python(tmp_path: Path):
-    root = tmp_path / "GPT-SoVITS"
+def test_voxcpm2_health_check_reports_missing_python(tmp_path: Path):
+    root = tmp_path / "VoxCPM2"
     root.mkdir()
     profile = ModelInstanceProfile(
-        model_id="gptsovits",
-        display_name="GPT-SoVITS",
+        model_id="voxcpm2",
+        display_name="VoxCPM2",
         runtime_type=RuntimeType.lazy_pack_api,
         root_path=root,
         api_host="127.0.0.1",
-        api_port=9880,
+        api_port=8000,
     )
 
     result = check_model_instance(profile)
 
     assert result.status == ModelInstanceStatus.broken
-    assert "runtime" in result.repair_hint
+    assert "Python" in result.repair_hint
     assert {check.id: check.passed for check in result.checks}["python"] is False
 
 
@@ -137,7 +131,6 @@ def make_model_instance_client(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("OPEN_TTS_SETTINGS_FILE", str(settings_file))
     monkeypatch.setenv("OPEN_TTS_INDEXTTS2_ROOT", str(tmp_path / "IndexTTS2"))
     monkeypatch.setenv("OPEN_TTS_VOXCPM2_ROOT", str(tmp_path / "VoxCPM2"))
-    monkeypatch.setenv("OPEN_TTS_GPTSOVITS_ROOT", str(tmp_path / "GPT-SoVITS"))
     monkeypatch.setenv("OPEN_TTS_BREEZE_TTS2_ROOT", str(tmp_path / "Breeze-TTS-2"))
     get_settings.cache_clear()
     return TestClient(create_app()), settings_file
@@ -150,52 +143,52 @@ def test_model_instances_endpoint_lists_profiles(tmp_path: Path, monkeypatch):
 
     assert response.status_code == 200
     body = response.json()
-    assert {item["model_id"] for item in body["instances"]} == {"indextts2", "voxcpm2", "gptsovits", "breeze_tts2"}
+    assert {item["model_id"] for item in body["instances"]} == {"indextts2", "voxcpm2", "breeze_tts2"}
     assert body["instances"][0]["status"] == "untested"
 
 
 def test_model_instance_patch_persists_profile(tmp_path: Path, monkeypatch):
     client, settings_file = make_model_instance_client(tmp_path, monkeypatch)
-    stable_root = tmp_path / "stable-gptsovits"
+    stable_root = tmp_path / "stable-voxcpm2"
 
     response = client.patch(
-        "/v1/model-instances/gptsovits",
+        "/v1/model-instances/voxcpm2",
         json={
             "root_path": str(stable_root),
             "api_host": "127.0.0.1",
-            "api_port": 9891,
+            "api_port": 8011,
             "enabled": True,
         },
     )
 
     assert response.status_code == 200
     body = response.json()
-    assert body["model_id"] == "gptsovits"
+    assert body["model_id"] == "voxcpm2"
     assert body["root_path"] == str(stable_root)
-    assert body["api_port"] == 9891
+    assert body["api_port"] == 8011
     assert settings_file.exists()
-    assert get_settings().model_instances["gptsovits"]["root_path"] == str(stable_root)
+    assert get_settings().model_instances["voxcpm2"]["root_path"] == str(stable_root)
 
 
 def test_model_instance_patch_persists_package_notes(tmp_path: Path, monkeypatch):
     client, _ = make_model_instance_client(tmp_path, monkeypatch)
 
     response = client.patch(
-        "/v1/model-instances/gptsovits",
+        "/v1/model-instances/voxcpm2",
         json={
-            "package_label": "GPT-SoVITS v2pro 20250604",
+            "package_label": "VoxCPM2 managed stable",
             "user_note": "当前稳定包，先不要替换。",
         },
     )
 
     assert response.status_code == 200
     body = response.json()
-    assert body["package_label"] == "GPT-SoVITS v2pro 20250604"
+    assert body["package_label"] == "VoxCPM2 managed stable"
     assert body["user_note"] == "当前稳定包，先不要替换。"
-    assert get_settings().model_instances["gptsovits"]["package_label"] == "GPT-SoVITS v2pro 20250604"
+    assert get_settings().model_instances["voxcpm2"]["package_label"] == "VoxCPM2 managed stable"
 
     clear_response = client.patch(
-        "/v1/model-instances/gptsovits",
+        "/v1/model-instances/voxcpm2",
         json={"package_label": None, "user_note": None},
     )
 
@@ -207,14 +200,13 @@ def test_model_instance_patch_persists_package_notes(tmp_path: Path, monkeypatch
 
 def test_model_instance_check_updates_status(tmp_path: Path, monkeypatch):
     client, _ = make_model_instance_client(tmp_path, monkeypatch)
-    root = tmp_path / "GPT-SoVITS"
-    (root / "runtime").mkdir(parents=True)
-    (root / "runtime" / "python.exe").write_text("python", encoding="utf-8")
-    (root / "api_v2.py").write_text("api", encoding="utf-8")
-    (root / "GPT_SoVITS" / "configs").mkdir(parents=True)
-    (root / "GPT_SoVITS" / "configs" / "tts_infer.yaml").write_text("config", encoding="utf-8")
+    root = tmp_path / "VoxCPM2"
+    (root / "MWAI").mkdir(parents=True)
+    (root / "MWAI" / "python.exe").write_text("python", encoding="utf-8")
+    (root / "api.py").write_text("api", encoding="utf-8")
+    (root / "models").mkdir(parents=True)
 
-    response = client.post("/v1/model-instances/gptsovits/check")
+    response = client.post("/v1/model-instances/voxcpm2/check")
 
     assert response.status_code == 200
     body = response.json()
@@ -224,13 +216,13 @@ def test_model_instance_check_updates_status(tmp_path: Path, monkeypatch):
 
 def test_model_instance_check_records_recent_health_history(tmp_path: Path, monkeypatch):
     client, _ = make_model_instance_client(tmp_path, monkeypatch)
-    root = tmp_path / "GPT-SoVITS"
+    root = tmp_path / "VoxCPM2"
     root.mkdir()
 
-    response = client.post("/v1/model-instances/gptsovits/check")
+    response = client.post("/v1/model-instances/voxcpm2/check")
 
     assert response.status_code == 200
-    instance_response = client.get("/v1/model-instances/gptsovits")
+    instance_response = client.get("/v1/model-instances/voxcpm2")
     body = instance_response.json()
     assert body["status"] == "broken"
     assert len(body["health_history"]) == 1
@@ -238,21 +230,21 @@ def test_model_instance_check_records_recent_health_history(tmp_path: Path, monk
     assert "python" in body["health_history"][0]["failed_check_ids"]
 
 
-def test_apply_gptsovits_profile_to_settings(tmp_path: Path):
-    settings = Settings(gptsovits_root=tmp_path / "old", gptsovits_api_port=9880)
+def test_apply_voxcpm2_profile_to_settings(tmp_path: Path):
+    settings = Settings(voxcpm2_root=tmp_path / "old", voxcpm2_api_port=8000)
     profile = ModelInstanceProfile(
-        model_id="gptsovits",
-        display_name="GPT-SoVITS",
+        model_id="voxcpm2",
+        display_name="VoxCPM2",
         runtime_type=RuntimeType.lazy_pack_api,
         root_path=tmp_path / "stable",
         api_host="127.0.0.1",
-        api_port=9892,
+        api_port=8012,
     )
 
     resolved = apply_model_instance_to_settings(settings, profile)
 
-    assert resolved.gptsovits_root == tmp_path / "stable"
-    assert resolved.gptsovits_api_port == 9892
+    assert resolved.voxcpm2_root == tmp_path / "stable"
+    assert resolved.voxcpm2_api_port == 8012
 
 
 def test_apply_breeze_tts2_profile_and_health_check(tmp_path: Path):

@@ -261,6 +261,12 @@ async function createWindow() {
   const frontendTarget = await chooseFrontendTarget(paths, {
     preferDevServer: process.env.OPEN_TTS_DESKTOP_FORCE_DIST === "1" ? false : !app.isPackaged
   });
+  const windowIconCandidates = [
+    path.join(__dirname, "..", "build", "icon.ico"),
+    path.join(__dirname, "..", "dist", "app-icon.png"),
+    path.join(__dirname, "..", "public", "app-icon.png")
+  ];
+  const windowIconPath = windowIconCandidates.find((candidate) => fsSync.existsSync(candidate));
   mainWindow = new BrowserWindow({
     width: initialWindowState?.width ?? defaultWindowBounds.width,
     height: initialWindowState?.height ?? defaultWindowBounds.height,
@@ -269,6 +275,7 @@ async function createWindow() {
     ...(initialWindowState?.x !== undefined && initialWindowState?.y !== undefined
       ? { x: initialWindowState.x, y: initialWindowState.y }
       : {}),
+    ...(windowIconPath ? { icon: windowIconPath } : {}),
     show: false,
     title: "OpenTTS Studio",
     frame: false,
@@ -541,13 +548,69 @@ ipcMain.handle("bilibili-sampler:extract-history-sample", async (_event, history
   if (!entry || !fsSync.existsSync(entry.videoPath)) {
     return { success: false, error: "原始视频文件已不存在，无法提取片段" };
   }
-  return bilibiliSamplerService.extractLocalSample({
+  const clipsDirectory = path.join(paths.dataRoot, "bilibili", "clips");
+  const result = await bilibiliSamplerService.extractLocalSample({
     inputPath: entry.videoPath,
     startSeconds: payload?.startSeconds,
     endSeconds: payload?.endSeconds,
     sampleName: payload?.sampleName,
-    outputDirectory: resolveBilibiliOutputDirectory(paths)
+    preserveStereo: Boolean(payload?.preserveStereo),
+    sampleRate: payload?.sampleRate,
+    outputDirectory: clipsDirectory
   });
+  if (result.success && result.data?.audioPath) {
+    result.data.previewUrl = localMediaRegistry.register(result.data.audioPath);
+  }
+  return result;
+});
+
+ipcMain.handle("bilibili-sampler:import-local-media", async () => {
+  const result = await dialog.showOpenDialog({
+    title: "选择本地视频或音频",
+    properties: ["openFile"],
+    filters: [
+      {
+        name: "视频与音频文件",
+        extensions: ["mp4", "mkv", "mov", "webm", "m4v", "avi", "wav", "mp3", "m4a", "flac", "ogg", "aac", "opus"]
+      }
+    ]
+  });
+  if (result.canceled || !result.filePaths?.[0]) {
+    return { success: true, data: null };
+  }
+  const targetPath = result.filePaths[0];
+  if (!fsSync.existsSync(targetPath)) {
+    return { success: false, error: "所选本地文件不存在" };
+  }
+  const baseTitle = path.basename(targetPath, path.extname(targetPath));
+  const entry = await bilibiliSamplerService.recordVideoHistory({
+    videoPath: targetPath,
+    title: baseTitle,
+    itemTitle: path.extname(targetPath).replace(/^\./, "").toUpperCase() || "本地媒体",
+    videoQuality: null,
+    source: "local"
+  });
+  return {
+    success: true,
+    data: {
+      ...bilibiliSamplerService.toPublicVideoHistoryEntry(entry),
+      exists: true,
+      previewUrl: localMediaRegistry.register(entry.videoPath)
+    }
+  };
+});
+
+ipcMain.handle("bilibili-sampler:reveal-history-item", async (_event, historyId) => {
+  const entry = bilibiliSamplerService.getVideoHistoryEntry(historyId);
+  if (!entry || !fsSync.existsSync(entry.videoPath)) {
+    return { success: false, error: "本地媒体文件已不存在" };
+  }
+  try {
+    await revealLocalItem(entry.videoPath, shell);
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : "无法在资源管理器中显示文件" };
+  }
 });
 
 ipcMain.handle("bilibili-sampler:stage-transcription", async (_event, historyId) => {

@@ -61,7 +61,7 @@ def test_speech_endpoint_rejects_parameters_not_exposed_by_the_adapter():
     assert "不支持参数：emotion" in response.json()["detail"]
 
 
-def test_speech_endpoint_rejects_gptsovits_without_reference_audio_before_starting_service():
+def test_speech_endpoint_rejects_retired_gptsovits_model():
     client = TestClient(app)
 
     response = client.post(
@@ -69,8 +69,8 @@ def test_speech_endpoint_rejects_gptsovits_without_reference_audio_before_starti
         json={"model": "gptsovits", "input": "hello"},
     )
 
-    assert response.status_code == 400
-    assert "必须提供 reference_audio" in response.json()["detail"]
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Unknown model: gptsovits"
 
 
 def test_speech_endpoint_rejects_formats_not_implemented_by_the_local_backend():

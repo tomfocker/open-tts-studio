@@ -45,7 +45,7 @@ def _make_settings(tmp_path: Path) -> Settings:
         task_log_dir=tmp_path / "logs" / "tasks",
         voxcpm2_root=tmp_path / "models" / "VoxCPM2",
         indextts2_root=tmp_path / "models" / "IndexTTS2",
-        gptsovits_root=tmp_path / "models" / "GPT-SoVITS",
+        breeze_tts2_root=tmp_path / "models" / "Breeze-TTS-2",
     )
 
 
@@ -124,9 +124,9 @@ def test_legacy_pack_protection_and_non_installable_guard(tmp_path: Path):
     with pytest.raises(ProvisionError, match="懒人包"):
         runner.enqueue(ProvisionJobRequest(model_id="indextts2", target_dir=str(legacy_idx_dir)))
 
-    # Non-installable Phase C model is refused cleanly.
-    with pytest.raises(ProvisionError, match="Phase C"):
-        runner.enqueue(ProvisionJobRequest(model_id="gptsovits"))
+    # Unknown / retired model id is refused cleanly.
+    with pytest.raises(ProvisionError, match="未知模型"):
+        runner.enqueue(ProvisionJobRequest(model_id="unknown-model"))
 
 
 def test_provision_runner_end_to_end_install_activate_and_smoke_test(tmp_path: Path, monkeypatch):
@@ -422,11 +422,11 @@ def test_provisioning_rest_and_mcp_endpoints(tmp_path: Path, monkeypatch):
         cat_resp = client.get("/v1/model-provisioning/catalog")
         assert cat_resp.status_code == 200
         by_id = {item["model_id"]: item for item in cat_resp.json()}
+        assert set(by_id) == {"voxcpm2", "indextts2", "breeze_tts2"}
         assert by_id["voxcpm2"]["installable"] is True
         assert by_id["indextts2"]["installable"] is True
         assert by_id["breeze_tts2"]["installable"] is True
         assert by_id["breeze_tts2"]["requires_cuda"] is True
-        assert by_id["gptsovits"]["installable"] is False
 
         # REST create -> get -> cancel -> retry
         created = client.post(

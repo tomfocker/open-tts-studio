@@ -32,8 +32,12 @@ const DEFAULT_CHANNELS = 1;
 const OUTPUT_TITLE_MAX_LENGTH = 48;
 
 const BILIBILI_VIDEO_REGEX = /\/video\/(BV[0-9A-Za-z]+)/i;
+const BILIBILI_BARE_BVID_REGEX = /\b(BV[0-9A-Za-z]{10})\b/i;
 const BILIBILI_BANGUMI_EP_REGEX = /\/bangumi\/play\/(ep\d+)/i;
 const BILIBILI_BANGUMI_SS_REGEX = /\/bangumi\/play\/(ss\d+)/i;
+const BILIBILI_URL_EXTRACT_REGEX = /(https?:\/\/[^\s"'<>]+)/i;
+const BILIBILI_SHORT_HOSTS = new Set(["b23.tv", "bili2233.cn"]);
+const LOCAL_AUDIO_EXTENSIONS = new Set([".wav", ".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus"]);
 
 function clone(value) {
   return JSON.parse(JSON.stringify(value));
@@ -72,13 +76,25 @@ function normalizeSeconds(value) {
   return numberValue;
 }
 
-function parseBilibiliHost(rawInput) {
+function extractCandidateUrlText(rawInput) {
   const trimmed = String(rawInput ?? "").trim();
   if (!trimmed) {
     return null;
   }
+  const urlMatch = trimmed.match(BILIBILI_URL_EXTRACT_REGEX);
+  if (urlMatch?.[1]) {
+    return urlMatch[1].replace(/[),.;!?，。；！？】》」』]+$/u, "");
+  }
+  return trimmed;
+}
 
-  const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+function parseBilibiliHost(rawInput) {
+  const candidate = extractCandidateUrlText(rawInput);
+  if (!candidate) {
+    return null;
+  }
+
+  const withProtocol = /^https?:\/\//i.test(candidate) ? candidate : `https://${candidate}`;
   try {
     return new URL(withProtocol);
   } catch {
@@ -88,6 +104,19 @@ function parseBilibiliHost(rawInput) {
 
 function isRealBilibiliHost(hostname) {
   return hostname === "bilibili.com" || hostname.endsWith(".bilibili.com");
+}
+
+function isShortBilibiliHost(hostname) {
+  const lowered = String(hostname ?? "").toLowerCase();
+  return BILIBILI_SHORT_HOSTS.has(lowered);
+}
+
+function extractShortBilibiliUrl(rawInput) {
+  const url = parseBilibiliHost(rawInput);
+  if (!url || !isShortBilibiliHost(url.hostname)) {
+    return null;
+  }
+  return url.toString();
 }
 
 function createPageItem(page, title) {
@@ -127,47 +156,69 @@ function createSeasonItem(seasonId, title) {
 }
 
 function parseBilibiliLink(input) {
-  const url = parseBilibiliHost(input);
-  if (!url || !isRealBilibiliHost(url.hostname)) {
+  const trimmed = String(input ?? "").trim();
+  if (!trimmed) {
     return null;
   }
 
-  const videoMatch = url.pathname.match(BILIBILI_VIDEO_REGEX);
-  if (videoMatch?.[1]) {
-    const page = normalizePositiveInteger(url.searchParams.get("p"), 1);
-    return {
-      kind: "video",
-      bvid: videoMatch[1],
-      page,
-      title: null,
-      coverUrl: null,
-      items: [createPageItem(page)],
-      selectedItemId: `page:${page}`
-    };
+  const url = parseBilibiliHost(trimmed);
+  if (url && isRealBilibiliHost(url.hostname)) {
+    const videoMatch = url.pathname.match(BILIBILI_VIDEO_REGEX);
+    if (videoMatch?.[1]) {
+      const page = normalizePositiveInteger(url.searchParams.get("p"), 1);
+      return {
+        kind: "video",
+        bvid: videoMatch[1],
+        page,
+        title: null,
+        coverUrl: null,
+        items: [createPageItem(page)],
+        selectedItemId: `page:${page}`
+      };
+    }
+
+    const episodeMatch = url.pathname.match(BILIBILI_BANGUMI_EP_REGEX);
+    if (episodeMatch?.[1]) {
+      return {
+        kind: "episode",
+        epId: episodeMatch[1],
+        title: null,
+        coverUrl: null,
+        items: [createEpisodeItem(episodeMatch[1])],
+        selectedItemId: `episode:${episodeMatch[1]}`
+      };
+    }
+
+    const seasonMatch = url.pathname.match(BILIBILI_BANGUMI_SS_REGEX);
+    if (seasonMatch?.[1]) {
+      return {
+        kind: "season",
+        seasonId: seasonMatch[1],
+        title: null,
+        coverUrl: null,
+        items: [createSeasonItem(seasonMatch[1])],
+        selectedItemId: `season:${seasonMatch[1]}`
+      };
+    }
+
+    return null;
   }
 
-  const episodeMatch = url.pathname.match(BILIBILI_BANGUMI_EP_REGEX);
-  if (episodeMatch?.[1]) {
-    return {
-      kind: "episode",
-      epId: episodeMatch[1],
-      title: null,
-      coverUrl: null,
-      items: [createEpisodeItem(episodeMatch[1])],
-      selectedItemId: `episode:${episodeMatch[1]}`
-    };
-  }
-
-  const seasonMatch = url.pathname.match(BILIBILI_BANGUMI_SS_REGEX);
-  if (seasonMatch?.[1]) {
-    return {
-      kind: "season",
-      seasonId: seasonMatch[1],
-      title: null,
-      coverUrl: null,
-      items: [createSeasonItem(seasonMatch[1])],
-      selectedItemId: `season:${seasonMatch[1]}`
-    };
+  // Accept a bare BV id (e.g. pasted from a Bilibili page or share snippet),
+  // while still rejecting arbitrary non-Bilibili URLs.
+  if (!/^https?:\/\//i.test(trimmed) && !/[./]/.test(trimmed)) {
+    const bvidMatch = trimmed.match(BILIBILI_BARE_BVID_REGEX);
+    if (bvidMatch?.[1]) {
+      return {
+        kind: "video",
+        bvid: bvidMatch[1],
+        page: 1,
+        title: null,
+        coverUrl: null,
+        items: [createPageItem(1)],
+        selectedItemId: "page:1"
+      };
+    }
   }
 
   return null;
@@ -370,27 +421,40 @@ function summarizeFfmpegStderr(value) {
 
 function readWavMetadata(pathToWav, fsImpl = fs) {
   const buffer = fsImpl.readFileSync(pathToWav);
-  if (!Buffer.isBuffer(buffer) || buffer.length < 44 || buffer.toString("ascii", 0, 4) !== "RIFF") {
+  if (
+    !Buffer.isBuffer(buffer) ||
+    buffer.length < 44 ||
+    buffer.toString("ascii", 0, 4) !== "RIFF" ||
+    buffer.toString("ascii", 8, 12) !== "WAVE"
+  ) {
     return {
       sampleRate: DEFAULT_SAMPLE_RATE,
       durationSeconds: 0
     };
   }
-  const channels = buffer.readUInt16LE(22);
-  const sampleRate = buffer.readUInt32LE(24);
-  const bitsPerSample = buffer.readUInt16LE(34);
-  let dataOffset = 36;
+  let channels = 0;
+  let sampleRate = DEFAULT_SAMPLE_RATE;
+  let byteRate = 0;
+  let bitsPerSample = 0;
   let dataSize = 0;
-  while (dataOffset + 8 <= buffer.length) {
-    const chunkId = buffer.toString("ascii", dataOffset, dataOffset + 4);
-    const chunkSize = buffer.readUInt32LE(dataOffset + 4);
-    if (chunkId === "data") {
-      dataSize = chunkSize;
+  let offset = 12;
+  while (offset + 8 <= buffer.length) {
+    const chunkId = buffer.toString("ascii", offset, offset + 4);
+    const chunkSize = buffer.readUInt32LE(offset + 4);
+    const chunkDataStart = offset + 8;
+    if (chunkId === "fmt " && chunkDataStart + 16 <= buffer.length) {
+      channels = buffer.readUInt16LE(chunkDataStart + 2);
+      sampleRate = buffer.readUInt32LE(chunkDataStart + 4) || DEFAULT_SAMPLE_RATE;
+      byteRate = buffer.readUInt32LE(chunkDataStart + 8);
+      bitsPerSample = buffer.readUInt16LE(chunkDataStart + 14);
+    } else if (chunkId === "data") {
+      dataSize = Math.min(chunkSize, Math.max(0, buffer.length - chunkDataStart));
       break;
     }
-    dataOffset += 8 + chunkSize;
+    // RIFF chunks are word-aligned (padded with 1 byte when chunkSize is odd).
+    offset = chunkDataStart + chunkSize + (chunkSize % 2);
   }
-  const bytesPerSecond = sampleRate * channels * (bitsPerSample / 8);
+  const bytesPerSecond = byteRate > 0 ? byteRate : sampleRate * channels * (bitsPerSample / 8);
   return {
     sampleRate,
     durationSeconds: bytesPerSecond > 0 ? dataSize / bytesPerSecond : 0
@@ -554,8 +618,47 @@ class BilibiliSamplerService {
     }
   }
 
+  async resolveShortLink(shortUrl) {
+    if (!this.fetchImpl) {
+      throw new Error("Fetch is not available");
+    }
+    const response = await this.fetchImpl(shortUrl, {
+      method: "GET",
+      redirect: "follow",
+      headers: this.getMediaRequestHeaders()
+    });
+    const resolvedUrl = normalizeText(response?.url) || normalizeText(response?.headers?.get?.("location"));
+    if (!resolvedUrl) {
+      throw new Error("无法解析 b23.tv 短链接目标地址");
+    }
+    return resolvedUrl;
+  }
+
   async parseLink(request) {
-    const parsedInput = parseBilibiliLink(request?.url);
+    let rawUrl = request?.url;
+    let parsedInput = parseBilibiliLink(rawUrl);
+    if (!parsedInput) {
+      const shortUrl = extractShortBilibiliUrl(rawUrl);
+      if (shortUrl) {
+        this.itemPlaybackTargets.clear();
+        this.playPayloads.clear();
+        this.updateState({ taskStage: "parsing", error: null });
+        try {
+          rawUrl = await this.resolveShortLink(shortUrl);
+          parsedInput = parseBilibiliLink(rawUrl);
+        } catch (error) {
+          const message = this.toErrorMessage(error);
+          this.updateState({
+            parsedLink: null,
+            selection: { itemId: null, qn: null },
+            audioOptionSummary: null,
+            taskStage: "failed",
+            error: message
+          });
+          return { success: false, error: message };
+        }
+      }
+    }
     if (!parsedInput) {
       this.itemPlaybackTargets.clear();
       this.playPayloads.clear();
@@ -767,6 +870,9 @@ class BilibiliSamplerService {
     const outputDirectory = request.outputDirectory || this.defaultOutputDirectory || this.app.getPath("downloads");
     const sampleBaseName = this.createPublishedBaseName(outputDirectory, request.sampleName || this.getDefaultSampleName(), ".wav");
     const outputPath = this.prepareLocalSampleOutputPath(outputDirectory, sampleBaseName);
+    const preserveStereo = Boolean(request.preserveStereo);
+    const channels = preserveStereo ? 2 : DEFAULT_CHANNELS;
+    const sampleRate = normalizePositiveInteger(request.sampleRate, DEFAULT_SAMPLE_RATE);
     this.fs.mkdirSync(outputDirectory, { recursive: true });
 
     try {
@@ -777,8 +883,8 @@ class BilibiliSamplerService {
         outputPath,
         startSeconds,
         endSeconds,
-        sampleRate: DEFAULT_SAMPLE_RATE,
-        channels: DEFAULT_CHANNELS
+        sampleRate,
+        channels
       });
       this.assertOutputFile(outputPath);
       const metadata = this.readWavMetadataImpl(outputPath);
@@ -1222,6 +1328,8 @@ class BilibiliSamplerService {
 
   async recordVideoHistory(input) {
     const info = this.fs.statSync(input.videoPath);
+    const ext = path.extname(input.videoPath).toLowerCase();
+    const mediaKind = input.mediaKind ?? (LOCAL_AUDIO_EXTENSIONS.has(ext) ? "audio" : "video");
     const entry = {
       id: String(this.createHistoryId()),
       videoPath: input.videoPath,
@@ -1229,7 +1337,9 @@ class BilibiliSamplerService {
       itemTitle: normalizeText(input.itemTitle),
       videoQuality: input.videoQuality ?? null,
       fileSizeBytes: info.size,
-      downloadedAt: new Date(this.now()).toISOString()
+      downloadedAt: new Date(this.now()).toISOString(),
+      ...(input.source ? { source: input.source } : {}),
+      ...(mediaKind === "audio" ? { mediaKind } : {})
     };
     const entries = this.readVideoHistory().filter((item) => item.videoPath !== entry.videoPath);
     await this.writeVideoHistory([entry, ...entries].slice(0, MAX_HISTORY_ENTRIES));
@@ -1509,7 +1619,7 @@ class BilibiliSamplerService {
       }
       args.push("-t", String(clipDuration));
     }
-    args.push("-ac", String(input.channels), "-ar", String(input.sampleRate), input.outputPath);
+    args.push("-vn", "-map", "0:a:0", "-map_metadata", "-1", "-ac", String(input.channels), "-ar", String(input.sampleRate), "-c:a", "pcm_s16le", input.outputPath);
 
     await this.runFfmpegCommand(input.ffmpegPath, args);
   }

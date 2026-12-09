@@ -41,12 +41,6 @@ def _repair_hint(profile: ModelInstanceProfile, status: ModelInstanceStatus, che
     failed = next((check for check in checks if not check.passed), None)
     if failed is None:
         return "模型配置需要重新检查。"
-    if profile.model_id == "gptsovits" and failed.id == "python":
-        return "当前目录不像 GPT-SoVITS 懒人包，请重新选择包含 runtime 的目录。"
-    if profile.model_id == "gptsovits" and failed.id == "entrypoint":
-        return "未找到 api_v2.py，请选择完整的 GPT-SoVITS 目录。"
-    if profile.model_id == "gptsovits" and failed.id == "config":
-        return "未找到 GPT_SoVITS/configs/tts_infer.yaml，请选择完整的 GPT-SoVITS 目录。"
     if profile.model_id == "voxcpm2" and failed.id == "python":
         return "未找到 VoxCPM2 Python 运行时；可在模型中心一键安装自管环境，或选择包含 MWAI/python.exe 的懒人包目录。"
     if profile.model_id == "voxcpm2" and failed.id in {"models", "weights"}:
@@ -164,16 +158,6 @@ def _check_voxcpm2(profile: ModelInstanceProfile) -> list[ModelHealthCheck]:
     ]
 
 
-def _check_gptsovits(profile: ModelInstanceProfile) -> list[ModelHealthCheck]:
-    root = profile.root_path
-    return [
-        _path_check("root", "模型目录", root, must_be_dir=True),
-        _path_check("python", "Python 运行时", root / "runtime" / "python.exe" if root else None),
-        _path_check("entrypoint", "API 启动脚本", root / "api_v2.py" if root else None),
-        _path_check("config", "推理配置", root / "GPT_SoVITS" / "configs" / "tts_infer.yaml" if root else None),
-    ]
-
-
 def _check_breeze_tts2(profile: ModelInstanceProfile) -> list[ModelHealthCheck]:
     root = profile.root_path
     managed_server = Path(__file__).resolve().parents[1] / "tools" / "breeze_tts2_server.py"
@@ -236,8 +220,6 @@ def check_model_instance(profile: ModelInstanceProfile) -> ModelHealthResult:
         checks = _check_indextts2(profile)
     elif profile.model_id == "voxcpm2":
         checks = _check_voxcpm2(profile)
-    elif profile.model_id == "gptsovits":
-        checks = _check_gptsovits(profile)
     elif profile.model_id == "breeze_tts2":
         checks = _check_breeze_tts2(profile)
     elif profile.model_id == "deepfilternet3":

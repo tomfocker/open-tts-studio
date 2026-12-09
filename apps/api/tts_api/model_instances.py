@@ -88,14 +88,6 @@ def build_default_model_instances(settings: Settings) -> list[ModelInstanceProfi
             api_port=settings.voxcpm2_api_port,
         ),
         ModelInstanceProfile(
-            model_id="gptsovits",
-            display_name="GPT-SoVITS",
-            runtime_type=RuntimeType.lazy_pack_api,
-            root_path=settings.gptsovits_root,
-            api_host=settings.gptsovits_api_host,
-            api_port=settings.gptsovits_api_port,
-        ),
-        ModelInstanceProfile(
             model_id="breeze_tts2",
             display_name="Breeze TTS 2",
             runtime_type=RuntimeType.lazy_pack_api,
@@ -201,12 +193,6 @@ def apply_model_instance_to_settings(settings: Settings, instance: ModelInstance
             values["voxcpm2_api_host"] = instance.api_host
         if instance.api_port:
             values["voxcpm2_api_port"] = instance.api_port
-    elif instance.model_id == "gptsovits" and instance.root_path is not None:
-        values["gptsovits_root"] = instance.root_path
-        if instance.api_host:
-            values["gptsovits_api_host"] = instance.api_host
-        if instance.api_port:
-            values["gptsovits_api_port"] = instance.api_port
     elif instance.model_id == "breeze_tts2" and instance.root_path is not None:
         values["breeze_tts2_root"] = instance.root_path
         if instance.api_host:

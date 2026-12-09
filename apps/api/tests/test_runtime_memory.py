@@ -22,17 +22,17 @@ def test_release_conflicting_runtimes_releases_only_other_managed_models(monkeyp
         lambda settings, detect_external: {
             "indextts2": {"loaded": True, "managed": True, "active_requests": 0},
             "voxcpm2": {"loaded": False, "managed": False, "active_requests": 0},
-            "gptsovits": {"loaded": True, "managed": True, "active_requests": 0},
+            "breeze_tts2": {"loaded": True, "managed": True, "active_requests": 0},
         },
     )
     monkeypatch.setattr(runtime_memory, "get_whispera_streaming_status", lambda _settings: {"loaded": False, "managed": False})
     monkeypatch.setattr(runtime_memory, "release_indextts2_worker", lambda settings: released.append("indextts2") or True)
-    monkeypatch.setattr(runtime_memory, "release_gptsovits_service", lambda settings: released.append("gptsovits") or True)
+    monkeypatch.setattr(runtime_memory, "release_breeze_tts2_service", lambda settings: released.append("breeze_tts2") or True)
 
     result = runtime_memory.release_conflicting_runtimes("voxcpm2", Settings())
 
-    assert result == ["indextts2", "gptsovits"]
-    assert released == ["indextts2", "gptsovits"]
+    assert result == ["indextts2", "breeze_tts2"]
+    assert released == ["indextts2", "breeze_tts2"]
 
 
 def test_release_conflicting_runtimes_rejects_external_gpu_service(monkeypatch):
@@ -43,7 +43,7 @@ def test_release_conflicting_runtimes_rejects_external_gpu_service(monkeypatch):
         lambda settings, detect_external: {
             "indextts2": {"loaded": False, "managed": False, "active_requests": 0},
             "voxcpm2": {"loaded": True, "managed": False, "active_requests": 0},
-            "gptsovits": {"loaded": False, "managed": False, "active_requests": 0},
+            "breeze_tts2": {"loaded": False, "managed": False, "active_requests": 0},
         },
     )
     monkeypatch.setattr(runtime_memory, "get_whispera_streaming_status", lambda _settings: {"loaded": False, "managed": False})
@@ -60,7 +60,7 @@ def test_reference_asr_can_preserve_an_external_voxcpm2_service(monkeypatch):
         lambda settings, detect_external: {
             "indextts2": {"loaded": False, "managed": False, "active_requests": 0},
             "voxcpm2": {"loaded": True, "managed": False, "active_requests": 0},
-            "gptsovits": {"loaded": False, "managed": False, "active_requests": 0},
+            "breeze_tts2": {"loaded": False, "managed": False, "active_requests": 0},
             "sensevoice": {"loaded": False, "managed": False, "active_requests": 0},
         },
     )
@@ -83,7 +83,7 @@ def test_reference_asr_rejects_a_busy_preserved_voxcpm2_service(monkeypatch):
         lambda settings, detect_external: {
             "indextts2": {"loaded": False, "managed": False, "active_requests": 0},
             "voxcpm2": {"loaded": True, "managed": False, "active_requests": 1},
-            "gptsovits": {"loaded": False, "managed": False, "active_requests": 0},
+            "breeze_tts2": {"loaded": False, "managed": False, "active_requests": 0},
             "sensevoice": {"loaded": False, "managed": False, "active_requests": 0},
         },
     )
@@ -105,7 +105,7 @@ def test_release_conflicting_runtimes_rejects_an_external_whispera_worker(monkey
         lambda settings, detect_external: {
             "indextts2": {"loaded": False, "managed": False, "active_requests": 0},
             "voxcpm2": {"loaded": False, "managed": False, "active_requests": 0},
-            "gptsovits": {"loaded": False, "managed": False, "active_requests": 0},
+            "breeze_tts2": {"loaded": False, "managed": False, "active_requests": 0},
         },
     )
     monkeypatch.setattr(runtime_memory, "get_whispera_streaming_status", lambda _settings: {"loaded": True, "managed": False, "active_requests": 0})
@@ -123,7 +123,7 @@ def test_realtime_reservation_releases_a_managed_voxcpm2_worker_while_it_is_warm
         lambda settings, detect_external: {
             "indextts2": {"loaded": False, "managed": False, "active_requests": 0},
             "voxcpm2": {"loaded": False, "managed": True, "state": "starting", "active_requests": 0},
-            "gptsovits": {"loaded": False, "managed": False, "active_requests": 0},
+            "breeze_tts2": {"loaded": False, "managed": False, "active_requests": 0},
             "sensevoice": {"loaded": False, "managed": False, "active_requests": 0},
         },
     )
@@ -145,7 +145,7 @@ def test_realtime_reservation_releases_a_managed_voxcpm2_worker_while_it_is_warm
             {
                 "indextts2": {"loaded": False, "managed": False, "active_requests": 0},
                 "voxcpm2": {"loaded": False, "managed": False, "active_requests": 0},
-                "gptsovits": {"loaded": False, "managed": False, "active_requests": 0},
+                "breeze_tts2": {"loaded": False, "managed": False, "active_requests": 0},
                 "sensevoice": {"loaded": True, "managed": True, "active_requests": 0},
             },
             {"loaded": True, "managed": True, "active_requests": 0},
@@ -155,7 +155,7 @@ def test_realtime_reservation_releases_a_managed_voxcpm2_worker_while_it_is_warm
             {
                 "indextts2": {"loaded": False, "managed": False, "active_requests": 0},
                 "voxcpm2": {"loaded": False, "managed": False, "active_requests": 0},
-                "gptsovits": {"loaded": False, "managed": False, "active_requests": 0},
+                "breeze_tts2": {"loaded": False, "managed": False, "active_requests": 0},
                 "sensevoice": {"loaded": True, "managed": True, "active_requests": 0},
             },
             {"loaded": True, "managed": True, "active_requests": 0},

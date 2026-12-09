@@ -441,6 +441,7 @@ export type VoiceQualityStatus = "ready" | "warning" | "error" | "unknown";
 
 export type VoiceQualityReport = {
   voice_id: string;
+  reference_id?: string | null;
   reference_audio?: string | null;
   exists: boolean;
   readable?: boolean | null;
@@ -458,6 +459,55 @@ export type VoiceQualityReport = {
 export type VoiceAudioRepair = {
   voice: VoiceInfo;
   converted: boolean;
+};
+
+export type VocalCleanMode = "denoise" | "separate_vocals" | "separate_and_denoise" | "ffmpeg_basic";
+
+export type VocalCleanCapabilities = {
+  separation_ready: boolean;
+  separation_models: string[];
+  enhancement_ready: boolean;
+  enhancement_backends: string[];
+  native_deepfilter_ready: boolean;
+  ffmpeg_available: boolean;
+  recommended_mode: VocalCleanMode;
+};
+
+export type CleanSampleRequest = {
+  source_path: string;
+  mode: VocalCleanMode;
+  separation_model?: "mdx-vocals" | "mdx23c-instvoc-hq" | null;
+  enhancement_backend?: AudioEnhancementBackend | null;
+  enhancement_preset?: AudioEnhancementPreset;
+  trim_silence?: boolean;
+};
+
+export type CleanSampleResult = {
+  clean_id: string;
+  mode: VocalCleanMode;
+  audio_path: string;
+  audio_url: string;
+  sample_rate: number;
+  duration_seconds: number;
+  steps_applied: string[];
+  warnings: string[];
+};
+
+export type CleanVoiceReferenceRequest = {
+  mode: VocalCleanMode;
+  separation_model?: "mdx-vocals" | "mdx23c-instvoc-hq" | null;
+  enhancement_backend?: AudioEnhancementBackend | null;
+  enhancement_preset?: AudioEnhancementPreset;
+  trim_silence?: boolean;
+  apply_mode?: "append" | "replace";
+  activate_new?: boolean;
+  new_reference_name?: string | null;
+};
+
+export type CleanVoiceReferenceResult = {
+  voice: VoiceInfo;
+  reference_id: string;
+  clean: CleanSampleResult;
 };
 
 export type IpcResponse<T = unknown> = {
@@ -603,6 +653,8 @@ export type BilibiliExtractSampleRequest = {
   startSeconds?: number | null;
   endSeconds?: number | null;
   sampleName?: string;
+  preserveStereo?: boolean;
+  sampleRate?: number;
 };
 
 export type BilibiliExtractSampleResult = {
@@ -618,6 +670,7 @@ export type BilibiliExtractLocalSampleResult = {
   audioPath: string;
   durationSeconds: number;
   sampleRate: number;
+  previewUrl?: string | null;
 };
 
 export type BilibiliDownloadVideoRequest = {
@@ -640,6 +693,8 @@ export type BilibiliMediaHistoryEntry = {
   fileSizeBytes: number;
   downloadedAt: string;
   exists: boolean;
+  source?: "bilibili" | "local";
+  mediaKind?: "video" | "audio";
 };
 
 export type BilibiliMediaHistoryItem = BilibiliMediaHistoryEntry & {
@@ -750,7 +805,6 @@ export type SystemStatus = {
   workers: {
     indextts2: WorkerStatus;
     voxcpm2: WorkerStatus;
-    gptsovits: WorkerStatus;
     breeze_tts2?: WorkerStatus;
   };
   model_instances?: Record<
@@ -804,13 +858,10 @@ export type AppSettings = {
   voxcpm2_root: string;
   voxcpm2_api_host: string;
   voxcpm2_api_port: number;
-  gptsovits_root: string;
-  gptsovits_api_host: string;
-  gptsovits_api_port: number;
   breeze_tts2_root?: string;
   breeze_tts2_api_host?: string;
   breeze_tts2_api_port?: number;
-  default_model_id: "indextts2" | "voxcpm2" | "gptsovits" | "breeze_tts2" | "doubao-web";
+  default_model_id: "indextts2" | "voxcpm2" | "breeze_tts2" | "doubao-web";
   prewarm_default_model_on_startup: boolean;
   settings_file: string;
   restart_required_fields: string[];
@@ -869,9 +920,6 @@ export type AppSettingsUpdate = Partial<
     | "voxcpm2_root"
     | "voxcpm2_api_host"
     | "voxcpm2_api_port"
-    | "gptsovits_root"
-    | "gptsovits_api_host"
-    | "gptsovits_api_port"
     | "breeze_tts2_root"
     | "breeze_tts2_api_host"
     | "breeze_tts2_api_port"

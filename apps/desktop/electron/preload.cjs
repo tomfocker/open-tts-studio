@@ -76,6 +76,8 @@ contextBridge.exposeInMainWorld("desktopBilibiliSampler", {
   listHistory: () => ipcRenderer.invoke("bilibili-sampler:list-history"),
   getHistoryItem: (historyId) => ipcRenderer.invoke("bilibili-sampler:get-history-item", historyId),
   extractHistorySample: (historyId, payload) => ipcRenderer.invoke("bilibili-sampler:extract-history-sample", historyId, payload),
+  importLocalMedia: () => ipcRenderer.invoke("bilibili-sampler:import-local-media"),
+  revealHistoryItem: (historyId) => ipcRenderer.invoke("bilibili-sampler:reveal-history-item", historyId),
   stageTranscription: (historyId) => ipcRenderer.invoke("bilibili-sampler:stage-transcription", historyId),
   removeHistory: (historyId) => ipcRenderer.invoke("bilibili-sampler:remove-history", historyId),
   cancelExtract: () => ipcRenderer.invoke("bilibili-sampler:cancel-extract"),

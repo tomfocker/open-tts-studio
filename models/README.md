@@ -6,9 +6,9 @@ Windows 桌面版使用单一的 `D:\open-tts` 根目录：程序默认安装在
 
 ```text
 models/
-├─ IndexTTS2/      # IndexTTS2 完整本地包
-├─ VoxCPM2/        # VoxCPM2 完整本地包
-└─ GPT-SoVITS/     # GPT-SoVITS 完整本地包
+├─ IndexTTS2/      # IndexTTS 2.5 自管环境与权重（兼容旧版 2.0 懒人包）
+├─ VoxCPM2/        # VoxCPM2 自管环境与权重
+└─ Breeze-TTS-2/   # Breeze TTS 2 自管环境与权重
 ```
 
 语音识别与旁白对齐是独立资产，不能放回任何 TTS 包内：

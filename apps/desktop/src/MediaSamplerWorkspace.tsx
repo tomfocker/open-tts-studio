@@ -1,17 +1,156 @@
-import { Clock3, Download, FileText, Film, History, Loader2, Play, RefreshCw, Scissors, Sparkles, Trash2, X } from "lucide-react";
+import {
+  CheckCircle2,
+  Clock3,
+  Download,
+  FileAudio,
+  FileText,
+  Film,
+  FolderOpen,
+  History,
+  Loader2,
+  Pause,
+  Play,
+  RefreshCw,
+  Scissors,
+  Sparkles,
+  Trash2,
+  Upload,
+  Volume2,
+  Wand2,
+  X
+} from "lucide-react";
 import { type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 
-import { createTranscriptionJob, fetchTranscriptionExport, fetchTranscriptionJobs } from "./api";
-import type { BilibiliAudioOptionsResult, BilibiliLoginQrPayload, BilibiliLoginSession, BilibiliMediaHistoryEntry, BilibiliMediaHistoryItem, BilibiliParsedLink, BilibiliSamplerState, TranscriptionJob } from "./types";
+import {
+  cleanVocalSample,
+  createTranscriptionJob,
+  fetchTranscriptionExport,
+  fetchTranscriptionJobs,
+  fetchVocalCleanCapabilities,
+  getApiBase
+} from "./api";
+import type {
+  BilibiliAudioOptionsResult,
+  BilibiliLoginQrPayload,
+  BilibiliLoginSession,
+  BilibiliMediaHistoryEntry,
+  BilibiliMediaHistoryItem,
+  BilibiliParsedLink,
+  BilibiliSamplerState,
+  CleanSampleResult,
+  TranscriptionJob,
+  VocalCleanCapabilities,
+  VocalCleanMode
+} from "./types";
 import "./media-sampler-workspace.css";
 
-type VoiceSample = { audioPath: string; name: string; durationSeconds: number };
-type Props = { onClose: () => void; onCreateVoiceFromSample: (sample: VoiceSample) => Promise<string> };
+export type MediaSamplerVoiceSample = {
+  audioPath: string;
+  name: string;
+  durationSeconds: number;
+  targetVoiceId?: string | null;
+  referenceName?: string;
+  sourceType?: "bilibili" | "local_import";
+  cleanedMode?: VocalCleanMode | null;
+};
 
-function clamp(value: number, minimum = 0, maximum = 1) { return Math.max(minimum, Math.min(maximum, value)); }
+export type MediaSamplerExistingVoice = {
+  id: string;
+  name: string;
+  referenceCount: number;
+};
 
-function WaveformEditor({ source, duration, start, end, current, onSeek, onChange }: { source: string; duration: number; start: number; end: number; current: number; onSeek: (value: number) => void; onChange: (start: number, end: number) => void }) {
+type Props = {
+  onClose: () => void;
+  existingVoices?: MediaSamplerExistingVoice[];
+  onCreateVoiceFromSample: (sample: MediaSamplerVoiceSample) => Promise<string>;
+};
+
+type PreparedCleanPreview = {
+  signature: string;
+  rawAudioPath: string;
+  rawPreviewUrl: string | null;
+  clean: CleanSampleResult;
+};
+
+function clamp(value: number, minimum = 0, maximum = 1) {
+  return Math.max(minimum, Math.min(maximum, value));
+}
+
+function formatClock(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return "0:00.0";
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds - mins * 60;
+  return `${mins}:${secs.toFixed(1).padStart(4, "0")}`;
+}
+
+function parseTimeInput(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.includes(":")) {
+    const parts = trimmed.split(":").map((part) => Number(part.trim()));
+    if (parts.some((part) => !Number.isFinite(part) || part < 0)) return null;
+    if (parts.length === 2) return parts[0] * 60 + parts[1];
+    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    return null;
+  }
+  const value = Number(trimmed);
+  return Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+function resolveApiUrl(pathOrUrl: string): string {
+  if (/^https?:\/\//i.test(pathOrUrl)) return pathOrUrl;
+  return `${getApiBase()}${pathOrUrl.startsWith("/") ? "" : "/"}${pathOrUrl}`;
+}
+
+function cleanModeLabel(mode: VocalCleanMode): string {
+  return {
+    separate_and_denoise: "去 BGM + 降噪",
+    separate_vocals: "仅去 BGM（分离人声）",
+    denoise: "仅轻量降噪",
+    ffmpeg_basic: "基础语音滤镜（FFmpeg）"
+  }[mode];
+}
+
+function cleanModeHint(mode: VocalCleanMode, capabilities: VocalCleanCapabilities | null): string {
+  if (mode === "separate_and_denoise") {
+    return capabilities?.separation_ready
+      ? "先用 MDX-Net 剥离背景音乐，再用本地降噪清理残留底噪，最适合带 BGM 的 B 站视频。"
+      : "需要安装本地 MDX-Net 分轨模型才可去 BGM。";
+  }
+  if (mode === "separate_vocals") {
+    return capabilities?.separation_ready
+      ? "使用 MDX-Net 仅提取人声干声轨，保留最自然的人声动态与质感。"
+      : "需要安装本地 MDX-Net 分轨模型。";
+  }
+  if (mode === "denoise") {
+    return capabilities?.native_deepfilter_ready
+      ? "使用原生 DeepFilterNet3 轻度去底噪（极速且不占显存），适合无 BGM 但有环境噪音的口播。"
+      : capabilities?.enhancement_ready
+        ? "使用本地语音增强模型轻度去噪，保留人声细节。"
+        : "未检测到本地降噪模型，将自动回退至 FFmpeg 频谱降噪。";
+  }
+  return "零额外模型依赖，执行高通去低频嗡嗡声、轻度频谱降噪与防削波限幅。";
+}
+
+function WaveformEditor({
+  source,
+  duration,
+  start,
+  end,
+  current,
+  onSeek,
+  onChange
+}: {
+  source: string;
+  duration: number;
+  start: number;
+  end: number;
+  current: number;
+  onSeek: (value: number) => void;
+  onChange: (start: number, end: number) => void;
+}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drag = useRef<"start" | "end" | "move" | null>(null);
   const anchor = useRef(0);
@@ -38,7 +177,9 @@ function WaveformEditor({ source, duration, start, end, current, onSeek, onChang
           const next = Array.from({ length: count }, (_, index) => {
             let peak = 0;
             const stride = Math.max(1, Math.floor(size / 400));
-            for (let cursor = index * size; cursor < Math.min(samples.length, (index + 1) * size); cursor += stride) peak = Math.max(peak, Math.abs(samples[cursor] ?? 0));
+            for (let cursor = index * size; cursor < Math.min(samples.length, (index + 1) * size); cursor += stride) {
+              peak = Math.max(peak, Math.abs(samples[cursor] ?? 0));
+            }
             return peak;
           });
           const max = Math.max(...next, 0);
@@ -50,8 +191,12 @@ function WaveformEditor({ source, duration, start, end, current, onSeek, onChang
           await context.close();
         }
       })
-      .catch(() => { if (!cancelled) setWaveformState("unavailable"); });
-    return () => { cancelled = true; };
+      .catch(() => {
+        if (!cancelled) setWaveformState("unavailable");
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [source]);
 
   useEffect(() => {
@@ -81,7 +226,7 @@ function WaveformEditor({ source, duration, start, end, current, onSeek, onChang
       const endRatio = duration ? end / duration : 1;
       const idleColor = isDark ? "rgba(148,163,194,.32)" : "rgba(100,118,152,.30)";
       peaks.forEach((peak, index) => {
-        const x = index / Math.max(1, peaks.length - 1) * rect.width;
+        const x = (index / Math.max(1, peaks.length - 1)) * rect.width;
         const height = Math.max(2, peak * (rect.height - 12));
         context.fillStyle = x >= startRatio * rect.width && x <= endRatio * rect.width ? grad : idleColor;
         context.fillRect(x, (rect.height - height) / 2, Math.max(1.5, rect.width / Math.max(1, peaks.length) - 1), height);
@@ -103,10 +248,14 @@ function WaveformEditor({ source, duration, start, end, current, onSeek, onChang
     observer.observe(canvas);
     const attrObserver = new MutationObserver(draw);
     attrObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-accent", "data-theme"] });
-    return () => { observer.disconnect(); attrObserver.disconnect(); };
+    return () => {
+      observer.disconnect();
+      attrObserver.disconnect();
+    };
   }, [current, duration, end, peaks, start]);
 
-  const ratio = (event: PointerEvent<HTMLButtonElement>) => clamp((event.clientX - event.currentTarget.getBoundingClientRect().left) / event.currentTarget.getBoundingClientRect().width);
+  const ratio = (event: PointerEvent<HTMLButtonElement>) =>
+    clamp((event.clientX - event.currentTarget.getBoundingClientRect().left) / event.currentTarget.getBoundingClientRect().width);
   const down = (event: PointerEvent<HTMLButtonElement>) => {
     if (!duration) return;
     const value = ratio(event);
@@ -139,8 +288,26 @@ function WaveformEditor({ source, duration, start, end, current, onSeek, onChang
     drag.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
-  const helper = waveformState === "loading" ? "正在分析真实波形…" : waveformState === "unavailable" ? "无法分析此媒体的波形；视频仍可播放和取样。" : null;
-  return <button className="mediaSamplerWaveform" type="button" aria-label="真实音频波形，可调整或移动选区" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}><canvas ref={canvasRef} />{helper && <span>{helper}</span>}</button>;
+  const helper =
+    waveformState === "loading"
+      ? "正在分析真实波形…"
+      : waveformState === "unavailable"
+        ? "媒体文件较大或编码暂不支持前端波形渲染；播放器与精准选区取样仍可正常使用。"
+        : null;
+  return (
+    <button
+      className="mediaSamplerWaveform"
+      type="button"
+      aria-label="真实音频波形，可调整或移动选区"
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={up}
+      onPointerCancel={up}
+    >
+      <canvas ref={canvasRef} />
+      {helper && <span>{helper}</span>}
+    </button>
+  );
 }
 
 function formatDate(value: string) {
@@ -170,9 +337,6 @@ function publishedExportName(title: string | null | undefined, extension: "txt" 
 }
 
 function parsedLinkItems(parsed: BilibiliParsedLink | null): BilibiliParsedLink["items"] {
-  // The native bridge is an IPC boundary, so do not let a partial payload turn
-  // into a renderer exception. This keeps an invalid B 站 response visible as
-  // an actionable parse error instead of taking down the whole workspace.
   return Array.isArray(parsed?.items) ? parsed.items : [];
 }
 
@@ -222,12 +386,16 @@ function BilibiliDownloadPanel({ onClose, onDownloaded }: { onClose: () => void;
       } else {
         setNotice(response.data.summary.hasVideo ? "音视频流已就绪，可下载为本地 MP4。" : response.data.summary.videoDisabledReason ?? "当前条目没有可用视频流。");
       }
-    } finally { setPending(null); }
+    } finally {
+      setPending(null);
+    }
   };
   const parse = async () => {
     const bridge = window.desktopBilibiliSampler;
     if (!bridge || !link.trim()) return;
-    setPending("parse"); setError(null); setNotice(null);
+    setPending("parse");
+    setError(null);
+    setNotice(null);
     try {
       const response = await bridge.parseLink(link.trim());
       if (!response.success || !response.data) throw new Error(response.error ?? "解析 B 站链接失败");
@@ -237,37 +405,55 @@ function BilibiliDownloadPanel({ onClose, onDownloaded }: { onClose: () => void;
         ? source.selectedItemId
         : sourceItems[0]?.id;
       if (!itemId) throw new Error("这个链接没有可下载的条目");
-      setParsed(source); setSelectedItemId(itemId); setMediaOptions(null);
+      setParsed(source);
+      setSelectedItemId(itemId);
+      setMediaOptions(null);
       await loadOptions(source, itemId);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "解析 B 站链接失败"); }
-    finally { setPending(null); }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "解析 B 站链接失败");
+    } finally {
+      setPending(null);
+    }
   };
   const startLogin = async () => {
     const bridge = window.desktopBilibiliSampler;
     if (!bridge) return;
-    setPending("login"); setError(null);
+    setPending("login");
+    setError(null);
     try {
       const response = await bridge.startLogin();
       if (!response.success || !response.data) throw new Error(response.error ?? "无法生成登录二维码");
-      setQrPayload(response.data); setNotice("请使用 B 站 App 扫码确认，登录信息仅保留在本机。");
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "无法启动扫码登录"); }
-    finally { setPending(null); }
+      setQrPayload(response.data);
+      setNotice("请使用 B 站 App 扫码确认，登录信息仅保留在本机。");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "无法启动扫码登录");
+    } finally {
+      setPending(null);
+    }
   };
   const download = async () => {
     const bridge = window.desktopBilibiliSampler;
     if (!bridge || !parsed || !selectedItem || !mediaOptions?.summary.hasVideo) return;
-    setPending("download"); setError(null);
+    setPending("download");
+    setError(null);
     try {
       const response = await bridge.downloadVideo({ fileName: safeSampleName(`${parsed.title ?? "B站视频"} ${selectedItem.title}`) });
       if (!response.success) throw new Error(response.error ?? "下载 MP4 失败");
       await onDownloaded();
       setNotice("MP4 已保存到本地下载历史，并已在工作台中可用。");
-      setParsed(null); setMediaOptions(null); setLink("");
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "下载 MP4 失败"); }
-    finally { setPending(null); }
+      setParsed(null);
+      setMediaOptions(null);
+      setLink("");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "下载 MP4 失败");
+    } finally {
+      setPending(null);
+    }
   };
 
-  useEffect(() => { void refreshSession().catch((reason) => setError(reason instanceof Error ? reason.message : "无法读取登录状态")); }, []);
+  useEffect(() => {
+    void refreshSession().catch((reason) => setError(reason instanceof Error ? reason.message : "无法读取登录状态"));
+  }, []);
   useEffect(() => {
     const bridge = window.desktopBilibiliSampler;
     if (!bridge?.onStateChanged) return undefined;
@@ -275,9 +461,20 @@ function BilibiliDownloadPanel({ onClose, onDownloaded }: { onClose: () => void;
   }, []);
   useEffect(() => {
     let disposed = false;
-    if (!qrPayload?.qrUrl) { setQrCodeUrl(null); return undefined; }
-    void QRCode.toDataURL(qrPayload.qrUrl, { margin: 1, width: 128, color: { dark: "#263441", light: "#f7fbff" } }).then((value) => { if (!disposed) setQrCodeUrl(value); }).catch(() => { if (!disposed) setQrCodeUrl(null); });
-    return () => { disposed = true; };
+    if (!qrPayload?.qrUrl) {
+      setQrCodeUrl(null);
+      return undefined;
+    }
+    void QRCode.toDataURL(qrPayload.qrUrl, { margin: 1, width: 128, color: { dark: "#263441", light: "#f7fbff" } })
+      .then((value) => {
+        if (!disposed) setQrCodeUrl(value);
+      })
+      .catch(() => {
+        if (!disposed) setQrCodeUrl(null);
+      });
+    return () => {
+      disposed = true;
+    };
   }, [qrPayload?.qrUrl]);
   useEffect(() => {
     const bridge = window.desktopBilibiliSampler;
@@ -290,79 +487,338 @@ function BilibiliDownloadPanel({ onClose, onDownloaded }: { onClose: () => void;
         if (disposed) return;
         if (!response.success || !response.data) throw new Error(response.error ?? "登录二维码失效，请重新生成");
         if (response.data.loginSession) setSession(response.data.loginSession);
-        if (response.data.status === "confirmed") { setQrPayload(null); setNotice("B 站登录成功。"); return; }
-        if (response.data.status === "expired" || response.data.status === "invalid") { setQrPayload(null); setNotice("二维码已失效，请重新生成。"); return; }
+        if (response.data.status === "confirmed") {
+          setQrPayload(null);
+          setNotice("B 站登录成功。");
+          return;
+        }
+        if (response.data.status === "expired" || response.data.status === "invalid") {
+          setQrPayload(null);
+          setNotice("二维码已失效，请重新生成。");
+          return;
+        }
         timer = window.setTimeout(() => void poll(), 1400);
-      } catch (reason) { if (!disposed) { setQrPayload(null); setError(reason instanceof Error ? reason.message : "扫码登录失败"); } }
+      } catch (reason) {
+        if (!disposed) {
+          setQrPayload(null);
+          setError(reason instanceof Error ? reason.message : "扫码登录失败");
+        }
+      }
     };
     timer = window.setTimeout(() => void poll(), 500);
-    return () => { disposed = true; if (timer !== null) window.clearTimeout(timer); };
+    return () => {
+      disposed = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
   }, [qrPayload?.authCode, session?.isLoggedIn]);
 
-  return <section className="mediaSamplerDownloader" aria-label="B站视频下载">
-    <div className="mediaSamplerDownloaderHeading"><div><strong>添加 B 站视频</strong><span>{session?.isLoggedIn ? `已登录：${session.nickname ?? "B站账号"}` : "公开视频可直接解析；受限内容请扫码登录"}</span></div><button className="icon" type="button" onClick={onClose} aria-label="收起下载面板"><X size={16} /></button></div>
-    <div className="mediaSamplerDownloadControls"><label><span>B 站链接</span><input value={link} placeholder="粘贴 bilibili.com 视频链接" onChange={(event) => setLink(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void parse(); }} /></label><button type="button" disabled={Boolean(pending) || !link.trim()} onClick={() => void parse()}>{pending === "parse" ? <Loader2 className="spin" size={15} /> : <Sparkles size={15} />}解析</button><button type="button" className="quiet" disabled={Boolean(pending)} onClick={() => void startLogin()}>{pending === "login" ? <Loader2 className="spin" size={15} /> : <History size={15} />}{qrPayload ? "刷新二维码" : session?.isLoggedIn ? "重新登录" : "扫码登录"}</button></div>
-    {qrPayload && <div className="mediaSamplerQr"><div>{qrCodeUrl ? <img src={qrCodeUrl} alt="B站登录二维码" /> : <Loader2 className="spin" size={18} />}</div><span>扫码后请在手机确认；Cookie 不会传出本机。</span></div>}
-    {parsed && <div className="mediaSamplerDownloadResult"><div><strong>{parsed.title ?? "B站视频"}</strong><small>{selectedItem?.title ?? "正在选择条目"}</small></div><label>条目<select value={selectedItemId ?? ""} disabled={Boolean(pending)} onChange={(event) => { const id = event.target.value; setSelectedItemId(id); setError(null); void loadOptions(parsed, id).catch((reason) => setError(reason instanceof Error ? reason.message : "无法读取视频流")); }}>{items.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>{qualityOptions.length ? <label>清晰度<select value={mediaOptions?.selectedVideo?.qn ?? ""} disabled={Boolean(pending)} onChange={(event) => { const qn = Number(event.target.value); if (selectedItemId) void loadOptions(parsed, selectedItemId, qn).catch((reason) => setError(reason instanceof Error ? reason.message : "无法切换清晰度")); }}>{qualityOptions.map((option) => <option key={option.qn} value={option.qn}>{option.label}</option>)}</select></label> : null}<button className="primary" type="button" disabled={Boolean(pending) || !mediaOptions?.summary.hasVideo} onClick={() => void download()}>{pending === "download" ? <Loader2 className="spin" size={15} /> : <Download size={15} />}下载 MP4</button></div>}
-    {pending === "download" && (
-      <div className={`mediaSamplerDownloadProgress${downloadProgress?.percent === null || downloadStage === "merging" ? " indeterminate" : ""}`} aria-live="polite">
-        <div className="mediaSamplerDownloadProgressHeading">
-          <span><strong>{downloadStage === "downloading-audio" ? "正在下载音频流" : downloadStage === "merging" ? "正在封装 MP4" : "正在下载视频流"}</strong><small>{downloadProgress?.totalBytes ? `${formatBytes(downloadProgress.receivedBytes)} / ${formatBytes(downloadProgress.totalBytes)}` : "CDN 未提供总大小，仍在持续下载"}</small></span>
-          <strong>{downloadStage === "merging" ? "处理中" : downloadProgress?.percent === null || downloadProgress?.percent === undefined ? "进行中" : `${downloadProgress.percent}%`}</strong>
+  return (
+    <section className="mediaSamplerDownloader" aria-label="B站视频下载">
+      <div className="mediaSamplerDownloaderHeading">
+        <div>
+          <strong>添加 B 站视频</strong>
+          <span>{session?.isLoggedIn ? `已登录：${session.nickname ?? "B站账号"}` : "公开视频可直接解析；受限内容请扫码登录"}</span>
         </div>
-        <div className="mediaSamplerDownloadProgressTrack" role="progressbar" aria-label="B站下载进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={downloadStage === "merging" ? undefined : downloadProgress?.percent ?? undefined}><span style={{ width: `${downloadStage === "merging" ? 100 : downloadProgress?.percent ?? 100}%` }} /></div>
-        <small className="mediaSamplerDownloadProgressMeta">{formatTransferRate(downloadProgress?.bytesPerSecond)}{downloadStage === "merging" ? " · 正在合并视频和音频" : ""}</small>
+        <button className="icon" type="button" onClick={onClose} aria-label="收起下载面板">
+          <X size={16} />
+        </button>
       </div>
-    )}
-    {(notice || error) && <p role={error ? "alert" : "status"} aria-live={error ? "assertive" : "polite"} className={error ? "error" : ""}>{error ?? notice}</p>}
-  </section>;
+      <div className="mediaSamplerDownloadControls">
+        <label>
+          <span>B 站链接</span>
+          <input
+            value={link}
+            placeholder="粘贴 bilibili.com 链接、b23.tv 短链、分享文案或 BV 号"
+            onChange={(event) => setLink(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") void parse();
+            }}
+          />
+        </label>
+        <button type="button" disabled={Boolean(pending) || !link.trim()} onClick={() => void parse()}>
+          {pending === "parse" ? <Loader2 className="spin" size={15} /> : <Sparkles size={15} />}解析
+        </button>
+        <button type="button" className="quiet" disabled={Boolean(pending)} onClick={() => void startLogin()}>
+          {pending === "login" ? <Loader2 className="spin" size={15} /> : <History size={15} />}
+          {qrPayload ? "刷新二维码" : session?.isLoggedIn ? "重新登录" : "扫码登录"}
+        </button>
+      </div>
+      {qrPayload && (
+        <div className="mediaSamplerQr">
+          <div>{qrCodeUrl ? <img src={qrCodeUrl} alt="B站登录二维码" /> : <Loader2 className="spin" size={18} />}</div>
+          <span>扫码后请在手机确认；Cookie 不会传出本机。</span>
+        </div>
+      )}
+      {parsed && (
+        <div className="mediaSamplerDownloadResult">
+          <div>
+            <strong>{parsed.title ?? "B站视频"}</strong>
+            <small>{selectedItem?.title ?? "正在选择条目"}</small>
+          </div>
+          <label>
+            条目
+            <select
+              value={selectedItemId ?? ""}
+              disabled={Boolean(pending)}
+              onChange={(event) => {
+                const id = event.target.value;
+                setSelectedItemId(id);
+                setError(null);
+                void loadOptions(parsed, id).catch((reason) => setError(reason instanceof Error ? reason.message : "无法读取视频流"));
+              }}
+            >
+              {items.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          {qualityOptions.length ? (
+            <label>
+              清晰度
+              <select
+                value={mediaOptions?.selectedVideo?.qn ?? ""}
+                disabled={Boolean(pending)}
+                onChange={(event) => {
+                  const qn = Number(event.target.value);
+                  if (selectedItemId) {
+                    void loadOptions(parsed, selectedItemId, qn).catch((reason) => setError(reason instanceof Error ? reason.message : "无法切换清晰度"));
+                  }
+                }}
+              >
+                {qualityOptions.map((option) => (
+                  <option key={option.qn} value={option.qn}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <button className="primary" type="button" disabled={Boolean(pending) || !mediaOptions?.summary.hasVideo} onClick={() => void download()}>
+            {pending === "download" ? <Loader2 className="spin" size={15} /> : <Download size={15} />}下载 MP4
+          </button>
+        </div>
+      )}
+      {pending === "download" && (
+        <div className={`mediaSamplerDownloadProgress${downloadProgress?.percent === null || downloadStage === "merging" ? " indeterminate" : ""}`} aria-live="polite">
+          <div className="mediaSamplerDownloadProgressHeading">
+            <span>
+              <strong>{downloadStage === "downloading-audio" ? "正在下载音频流" : downloadStage === "merging" ? "正在封装 MP4" : "正在下载视频流"}</strong>
+              <small>{downloadProgress?.totalBytes ? `${formatBytes(downloadProgress.receivedBytes)} / ${formatBytes(downloadProgress.totalBytes)}` : "CDN 未提供总大小，仍在持续下载"}</small>
+            </span>
+            <strong>{downloadStage === "merging" ? "处理中" : downloadProgress?.percent === null || downloadProgress?.percent === undefined ? "进行中" : `${downloadProgress.percent}%`}</strong>
+          </div>
+          <div className="mediaSamplerDownloadProgressTrack" role="progressbar" aria-label="B站下载进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={downloadStage === "merging" ? undefined : downloadProgress?.percent ?? undefined}>
+            <span style={{ width: `${downloadStage === "merging" ? 100 : downloadProgress?.percent ?? 100}%` }} />
+          </div>
+          <small className="mediaSamplerDownloadProgressMeta">
+            {formatTransferRate(downloadProgress?.bytesPerSecond)}
+            {downloadStage === "merging" ? " · 正在合并视频和音频" : ""}
+          </small>
+        </div>
+      )}
+      {(notice || error) && (
+        <p role={error ? "alert" : "status"} aria-live={error ? "assertive" : "polite"} className={error ? "error" : ""}>
+          {error ?? notice}
+        </p>
+      )}
+    </section>
+  );
 }
 
-export function MediaSamplerWorkspace({ onClose, onCreateVoiceFromSample }: Props) {
+export function MediaSamplerWorkspace({ onClose, existingVoices = [], onCreateVoiceFromSample }: Props) {
   const [history, setHistory] = useState<BilibiliMediaHistoryEntry[]>([]);
   const [selected, setSelected] = useState<BilibiliMediaHistoryItem | null>(null);
   const [jobs, setJobs] = useState<TranscriptionJob[]>([]);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
+  const [pendingDetail, setPendingDetail] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const mediaRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
   const previewEndRef = useRef<number | null>(null);
+  const compareAudioRef = useRef<HTMLAudioElement | null>(null);
+
   const [duration, setDuration] = useState(0);
   const [current, setCurrent] = useState(0);
   const [range, setRange] = useState<[number, number]>([0, 0]);
+  const [startDraft, setStartDraft] = useState("0.0");
+  const [endDraft, setEndDraft] = useState("0.0");
   const [sampleName, setSampleName] = useState("");
+  const [saveTargetMode, setSaveTargetMode] = useState<"create" | "append">("create");
+  const [targetVoiceId, setTargetVoiceId] = useState<string>("");
+  const [referenceClipName, setReferenceClipName] = useState("采样片段");
   const [downloaderOpen, setDownloaderOpen] = useState(false);
 
-  const selectedJob = useMemo(() => selectedJobId ? jobs.find((job) => job.id === selectedJobId) ?? null : null, [jobs, selectedJobId]);
-  const selectedDuration = Math.max(0, range[1] - range[0]);
+  // Clean vocal extraction options & A/B preview state
+  const [cleanCaps, setCleanCaps] = useState<VocalCleanCapabilities | null>(null);
+  const [cleanEnabled, setCleanEnabled] = useState(false);
+  const [cleanMode, setCleanMode] = useState<VocalCleanMode>("separate_and_denoise");
+  const [separationQuality, setSeparationQuality] = useState<"mdx-vocals" | "mdx23c-instvoc-hq">("mdx-vocals");
+  const [trimSilence, setTrimSilence] = useState(false);
+  const [cleanPreview, setCleanPreview] = useState<PreparedCleanPreview | null>(null);
+  const [comparePlaying, setComparePlaying] = useState<"raw" | "clean" | null>(null);
 
-  const refresh = async () => {
+  const selectedJob = useMemo(() => (selectedJobId ? jobs.find((job) => job.id === selectedJobId) ?? null : null), [jobs, selectedJobId]);
+  const selectedDuration = Math.max(0, range[1] - range[0]);
+  const isAudioOnly = selected?.mediaKind === "audio";
+
+  const selectionSignature = useMemo(() => {
+    if (!selected) return "";
+    return [
+      selected.id,
+      range[0].toFixed(2),
+      range[1].toFixed(2),
+      cleanMode,
+      separationQuality,
+      trimSilence ? "trim" : "raw"
+    ].join("|");
+  }, [selected, range, cleanMode, separationQuality, trimSilence]);
+
+  const activeCleanPreview = cleanPreview && cleanPreview.signature === selectionSignature ? cleanPreview : null;
+
+  const durationRecommendation = useMemo(() => {
+    if (selectedDuration <= 0) return null;
+    if (selectedDuration < 3) return { tone: "warn", text: "片段偏短（建议 ≥ 3 秒以稳定音色）" };
+    if (selectedDuration <= 25) return { tone: "good", text: "理想克隆时长（推荐 6–20 秒干净单人语音）" };
+    if (selectedDuration <= 45) return { tone: "neutral", text: "偏长，可适当裁短至 10–25 秒提升克隆一致性" };
+    return { tone: "warn", text: "超过 45 秒，建议缩短选区以免模型截断或耗时过长" };
+  }, [selectedDuration]);
+
+  const stopComparePlayback = () => {
+    if (compareAudioRef.current) {
+      compareAudioRef.current.pause();
+      compareAudioRef.current.onended = null;
+      compareAudioRef.current.onpause = null;
+      compareAudioRef.current = null;
+    }
+    setComparePlaying(null);
+  };
+
+  useEffect(() => {
+    return () => stopComparePlayback();
+  }, []);
+
+  useEffect(() => {
+    if (!targetVoiceId && existingVoices.length > 0) {
+      setTargetVoiceId(existingVoices[0].id);
+    } else if (targetVoiceId && !existingVoices.some((voice) => voice.id === targetVoiceId)) {
+      setTargetVoiceId(existingVoices[0]?.id ?? "");
+      if (existingVoices.length === 0) {
+        setSaveTargetMode("create");
+      }
+    }
+  }, [existingVoices, targetVoiceId]);
+
+  useEffect(() => {
+    let active = true;
+    void fetchVocalCleanCapabilities()
+      .then((caps) => {
+        if (!active) return;
+        setCleanCaps(caps);
+        setCleanMode(caps.recommended_mode);
+        if (caps.separation_models.includes("mdx-vocals")) {
+          setSeparationQuality("mdx-vocals");
+        } else if (caps.separation_models.includes("mdx23c-instvoc-hq")) {
+          setSeparationQuality("mdx23c-instvoc-hq");
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setCleanCaps(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    setStartDraft(range[0].toFixed(1));
+    setEndDraft(range[1].toFixed(1));
+  }, [range]);
+
+  const refresh = async (includeTranscriptions = true) => {
     const bridge = window.desktopBilibiliSampler;
     if (!bridge) return;
-    const [entries, transcriptionJobs] = await Promise.all([bridge.listHistory(), fetchTranscriptionJobs()]);
+    const entries = await bridge.listHistory();
     if (!entries.success) throw new Error(entries.error ?? "读取下载历史失败");
     setHistory(entries.data ?? []);
-    setJobs(transcriptionJobs);
+    if (includeTranscriptions) {
+      try {
+        const transcriptionJobs = await fetchTranscriptionJobs();
+        setJobs(transcriptionJobs);
+      } catch {
+        // Keep media history usable even if transcription polling momentarily fails.
+      }
+    }
   };
 
   const openHistory = async (entry: BilibiliMediaHistoryEntry) => {
     const bridge = window.desktopBilibiliSampler;
     if (!bridge || !entry.exists) return;
+    stopComparePlayback();
     setPending(`open:${entry.id}`);
+    setPendingDetail(null);
     setError(null);
     try {
       const result = await bridge.getHistoryItem(entry.id);
-      if (!result.success || !result.data) throw new Error(result.error ?? "无法打开本地视频");
+      if (!result.success || !result.data) throw new Error(result.error ?? "无法打开本地媒体");
       setSelected(result.data);
       setSelectedJobId(null);
+      setCleanPreview(null);
       setDuration(0);
       setCurrent(0);
       setRange([0, 0]);
-      setSampleName(safeSampleName(result.data.title ?? result.data.itemTitle));
-      setMessage("已载入本地下载视频，可选取片段、识别字幕或创建音色参考。");
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "无法打开本地视频"); }
-    finally { setPending(null); }
+      const baseName = safeSampleName(result.data.title ?? result.data.itemTitle);
+      setSampleName(baseName);
+      setReferenceClipName(baseName.slice(0, 24));
+      setMessage("已载入本地媒体，可选取片段、提取干净人声、识别字幕或入库音色库。");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "无法打开本地媒体");
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const importLocalMedia = async () => {
+    const bridge = window.desktopBilibiliSampler;
+    if (!bridge?.importLocalMedia) {
+      setError("当前版本暂不支持导入本地媒体，请更新桌面软件后重试。");
+      return;
+    }
+    setPending("import-local");
+    setError(null);
+    try {
+      const result = await bridge.importLocalMedia();
+      if (!result.success) throw new Error(result.error ?? "无法导入本地媒体");
+      if (!result.data) return;
+      stopComparePlayback();
+      await refresh(false);
+      setSelected(result.data);
+      setSelectedJobId(null);
+      setCleanPreview(null);
+      setDuration(0);
+      setCurrent(0);
+      setRange([0, 0]);
+      const baseName = safeSampleName(result.data.title ?? result.data.itemTitle);
+      setSampleName(baseName);
+      setReferenceClipName(baseName.slice(0, 24));
+      setMessage(`已载入本地媒体：${result.data.title ?? "本地文件"}`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "无法导入本地媒体");
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const revealHistory = async (entry: BilibiliMediaHistoryEntry) => {
+    const bridge = window.desktopBilibiliSampler;
+    if (!bridge?.revealHistoryItem) return;
+    const response = await bridge.revealHistoryItem(entry.id);
+    if (!response.success) {
+      setError(response.error ?? "无法在资源管理器中显示文件");
+    }
   };
 
   const updateRange = (nextStart: number, nextEnd: number) => {
@@ -373,62 +829,261 @@ export function MediaSamplerWorkspace({ onClose, onCreateVoiceFromSample }: Prop
     setRange([start, end]);
   };
 
+  const commitStartDraft = () => {
+    const parsed = parseTimeInput(startDraft);
+    if (parsed === null) {
+      setStartDraft(range[0].toFixed(1));
+      return;
+    }
+    updateRange(parsed, Math.max(range[1], parsed + Math.min(0.1, duration)));
+  };
+
+  const commitEndDraft = () => {
+    const parsed = parseTimeInput(endDraft);
+    if (parsed === null) {
+      setEndDraft(range[1].toFixed(1));
+      return;
+    }
+    updateRange(Math.min(range[0], Math.max(0, parsed - Math.min(0.1, duration))), parsed);
+  };
+
+  const markStartAtCurrent = () => {
+    if (duration <= 0) return;
+    const nextEnd = range[1] > current + 0.1 ? range[1] : Math.min(duration, current + 12);
+    updateRange(current, nextEnd);
+  };
+
+  const markEndAtCurrent = () => {
+    if (duration <= 0) return;
+    const nextStart = range[0] < current - 0.1 ? range[0] : Math.max(0, current - 12);
+    updateRange(nextStart, current);
+  };
+
+  const pickClipFromCurrent = (lengthSeconds: number) => {
+    if (duration <= 0) return;
+    const start = clamp(current, 0, Math.max(0, duration - 0.1));
+    const end = clamp(start + lengthSeconds, Math.min(duration, start + 0.1), duration);
+    updateRange(start, end);
+  };
+
   const seekAndPlay = (value: number) => {
+    stopComparePlayback();
     previewEndRef.current = null;
-    if (videoRef.current) {
-      videoRef.current.currentTime = clamp(value, 0, duration);
-      void videoRef.current.play().catch(() => undefined);
+    if (mediaRef.current) {
+      mediaRef.current.currentTime = clamp(value, 0, duration);
+      void mediaRef.current.play().catch(() => undefined);
     }
   };
 
   const previewSelection = () => {
-    if (!videoRef.current || selectedDuration <= 0) return;
+    stopComparePlayback();
+    if (!mediaRef.current || selectedDuration <= 0) return;
     previewEndRef.current = range[1];
-    videoRef.current.currentTime = range[0];
-    void videoRef.current.play().catch(() => undefined);
+    mediaRef.current.currentTime = range[0];
+    void mediaRef.current.play().catch(() => undefined);
+  };
+
+  const toggleCompareAudio = async (which: "raw" | "clean") => {
+    if (!activeCleanPreview) return;
+    if (comparePlaying === which && compareAudioRef.current) {
+      stopComparePlayback();
+      return;
+    }
+    stopComparePlayback();
+    mediaRef.current?.pause();
+    const url = which === "clean"
+      ? resolveApiUrl(activeCleanPreview.clean.audio_url)
+      : activeCleanPreview.rawPreviewUrl;
+    if (!url) {
+      setError("无法获取试听音频流，请重新提取预览。");
+      return;
+    }
+    try {
+      const player = new Audio(url);
+      compareAudioRef.current = player;
+      player.onended = () => setComparePlaying(null);
+      player.onpause = () => {
+        if (compareAudioRef.current === player) {
+          setComparePlaying(null);
+        }
+      };
+      setComparePlaying(which);
+      await player.play();
+    } catch (reason) {
+      stopComparePlayback();
+      setError(reason instanceof Error ? reason.message : "试听失败");
+    }
   };
 
   const startAsr = async (format: "txt" | "srt") => {
     const bridge = window.desktopBilibiliSampler;
     if (!bridge || !selected) return;
     setPending(`asr:${format}`);
+    setPendingDetail(null);
     setError(null);
     try {
       const staged = await bridge.stageTranscription(selected.id);
       if (!staged.success || !staged.data) throw new Error(staged.error ?? "无法准备本地转写媒体");
-      const job = await createTranscriptionJob({ input_id: staged.data.id, source_file_name: staged.data.fileName, backend: format === "srt" ? "qwen3" : "sensevoice", output_format: format, language: "zh" });
+      const job = await createTranscriptionJob({
+        input_id: staged.data.id,
+        source_file_name: staged.data.fileName,
+        backend: format === "srt" ? "qwen3" : "sensevoice",
+        output_format: format,
+        language: "zh"
+      });
       setSelectedJobId(job.id);
       setJobs((items) => [job, ...items.filter((item) => item.id !== job.id)]);
       setMessage(format === "srt" ? "真实字幕时间轴已加入本地队列。" : "本地 ASR 文本识别已加入队列。");
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "无法创建识别任务"); }
-    finally { setPending(null); }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "无法创建识别任务");
+    } finally {
+      setPending(null);
+    }
   };
 
   const exportTranscript = async (format: "txt" | "srt") => {
     if (!selectedJob || selectedJob.status !== "completed") return;
     setPending(`export:${format}`);
+    setPendingDetail(null);
     setError(null);
     try {
       const content = await fetchTranscriptionExport(selectedJob.id, format);
       const defaultName = publishedExportName(selected?.title ?? selected?.itemTitle, format);
       const target = await window.desktopFiles?.saveTranscriptionExport(content, defaultName, format);
       setMessage(target ? `已导出 ${format.toUpperCase()} 文件。` : "已取消导出。");
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "导出失败"); }
-    finally { setPending(null); }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "导出失败");
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const extractAndMaybeClean = async (requireClean: boolean) => {
+    const bridge = window.desktopBilibiliSampler;
+    if (!bridge || !selected || selectedDuration < 0.1) {
+      throw new Error("请先选择一个至少 0.1 秒的有效片段。");
+    }
+    const needsStereoForSeparation = requireClean && (cleanMode === "separate_vocals" || cleanMode === "separate_and_denoise");
+    setPendingDetail("1/2 正在裁切所选片段…");
+    const extracted = await bridge.extractHistorySample(selected.id, {
+      startSeconds: range[0],
+      endSeconds: range[1],
+      sampleName: safeSampleName(saveTargetMode === "append" ? referenceClipName : sampleName),
+      preserveStereo: needsStereoForSeparation,
+      sampleRate: needsStereoForSeparation ? 44100 : 48000
+    });
+    if (!extracted.success || !extracted.data) {
+      throw new Error(extracted.error ?? "无法提取本地片段");
+    }
+    if (!requireClean) {
+      return {
+        audioPath: extracted.data.audioPath,
+        durationSeconds: extracted.data.durationSeconds,
+        cleanResult: null as CleanSampleResult | null,
+        rawPreviewUrl: extracted.data.previewUrl ?? null
+      };
+    }
+
+    setPendingDetail(
+      cleanMode === "separate_and_denoise"
+        ? "2/2 正在分离背景音乐并降噪（首次加载模型可能需数秒）…"
+        : cleanMode === "separate_vocals"
+          ? "2/2 正在运行 MDX-Net 人声分离…"
+          : "2/2 正在执行本地语音降噪…"
+    );
+    const cleaned = await cleanVocalSample({
+      source_path: extracted.data.audioPath,
+      mode: cleanMode,
+      separation_model: needsStereoForSeparation ? separationQuality : null,
+      enhancement_preset: "light",
+      trim_silence: trimSilence
+    });
+    const prepared: PreparedCleanPreview = {
+      signature: selectionSignature,
+      rawAudioPath: extracted.data.audioPath,
+      rawPreviewUrl: extracted.data.previewUrl ?? null,
+      clean: cleaned
+    };
+    setCleanPreview(prepared);
+    return {
+      audioPath: cleaned.audio_path,
+      durationSeconds: cleaned.duration_seconds,
+      cleanResult: cleaned,
+      rawPreviewUrl: extracted.data.previewUrl ?? null
+    };
+  };
+
+  const previewCleanVocal = async () => {
+    if (!selected || selectedDuration < 0.1) return;
+    stopComparePlayback();
+    setPending("clean-preview");
+    setError(null);
+    try {
+      const outcome = await extractAndMaybeClean(true);
+      const steps = outcome.cleanResult?.steps_applied.join(" · ") || cleanModeLabel(cleanMode);
+      const warningText = outcome.cleanResult?.warnings.length ? `（提示：${outcome.cleanResult.warnings[0]}）` : "";
+      setMessage(`干净人声已提取（${outcome.durationSeconds.toFixed(1)} 秒，${steps}），可点击试听对比后再一键入库${warningText}`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "提取干净人声失败");
+    } finally {
+      setPending(null);
+      setPendingDetail(null);
+    }
   };
 
   const createVoiceFromSelection = async () => {
-    const bridge = window.desktopBilibiliSampler;
-    if (!bridge || !selected || selectedDuration < 0.1) return;
+    if (!selected || selectedDuration < 0.1) return;
+    if (saveTargetMode === "append" && !targetVoiceId) {
+      setError("请选择要追加参考片段的目标角色，或切换为「新建角色」。");
+      return;
+    }
+    stopComparePlayback();
     setPending("extract-voice");
     setError(null);
     try {
-      const result = await bridge.extractHistorySample(selected.id, { startSeconds: range[0], endSeconds: range[1], sampleName: safeSampleName(sampleName) });
-      if (!result.success || !result.data) throw new Error(result.error ?? "无法提取本地片段");
-      const voiceName = await onCreateVoiceFromSample({ audioPath: result.data.audioPath, name: safeSampleName(sampleName), durationSeconds: result.data.durationSeconds });
-      setMessage(`已将 ${result.data.durationSeconds.toFixed(1)} 秒片段加入音色库：${voiceName}`);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "无法创建音色参考"); }
-    finally { setPending(null); }
+      let finalAudioPath: string;
+      let finalDurationSeconds: number;
+      let usedCleanSteps: string[] = [];
+
+      if (cleanEnabled && activeCleanPreview) {
+        finalAudioPath = activeCleanPreview.clean.audio_path;
+        finalDurationSeconds = activeCleanPreview.clean.duration_seconds;
+        usedCleanSteps = activeCleanPreview.clean.steps_applied;
+      } else {
+        const outcome = await extractAndMaybeClean(cleanEnabled);
+        finalAudioPath = outcome.audioPath;
+        finalDurationSeconds = outcome.durationSeconds;
+        usedCleanSteps = outcome.cleanResult?.steps_applied ?? [];
+      }
+
+      setPendingDetail("正在写入音色库并启动参考文本识别…");
+      const finalRoleName = safeSampleName(sampleName);
+      const finalClipName = safeSampleName(referenceClipName || `${finalRoleName} 片段`);
+      const voiceName = await onCreateVoiceFromSample({
+        audioPath: finalAudioPath,
+        name: finalRoleName,
+        durationSeconds: finalDurationSeconds,
+        targetVoiceId: saveTargetMode === "append" ? targetVoiceId : null,
+        referenceName: saveTargetMode === "append"
+          ? (cleanEnabled ? `${finalClipName}（干净人声）` : finalClipName)
+          : (cleanEnabled ? "主参考（干净人声）" : "主参考"),
+        sourceType: selected.source === "local" ? "local_import" : "bilibili",
+        cleanedMode: cleanEnabled ? cleanMode : null
+      });
+      const cleanNote = cleanEnabled
+        ? `（已净化：${usedCleanSteps.join(" / ") || cleanModeLabel(cleanMode)}）`
+        : "";
+      setMessage(
+        saveTargetMode === "append"
+          ? `已将 ${finalDurationSeconds.toFixed(1)} 秒片段追加到角色「${voiceName}」${cleanNote}，后台正在自动识别参考文本。`
+          : `已将 ${finalDurationSeconds.toFixed(1)} 秒片段入库为新角色「${voiceName}」${cleanNote}，后台正在自动识别参考文本。`
+      );
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "无法创建音色参考");
+    } finally {
+      setPending(null);
+      setPendingDetail(null);
+    }
   };
 
   const removeHistory = async (entry: BilibiliMediaHistoryEntry) => {
@@ -441,45 +1096,534 @@ export function MediaSamplerWorkspace({ onClose, onCreateVoiceFromSample }: Prop
       if (!result.success) throw new Error(result.error ?? "无法移除下载记录");
       setHistory((items) => items.filter((item) => item.id !== entry.id));
       if (entry.id === selected?.id) {
+        stopComparePlayback();
         setSelected(null);
         setSelectedJobId(null);
+        setCleanPreview(null);
       }
-      setMessage("已移除下载记录；本地 MP4 文件保持不变。");
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "无法移除下载记录"); }
-    finally { setPending(null); }
+      setMessage("已移除媒体记录；本机原始文件保持不变。");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "无法移除媒体记录");
+    } finally {
+      setPending(null);
+    }
   };
 
   useEffect(() => {
-    void refresh().catch((reason) => setError(reason instanceof Error ? reason.message : "读取媒体记录失败"));
-    const timer = window.setInterval(() => void refresh().catch(() => undefined), 2000);
-    return () => window.clearInterval(timer);
+    void refresh(true).catch((reason) => setError(reason instanceof Error ? reason.message : "读取媒体记录失败"));
   }, []);
-  useEffect(() => {
-    setSelected((current) => current && history.some((entry) => entry.id === current.id && entry.exists) ? current : null);
-    setSelectedJobId((current) => current && jobs.some((job) => job.id === current) ? current : null);
-  }, [history, jobs]);
-  useEffect(() => { if (!selected && history[0]) void openHistory(history[0]); }, [history, selected]);
 
-  return <div className="mediaSamplerOverlay" role="region" aria-label="媒体取样工作台">
-    <section className={downloaderOpen ? "mediaSamplerWorkspace withDownloader" : "mediaSamplerWorkspace"}>
-      <header className="mediaSamplerHeader"><div className="mediaSamplerHeading"><span className="mediaSamplerHeadingIcon"><Film size={20} strokeWidth={1.9} /></span><span><strong>媒体取样</strong><small>本地视频 · 波形选区 · ASR / SRT · 音色参考</small></span></div><div><button type="button" onClick={() => setDownloaderOpen((open) => !open)}><Sparkles size={16} />从 B 站下载</button><button className="icon" type="button" aria-label="关闭媒体取样" onClick={onClose}><X size={18} /></button></div></header>
-      {downloaderOpen && <BilibiliDownloadPanel onClose={() => setDownloaderOpen(false)} onDownloaded={async () => { await refresh(); const entries = await window.desktopBilibiliSampler?.listHistory(); if (entries?.success && entries.data?.[0]) await openHistory(entries.data[0]); setDownloaderOpen(false); }} />}
-      <main className="mediaSamplerGrid">
-        <section className="mediaSamplerPreview">
-          <div className="mediaSamplerSectionTitle"><span><Play size={16} />当前媒体</span>{selected && <small>{selected.title ?? selected.itemTitle ?? "B 站视频"}</small>}</div>
-          {selected ? <>
-            <video ref={videoRef} controls preload="metadata" src={selected.previewUrl} onLoadedMetadata={(event) => { const value = event.currentTarget.duration; setDuration(value); setRange([0, value]); }} onTimeUpdate={(event) => { const next = event.currentTarget.currentTime; setCurrent(next); if (previewEndRef.current !== null && next >= previewEndRef.current) { event.currentTarget.pause(); previewEndRef.current = null; } }} />
-            <WaveformEditor source={selected.previewUrl} duration={duration} start={range[0]} end={range[1]} current={current} onSeek={seekAndPlay} onChange={updateRange} />
-            <div className="mediaSamplerWaveformNote"><Sparkles size={15} /><span>选区 {range[0].toFixed(1)}–{range[1].toFixed(1)} 秒（{selectedDuration.toFixed(1)} 秒）；拖动两端调整，拖动中间可整体移动。</span></div>
-          </> : <div className="mediaSamplerEmpty"><History size={32} /><strong>还没有本地下载视频</strong><span>从 B 站下载完成后，视频会自动加入本机历史。</span><button type="button" className="primary" onClick={() => setDownloaderOpen(true)}><Download size={15} />从 B 站下载</button></div>}
-        </section>
-        <aside className="mediaSamplerSide">
-      <section className="mediaSamplerHistorySection"><div className="mediaSamplerSectionTitle"><span><History size={16} />下载历史</span><button className="icon" type="button" title="刷新历史" aria-label="刷新下载历史" disabled={Boolean(pending)} onClick={() => void refresh()}><RefreshCw size={15} /></button></div><div className="mediaSamplerHistory">{history.map((entry) => <article key={entry.id} className={entry.id === selected?.id ? "active" : ""}><button type="button" className="mediaSamplerHistoryOpen" aria-pressed={entry.id === selected?.id} disabled={Boolean(pending) || !entry.exists} onClick={() => void openHistory(entry)}><span><strong title={entry.title ?? entry.itemTitle ?? "B 站视频"}>{entry.title ?? entry.itemTitle ?? "B 站视频"}</strong><small>{entry.videoQuality?.label ?? "MP4"} · {formatBytes(entry.fileSizeBytes)} · {formatDate(entry.downloadedAt)}</small></span>{pending === `open:${entry.id}` && <Loader2 className="spin" size={14} />}</button><button className="mediaSamplerHistoryDelete" type="button" title="移除下载记录（不删除本地 MP4）" aria-label={`移除下载记录 ${entry.title ?? entry.itemTitle ?? "B 站视频"}`} disabled={Boolean(pending)} onClick={() => void removeHistory(entry)}><Trash2 size={14} /></button></article>)}{!history.length && <p>下载记录保存在本机；不会保存账号 Cookie、CDN 地址或参考音频。</p>}</div></section>
-          <section className="mediaSamplerClip"><div className="mediaSamplerSectionTitle"><span><Scissors size={16} />已选片段</span>{selected && <small>{selectedDuration.toFixed(1)} 秒</small>}</div>{selected ? <><div className="mediaSamplerRangeFields"><label>开始<input disabled={Boolean(pending)} type="number" min="0" max={Math.max(0, range[1] - 0.1)} step="0.1" value={range[0].toFixed(1)} onChange={(event) => updateRange(Number(event.target.value), range[1])} /></label><label>结束<input disabled={Boolean(pending)} type="number" min={Math.min(duration, range[0] + 0.1)} max={duration || undefined} step="0.1" value={range[1].toFixed(1)} onChange={(event) => updateRange(range[0], Number(event.target.value))} /></label></div><label className="mediaSamplerSampleName">音色名称<input disabled={Boolean(pending)} value={sampleName} maxLength={80} onChange={(event) => setSampleName(event.target.value)} /></label><div className="mediaSamplerActions"><button type="button" disabled={Boolean(pending) || selectedDuration < 0.1} onClick={previewSelection}><Play size={15} />试听片段</button><button className="primary" type="button" disabled={Boolean(pending) || selectedDuration < 0.1} onClick={() => void createVoiceFromSelection}>{pending === "extract-voice" ? <Loader2 className="spin" size={15} /> : <Scissors size={15} />}提取并入库</button></div></> : <p>打开本地视频后即可调整并保存选区。</p>}</section>
-          <section className="mediaSamplerAsr"><div className="mediaSamplerSectionTitle"><span><FileText size={16} />识别与字幕</span></div>{selected ? <><div className="mediaSamplerActions"><button type="button" disabled={Boolean(pending)} onClick={() => void startAsr("txt")}>{pending === "asr:txt" ? <Loader2 className="spin" size={15} /> : <FileText size={15} />}识别文字</button><button className="primary" type="button" disabled={Boolean(pending)} onClick={() => void startAsr("srt")}>{pending === "asr:srt" ? <Loader2 className="spin" size={15} /> : <Clock3 size={15} />}生成 SRT</button></div>{selectedJob && <article className="mediaSamplerTranscript" role={selectedJob.status === "failed" ? "alert" : "status"} aria-live={selectedJob.status === "failed" ? "assertive" : "polite"}><small>{selectedJob.status === "running" ? "本地识别中…" : selectedJob.status === "completed" ? "识别完成" : selectedJob.status === "failed" ? "识别失败" : "等待识别"}</small><p>{selectedJob.error ?? selectedJob.text ?? "识别结果会显示在这里。"}</p>{selectedJob.status === "completed" && <div className="mediaSamplerExports"><button type="button" onClick={() => void exportTranscript("txt")} disabled={Boolean(pending)}><Download size={13} />TXT</button>{selectedJob.output_format === "srt" && <button type="button" onClick={() => void exportTranscript("srt")} disabled={Boolean(pending)}><Download size={13} />SRT</button>}</div>}</article>}</> : <p>选择一条下载历史后即可启动本地 ASR。</p>}</section>
-        </aside>
-      </main>
-      {(message || error) && <footer role={error ? "alert" : "status"} aria-live={error ? "assertive" : "polite"} className={error ? "error" : ""}>{error ?? message}</footer>}
-    </section>
-  </div>;
+  useEffect(() => {
+    const hasRunningJob = jobs.some((job) => job.status === "queued" || job.status === "running");
+    const timer = window.setInterval(() => {
+      void refresh(hasRunningJob || Boolean(selectedJobId)).catch(() => undefined);
+    }, hasRunningJob ? 2000 : 6000);
+    return () => window.clearInterval(timer);
+  }, [jobs, selectedJobId]);
+
+  useEffect(() => {
+    setSelected((currentSelected) => (currentSelected && history.some((entry) => entry.id === currentSelected.id && entry.exists) ? currentSelected : null));
+    setSelectedJobId((currentId) => (currentId && jobs.some((job) => job.id === currentId) ? currentId : null));
+  }, [history, jobs]);
+
+  useEffect(() => {
+    if (!selected && history[0]?.exists) {
+      void openHistory(history[0]);
+    }
+  }, [history, selected]);
+
+  const separationAvailable = Boolean(cleanCaps?.separation_ready);
+  const hasMdx23c = Boolean(cleanCaps?.separation_models.includes("mdx23c-instvoc-hq"));
+  const hasMdxVocals = Boolean(cleanCaps?.separation_models.includes("mdx-vocals"));
+
+  return (
+    <div className="mediaSamplerOverlay" role="region" aria-label="媒体取样工作台">
+      <section className={downloaderOpen ? "mediaSamplerWorkspace withDownloader" : "mediaSamplerWorkspace"}>
+        <header className="mediaSamplerHeader">
+          <div className="mediaSamplerHeading">
+            <span className="mediaSamplerHeadingIcon">
+              <Film size={20} strokeWidth={1.9} />
+            </span>
+            <span>
+              <strong>媒体取样</strong>
+              <small>B 站视频 / 本地媒体 · 波形选区 · 干净人声提取 · ASR / SRT · 音色入库</small>
+            </span>
+          </div>
+          <div>
+            <button type="button" disabled={Boolean(pending)} onClick={() => void importLocalMedia()}>
+              {pending === "import-local" ? <Loader2 className="spin" size={15} /> : <Upload size={15} />}导入本地媒体
+            </button>
+            <button type="button" onClick={() => setDownloaderOpen((open) => !open)}>
+              <Sparkles size={16} />从 B 站下载
+            </button>
+            <button className="icon" type="button" aria-label="关闭媒体取样" onClick={onClose}>
+              <X size={18} />
+            </button>
+          </div>
+        </header>
+
+        {downloaderOpen && (
+          <BilibiliDownloadPanel
+            onClose={() => setDownloaderOpen(false)}
+            onDownloaded={async () => {
+              await refresh(false);
+              const entries = await window.desktopBilibiliSampler?.listHistory();
+              if (entries?.success && entries.data?.[0]) await openHistory(entries.data[0]);
+              setDownloaderOpen(false);
+            }}
+          />
+        )}
+
+        <main className="mediaSamplerGrid">
+          <section className="mediaSamplerPreview">
+            <div className="mediaSamplerSectionTitle">
+              <span>
+                {isAudioOnly ? <FileAudio size={16} /> : <Play size={16} />}当前媒体
+              </span>
+              {selected && <small>{selected.title ?? selected.itemTitle ?? "本地媒体"}</small>}
+            </div>
+            {selected ? (
+              <>
+                {isAudioOnly ? (
+                  <div className="mediaSamplerAudioStage">
+                    <div className="mediaSamplerAudioBadge">
+                      <Volume2 size={28} strokeWidth={1.8} />
+                    </div>
+                    <strong>{selected.title ?? "本地音频"}</strong>
+                    <span>{formatClock(current)} / {formatClock(duration)}</span>
+                    <audio
+                      ref={(node) => { mediaRef.current = node; }}
+                      controls
+                      preload="metadata"
+                      src={selected.previewUrl}
+                      onLoadedMetadata={(event) => {
+                        const value = event.currentTarget.duration;
+                        setDuration(value);
+                        setRange([0, Math.min(value, value > 25 ? 15 : value)]);
+                      }}
+                      onTimeUpdate={(event) => {
+                        const next = event.currentTarget.currentTime;
+                        setCurrent(next);
+                        if (previewEndRef.current !== null && next >= previewEndRef.current) {
+                          event.currentTarget.pause();
+                          previewEndRef.current = null;
+                        }
+                      }}
+                    />
+                  </div>
+                ) : (
+                  <video
+                    ref={(node) => { mediaRef.current = node; }}
+                    controls
+                    preload="metadata"
+                    src={selected.previewUrl}
+                    onLoadedMetadata={(event) => {
+                      const value = event.currentTarget.duration;
+                      setDuration(value);
+                      setRange([0, Math.min(value, value > 25 ? 15 : value)]);
+                    }}
+                    onTimeUpdate={(event) => {
+                      const next = event.currentTarget.currentTime;
+                      setCurrent(next);
+                      if (previewEndRef.current !== null && next >= previewEndRef.current) {
+                        event.currentTarget.pause();
+                        previewEndRef.current = null;
+                      }
+                    }}
+                  />
+                )}
+                <WaveformEditor
+                  source={selected.previewUrl}
+                  duration={duration}
+                  start={range[0]}
+                  end={range[1]}
+                  current={current}
+                  onSeek={seekAndPlay}
+                  onChange={updateRange}
+                />
+                <div className="mediaSamplerQuickMarks">
+                  <div className="mediaSamplerQuickMarkButtons">
+                    <button type="button" disabled={duration <= 0 || Boolean(pending)} onClick={markStartAtCurrent} title="把当前播放位置设为选区起点">
+                      设为起点 ({formatClock(current)})
+                    </button>
+                    <button type="button" disabled={duration <= 0 || Boolean(pending)} onClick={markEndAtCurrent} title="把当前播放位置设为选区终点">
+                      设为终点
+                    </button>
+                    <button type="button" disabled={duration <= 0 || Boolean(pending)} onClick={() => pickClipFromCurrent(10)} title="从当前播放位置起截取 10 秒">
+                      取 10 秒
+                    </button>
+                    <button type="button" disabled={duration <= 0 || Boolean(pending)} onClick={() => pickClipFromCurrent(15)} title="从当前播放位置起截取 15 秒">
+                      取 15 秒
+                    </button>
+                  </div>
+                  <span className="mediaSamplerSelectionClock">
+                    {formatClock(range[0])} – {formatClock(range[1])}（{selectedDuration.toFixed(1)}s）
+                  </span>
+                </div>
+                <div className={`mediaSamplerWaveformNote${durationRecommendation ? ` tone-${durationRecommendation.tone}` : ""}`}>
+                  <Sparkles size={15} />
+                  <span>
+                    {durationRecommendation
+                      ? `${durationRecommendation.text}；拖动两端调整，拖动中间整体移动。`
+                      : `选区 ${range[0].toFixed(1)}–${range[1].toFixed(1)} 秒（${selectedDuration.toFixed(1)} 秒）；拖动两端调整，拖动中间可整体移动。`}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <div className="mediaSamplerEmpty">
+                <History size={32} />
+                <strong>还没有已载入的采样媒体</strong>
+                <span>可以从 B 站下载视频，或直接导入本机视频/音频进行波形选区与干净人声提取。</span>
+                <div className="mediaSamplerEmptyActions">
+                  <button type="button" className="primary" onClick={() => setDownloaderOpen(true)}>
+                    <Download size={15} />从 B 站下载
+                  </button>
+                  <button type="button" onClick={() => void importLocalMedia()}>
+                    <Upload size={15} />导入本地媒体
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+
+          <aside className="mediaSamplerSide">
+            <section className="mediaSamplerClip">
+              <div className="mediaSamplerSectionTitle">
+                <span>
+                  <Scissors size={16} />已选片段入库
+                </span>
+                {selected && <small>{selectedDuration.toFixed(1)} 秒</small>}
+              </div>
+              {selected ? (
+                <>
+                  <div className="mediaSamplerRangeFields">
+                    <label>
+                      开始（秒或 mm:ss）
+                      <input
+                        disabled={Boolean(pending)}
+                        value={startDraft}
+                        onChange={(event) => setStartDraft(event.target.value)}
+                        onBlur={commitStartDraft}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") commitStartDraft();
+                        }}
+                      />
+                    </label>
+                    <label>
+                      结束（秒或 mm:ss）
+                      <input
+                        disabled={Boolean(pending)}
+                        value={endDraft}
+                        onChange={(event) => setEndDraft(event.target.value)}
+                        onBlur={commitEndDraft}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") commitEndDraft();
+                        }}
+                      />
+                    </label>
+                  </div>
+
+                  {existingVoices.length > 0 && (
+                    <div className="mediaSamplerSaveModeTabs" role="tablist" aria-label="入库方式">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={saveTargetMode === "create"}
+                        className={saveTargetMode === "create" ? "active" : ""}
+                        disabled={Boolean(pending)}
+                        onClick={() => setSaveTargetMode("create")}
+                      >
+                        新建角色
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={saveTargetMode === "append"}
+                        className={saveTargetMode === "append" ? "active" : ""}
+                        disabled={Boolean(pending)}
+                        onClick={() => setSaveTargetMode("append")}
+                      >
+                        追加到已有角色
+                      </button>
+                    </div>
+                  )}
+
+                  {saveTargetMode === "create" ? (
+                    <label className="mediaSamplerSampleName">
+                      音色角色名称
+                      <input disabled={Boolean(pending)} value={sampleName} maxLength={80} onChange={(event) => setSampleName(event.target.value)} />
+                    </label>
+                  ) : (
+                    <div className="mediaSamplerAppendFields">
+                      <label className="mediaSamplerSampleName">
+                        目标角色
+                        <select disabled={Boolean(pending)} value={targetVoiceId} onChange={(event) => setTargetVoiceId(event.target.value)}>
+                          {existingVoices.map((voice) => (
+                            <option key={voice.id} value={voice.id}>
+                              {voice.name}（{voice.referenceCount} 条片段）
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="mediaSamplerSampleName">
+                        新片段名称
+                        <input disabled={Boolean(pending)} value={referenceClipName} maxLength={80} onChange={(event) => setReferenceClipName(event.target.value)} />
+                      </label>
+                    </div>
+                  )}
+
+                  {/* 可选的干净人声提取模块 */}
+                  <div className={cleanEnabled ? "mediaSamplerVocalCleanCard active" : "mediaSamplerVocalCleanCard"}>
+                    <label className="mediaSamplerCleanToggle">
+                      <input
+                        type="checkbox"
+                        checked={cleanEnabled}
+                        disabled={Boolean(pending)}
+                        onChange={(event) => {
+                          setCleanEnabled(event.target.checked);
+                          if (!event.target.checked) stopComparePlayback();
+                        }}
+                      />
+                      <span className="mediaSamplerCleanToggleCopy">
+                        <strong>
+                          <Wand2 size={14} />提取干净人声
+                        </strong>
+                        <small>可选去除视频背景音乐与环境底噪，大幅提升克隆纯净度</small>
+                      </span>
+                    </label>
+
+                    {cleanEnabled && (
+                      <div className="mediaSamplerCleanOptions">
+                        <label className="mediaSamplerSampleName">
+                          净化模式
+                          <select
+                            disabled={Boolean(pending)}
+                            value={cleanMode}
+                            onChange={(event) => {
+                              stopComparePlayback();
+                              setCleanMode(event.target.value as VocalCleanMode);
+                            }}
+                          >
+                            <option value="separate_and_denoise" disabled={!separationAvailable}>
+                              去 BGM + 降噪（推荐）{!separationAvailable ? " [未装分轨模型]" : ""}
+                            </option>
+                            <option value="separate_vocals" disabled={!separationAvailable}>
+                              仅去 BGM（MDX-Net 分离人声）{!separationAvailable ? " [未装分轨模型]" : ""}
+                            </option>
+                            <option value="denoise">
+                              仅轻量降噪（{cleanCaps?.native_deepfilter_ready ? "DeepFilterNet3 极速" : cleanCaps?.enhancement_ready ? "本地降噪" : "FFmpeg 回退"}）
+                            </option>
+                            <option value="ffmpeg_basic">基础语音滤镜（FFmpeg 离线）</option>
+                          </select>
+                        </label>
+
+                        {(cleanMode === "separate_vocals" || cleanMode === "separate_and_denoise") && hasMdxVocals && hasMdx23c && (
+                          <label className="mediaSamplerSampleName">
+                            人声分离引擎
+                            <select
+                              disabled={Boolean(pending)}
+                              value={separationQuality}
+                              onChange={(event) => {
+                                stopComparePlayback();
+                                setSeparationQuality(event.target.value as "mdx-vocals" | "mdx23c-instvoc-hq");
+                              }}
+                            >
+                              <option value="mdx-vocals">UVR-MDX-NET Vocals FT（快速干声）</option>
+                              <option value="mdx23c-instvoc-hq">MDX23C-InstVoc HQ（复杂混音更干净）</option>
+                            </select>
+                          </label>
+                        )}
+
+                        <label className="mediaSamplerSubCheckbox">
+                          <input
+                            type="checkbox"
+                            checked={trimSilence}
+                            disabled={Boolean(pending)}
+                            onChange={(event) => {
+                              stopComparePlayback();
+                              setTrimSilence(event.target.checked);
+                            }}
+                          />
+                          <span>自动裁剪首尾静音空白</span>
+                        </label>
+
+                        <p className="mediaSamplerCleanHint">{cleanModeHint(cleanMode, cleanCaps)}</p>
+
+                        <button
+                          type="button"
+                          className="mediaSamplerPreviewCleanBtn"
+                          disabled={Boolean(pending) || selectedDuration < 0.1}
+                          onClick={() => void previewCleanVocal()}
+                        >
+                          {pending === "clean-preview" ? <Loader2 className="spin" size={14} /> : <Wand2 size={14} />}
+                          <span>{activeCleanPreview ? "重新提取干净人声预览" : "先提取干净人声试听对比"}</span>
+                        </button>
+
+                        {activeCleanPreview && (
+                          <div className="mediaSamplerCompareBox">
+                            <div className="mediaSamplerCompareHeading">
+                              <span>
+                                <CheckCircle2 size={14} />干净人声就绪（{activeCleanPreview.clean.duration_seconds.toFixed(1)}s）
+                              </span>
+                              <small>{activeCleanPreview.clean.steps_applied.join(" · ")}</small>
+                            </div>
+                            <div className="mediaSamplerCompareActions">
+                              <button
+                                type="button"
+                                className={comparePlaying === "raw" ? "active" : ""}
+                                disabled={!activeCleanPreview.rawPreviewUrl}
+                                onClick={() => void toggleCompareAudio("raw")}
+                              >
+                                {comparePlaying === "raw" ? <Pause size={13} /> : <Play size={13} />}试听原声
+                              </button>
+                              <button
+                                type="button"
+                                className={comparePlaying === "clean" ? "active" : ""}
+                                onClick={() => void toggleCompareAudio("clean")}
+                              >
+                                {comparePlaying === "clean" ? <Pause size={13} /> : <Play size={13} />}试听干净人声
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {pendingDetail && (
+                    <div className="mediaSamplerPendingNote" role="status" aria-live="polite">
+                      <Loader2 className="spin" size={14} />
+                      <span>{pendingDetail}</span>
+                    </div>
+                  )}
+
+                  <div className="mediaSamplerActions">
+                    <button type="button" disabled={Boolean(pending) || selectedDuration < 0.1} onClick={previewSelection}>
+                      <Play size={15} />试听选区
+                    </button>
+                    <button
+                      className="primary"
+                      type="button"
+                      disabled={Boolean(pending) || selectedDuration < 0.1 || (saveTargetMode === "append" && !targetVoiceId)}
+                      onClick={() => void createVoiceFromSelection()}
+                    >
+                      {pending === "extract-voice" ? <Loader2 className="spin" size={15} /> : cleanEnabled ? <Wand2 size={15} /> : <Scissors size={15} />}
+                      {cleanEnabled
+                        ? (activeCleanPreview ? "入库干净人声" : "净化并入库")
+                        : "提取并入库"}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <p>载入本地视频或音频后即可调整选区、提取干净人声并入库。</p>
+              )}
+            </section>
+
+            <section className="mediaSamplerHistorySection">
+              <div className="mediaSamplerSectionTitle">
+                <span>
+                  <History size={16} />媒体历史
+                </span>
+                <button className="icon" type="button" title="刷新历史" aria-label="刷新媒体历史" disabled={Boolean(pending)} onClick={() => void refresh(true)}>
+                  <RefreshCw size={15} />
+                </button>
+              </div>
+              <div className="mediaSamplerHistory">
+                {history.map((entry) => (
+                  <article key={entry.id} className={entry.id === selected?.id ? "active" : ""}>
+                    <button
+                      type="button"
+                      className="mediaSamplerHistoryOpen"
+                      aria-pressed={entry.id === selected?.id}
+                      disabled={Boolean(pending) || !entry.exists}
+                      onClick={() => void openHistory(entry)}
+                    >
+                      <span>
+                        <strong title={entry.title ?? entry.itemTitle ?? "B 站视频"}>{entry.title ?? entry.itemTitle ?? "B 站视频"}</strong>
+                        <small>
+                          {entry.source === "local" ? (entry.itemTitle || "本地媒体") : entry.videoQuality?.label ?? "MP4"} · {formatBytes(entry.fileSizeBytes)} · {formatDate(entry.downloadedAt)}
+                        </small>
+                      </span>
+                      {pending === `open:${entry.id}` && <Loader2 className="spin" size={14} />}
+                    </button>
+                    <div className="mediaSamplerHistoryBtns">
+                      {entry.exists && (
+                        <button
+                          className="mediaSamplerHistoryAction"
+                          type="button"
+                          title="在资源管理器中显示文件"
+                          aria-label={`定位文件 ${entry.title ?? entry.itemTitle ?? "媒体"}`}
+                          disabled={Boolean(pending)}
+                          onClick={() => void revealHistory(entry)}
+                        >
+                          <FolderOpen size={14} />
+                        </button>
+                      )}
+                      <button
+                        className="mediaSamplerHistoryDelete"
+                        type="button"
+                        title="移除记录（不删除本机文件）"
+                        aria-label={`移除记录 ${entry.title ?? entry.itemTitle ?? "媒体"}`}
+                        disabled={Boolean(pending)}
+                        onClick={() => void removeHistory(entry)}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </article>
+                ))}
+                {!history.length && <p>B 站下载记录与导入的本地媒体会保存在本机；不会保存账号 Cookie 或外部地址。</p>}
+              </div>
+            </section>
+
+            <section className="mediaSamplerAsr">
+              <div className="mediaSamplerSectionTitle">
+                <span>
+                  <FileText size={16} />识别与字幕
+                </span>
+              </div>
+              {selected ? (
+                <>
+                  <div className="mediaSamplerActions">
+                    <button type="button" disabled={Boolean(pending)} onClick={() => void startAsr("txt")}>
+                      {pending === "asr:txt" ? <Loader2 className="spin" size={15} /> : <FileText size={15} />}识别文字
+                    </button>
+                    <button className="primary" type="button" disabled={Boolean(pending)} onClick={() => void startAsr("srt")}>
+                      {pending === "asr:srt" ? <Loader2 className="spin" size={15} /> : <Clock3 size={15} />}生成 SRT
+                    </button>
+                  </div>
+                  {selectedJob && (
+                    <article className="mediaSamplerTranscript" role={selectedJob.status === "failed" ? "alert" : "status"} aria-live={selectedJob.status === "failed" ? "assertive" : "polite"}>
+                      <small>{selectedJob.status === "running" ? "本地识别中…" : selectedJob.status === "completed" ? "识别完成" : selectedJob.status === "failed" ? "识别失败" : "等待识别"}</small>
+                      <p>{selectedJob.error ?? selectedJob.text ?? "识别结果会显示在这里。"}</p>
+                      {selectedJob.status === "completed" && (
+                        <div className="mediaSamplerExports">
+                          <button type="button" onClick={() => void exportTranscript("txt")} disabled={Boolean(pending)}>
+                            <Download size={13} />TXT
+                          </button>
+                          {selectedJob.output_format === "srt" && (
+                            <button type="button" onClick={() => void exportTranscript("srt")} disabled={Boolean(pending)}>
+                              <Download size={13} />SRT
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </article>
+                  )}
+                </>
+              ) : (
+                <p>选择一条媒体记录后即可启动本地 ASR。</p>
+              )}
+            </section>
+          </aside>
+        </main>
+
+        {(message || error) && (
+          <footer role={error ? "alert" : "status"} aria-live={error ? "assertive" : "polite"} className={error ? "error" : ""}>
+            {error ?? message}
+          </footer>
+        )}
+      </section>
+    </div>
+  );
 }

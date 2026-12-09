@@ -3,9 +3,9 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from tts_api.config import get_settings, save_user_settings, serialize_settings
+from tts_api.config import RETIRED_LOCAL_MODEL_IDS, get_settings, save_user_settings, serialize_settings
 from tts_api.model_instances import list_model_instances
 from tts_api.model_packages import ModelPackageRecord, list_model_packages, replace_model_packages
 from tts_api.transcription import get_transcription_runner
@@ -17,9 +17,6 @@ MODEL_INSTANCE_SETTING_FIELDS = {
     "voxcpm2_root": ("voxcpm2", "root_path"),
     "voxcpm2_api_host": ("voxcpm2", "api_host"),
     "voxcpm2_api_port": ("voxcpm2", "api_port"),
-    "gptsovits_root": ("gptsovits", "root_path"),
-    "gptsovits_api_host": ("gptsovits", "api_host"),
-    "gptsovits_api_port": ("gptsovits", "api_port"),
     "breeze_tts2_root": ("breeze_tts2", "root_path"),
     "breeze_tts2_api_host": ("breeze_tts2", "api_host"),
     "breeze_tts2_api_port": ("breeze_tts2", "api_port"),
@@ -47,8 +44,18 @@ class SettingsBackupValues(BaseModel):
     audio_separation_python: Path | None = None
     audio_separation_root: Path | None = None
     audio_separation_device: Literal["auto", "cuda", "cpu"] = "auto"
-    default_model_id: Literal["indextts2", "voxcpm2", "gptsovits", "breeze_tts2", "doubao-web"] = "indextts2"
+    default_model_id: Literal["indextts2", "voxcpm2", "breeze_tts2", "doubao-web"] = "indextts2"
     prewarm_default_model_on_startup: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_retired_default_model(cls, data: object) -> object:
+        if isinstance(data, dict) and data.get("default_model_id") in RETIRED_LOCAL_MODEL_IDS:
+            migrated = dict(data)
+            migrated["default_model_id"] = "voxcpm2"
+            migrated["prewarm_default_model_on_startup"] = False
+            return migrated
+        return data
 
 
 class SettingsBackupModelInstance(BaseModel):
@@ -100,9 +107,6 @@ class SettingsUpdate(BaseModel):
     voxcpm2_root: Path | None = None
     voxcpm2_api_host: str | None = None
     voxcpm2_api_port: int | None = Field(default=None, ge=1024, le=65535)
-    gptsovits_root: Path | None = None
-    gptsovits_api_host: str | None = None
-    gptsovits_api_port: int | None = Field(default=None, ge=1024, le=65535)
     breeze_tts2_root: Path | None = None
     breeze_tts2_api_host: str | None = None
     breeze_tts2_api_port: int | None = Field(default=None, ge=1024, le=65535)
@@ -113,7 +117,7 @@ class SettingsUpdate(BaseModel):
     book_cache_concurrency: int | None = Field(default=None, ge=1, le=50)
     doubao_data_dir: Path | None = None
     ffmpeg_path: str | None = Field(default=None, min_length=1, max_length=2000)
-    default_model_id: Literal["indextts2", "voxcpm2", "gptsovits", "breeze_tts2", "doubao-web"] | None = None
+    default_model_id: Literal["indextts2", "voxcpm2", "breeze_tts2", "doubao-web"] | None = None
     prewarm_default_model_on_startup: bool | None = None
 
 
@@ -213,8 +217,9 @@ def import_runtime_settings(backup: SettingsBackup) -> dict:
 
     settings = get_settings()
     known_model_ids = {instance.model_id for instance in list_model_instances(settings)}
+    allowed_model_ids = known_model_ids | RETIRED_LOCAL_MODEL_IDS
     package_model_ids = {package.model_id for package in backup.model_packages or []}
-    unknown_model_ids = sorted((set(backup.model_instances) | package_model_ids) - known_model_ids)
+    unknown_model_ids = sorted((set(backup.model_instances) | package_model_ids) - allowed_model_ids)
     if unknown_model_ids:
         unknown_labels = "、".join(unknown_model_ids)
         raise HTTPException(status_code=422, detail=f"当前版本无法导入未识别的模型档案：{unknown_labels}")
@@ -223,6 +228,7 @@ def import_runtime_settings(backup: SettingsBackup) -> dict:
     payload["model_instances"] = {
         model_id: profile.model_dump(mode="json", exclude_none=True)
         for model_id, profile in backup.model_instances.items()
+        if model_id not in RETIRED_LOCAL_MODEL_IDS
     }
     save_user_settings(settings.settings_file, payload)
     get_settings.cache_clear()
@@ -234,5 +240,8 @@ def import_runtime_settings(backup: SettingsBackup) -> dict:
     get_audio_enhancement_runner(imported_settings)
     get_audio_separation_runner(imported_settings)
     if backup.model_packages is not None:
-        replace_model_packages(backup.model_packages, imported_settings)
+        active_packages = [
+            package for package in backup.model_packages if package.model_id not in RETIRED_LOCAL_MODEL_IDS
+        ]
+        replace_model_packages(active_packages, imported_settings)
     return serialize_settings(imported_settings)

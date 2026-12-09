@@ -48,6 +48,7 @@ import {
   X
 } from "lucide-react";
 import QRCode from "qrcode";
+import appIconUrl from "./assets/app-icon.png";
 import { CSSProperties, ChangeEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -59,6 +60,7 @@ import {
   cancelBatchProject,
   cancelSpeechJob,
   checkModelInstance,
+  cleanVoiceReference,
   createSpeechJob,
   createVoiceReference,
   createVoice,
@@ -78,6 +80,7 @@ import {
   fetchSpeechJob,
   fetchSystemStatus,
   fetchTaskSummaries,
+  fetchVocalCleanCapabilities,
   fetchVoiceQuality,
   fetchVoices,
   exportSettingsBackup,
@@ -110,6 +113,7 @@ import {
   startModelRuntime,
   stopModelRuntime,
   toAudioUrl,
+  toVoiceReferenceAudioUrl,
   updateBatchProject,
   updateModelPackage,
   updateModelInstance,
@@ -119,7 +123,7 @@ import {
 } from "./api";
 import { DoubaoWorkspace } from "./DoubaoWorkspace";
 import { EnhancementWorkspace } from "./EnhancementWorkspace";
-import { MediaSamplerWorkspace } from "./MediaSamplerWorkspace";
+import { MediaSamplerWorkspace, type MediaSamplerVoiceSample } from "./MediaSamplerWorkspace";
 import { LiveOscilloscope } from "./components/LiveOscilloscope";
 import { ModelProvisionPanel } from "./components/ModelProvisionPanel";
 import { VinylStageHero } from "./components/VinylStageHero";
@@ -165,6 +169,8 @@ import type {
   SystemStatus,
   TaskResult,
   TaskSummary,
+  VocalCleanCapabilities,
+  VocalCleanMode,
   VoiceInfo,
   VoiceQualityReport,
   WorkerStatus,
@@ -350,6 +356,14 @@ export function App() {
   const [voiceManagerPreviewPeaks, setVoiceManagerPreviewPeaks] = useState<number[]>([]);
   const [voiceManagerPreviewWaveformStatus, setVoiceManagerPreviewWaveformStatus] = useState<WaveformStatus>("idle");
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
+  const [managedReferenceQuality, setManagedReferenceQuality] = useState<VoiceQualityReport | null>(null);
+  const [managedReferenceQualityLoading, setManagedReferenceQualityLoading] = useState(false);
+  const [voiceCleanCapabilities, setVoiceCleanCapabilities] = useState<VocalCleanCapabilities | null>(null);
+  const [voiceCleanPanelOpen, setVoiceCleanPanelOpen] = useState(false);
+  const [voiceCleanMode, setVoiceCleanMode] = useState<VocalCleanMode>("separate_and_denoise");
+  const [voiceCleanApplyMode, setVoiceCleanApplyMode] = useState<"append" | "replace">("append");
+  const [voiceCleanTrimSilence, setVoiceCleanTrimSilence] = useState(false);
+  const [voiceManagerAudioVersion, setVoiceManagerAudioVersion] = useState(0);
   const [leftRailTab, setLeftRailTab] = useState<"voices" | "params">("voices");
   const [cloneMode, setCloneMode] = useState<CloneMode>("可控克隆");
   const [input, setInput] = useState("你好，这是 IndexTTS2 的本地桌面软件测试。");
@@ -827,7 +841,7 @@ export function App() {
   const audioUrl = result ? toAudioUrl(result.audio_url) : "";
   const progress = playbackDuration > 0 ? Math.min((playbackTime / playbackDuration) * 100, 100) : 0;
   const generationProgress = activeSpeechJob
-    ? getSpeechJobProgress(activeSpeechJob)
+    ? getSpeechJobProgress(activeSpeechJob, elapsedSeconds)
     : getGenerationProgress(selectedModel, elapsedSeconds);
   const activeGenerationPhases = isDoubao
     ? ["校验账号", "等待队列", "云端合成", "保存音频"]
@@ -848,9 +862,7 @@ export function App() {
     isRealtimeWorkspace || isDoubao
       ? undefined
       : selectedModel === "voxcpm2"
-      ? systemStatus?.workers.voxcpm2
-      : selectedModel === "gptsovits"
-        ? systemStatus?.workers.gptsovits
+        ? systemStatus?.workers.voxcpm2
         : selectedModel === "breeze_tts2"
           ? systemStatus?.workers.breeze_tts2
           : systemStatus?.workers.indextts2;
@@ -860,7 +872,16 @@ export function App() {
   const pendingSwitchTarget = pendingModelSwitch
     ? models.find((model) => model.id === pendingModelSwitch.targetModelId)
     : null;
+  const pendingSwitchTargetInstance = pendingModelSwitch
+    ? modelInstances.find((instance) => instance.model_id === pendingModelSwitch.targetModelId)
+    : undefined;
   const pendingSwitchIsCloud = pendingModelSwitch?.targetModelId === "doubao-web";
+  const pendingSwitchTargetUsable = pendingSwitchIsCloud || isModelInstanceUsable(pendingSwitchTargetInstance);
+  const pendingSwitchTargetLoaded = Boolean(
+    pendingModelSwitch
+      && !pendingSwitchIsCloud
+      && systemStatus?.workers?.[pendingModelSwitch.targetModelId as keyof SystemStatus["workers"]]?.loaded
+  );
   const samplerBridgeAvailable = typeof window !== "undefined" && Boolean(window.desktopBilibiliSampler);
   const samplerSelectedItem = useMemo(() => {
     const parsedLink = samplerState.parsedLink;
@@ -1655,23 +1676,44 @@ export function App() {
       return;
     }
 
-    const readAudio = reference.referenceAudioManaged ? window.desktopFiles?.readManagedReferenceAudio : window.desktopFiles?.readSelectedAudio;
-    if (!readAudio) {
-      setVoiceManagerError("请在桌面软件中试听参考片段。");
-      return;
-    }
-
     stopVoiceManagerPreview();
     setVoiceManagerPreviewLoading(true);
     setVoiceManagerPreviewWaveformStatus("loading");
     setVoiceManagerError(null);
     try {
-      const audioBytes = await readAudio(reference.referenceAudio);
-      const previewUrl = URL.createObjectURL(new Blob([new Uint8Array(audioBytes).buffer], { type: getAudioMimeType(reference.referenceAudio) }));
+      let audioBuffer: ArrayBuffer | null = null;
+      let previewUrl: string | null = null;
+      let ownsObjectUrl = false;
+
+      if (managedVoice) {
+        const streamUrl = toVoiceReferenceAudioUrl(managedVoice.id, reference.id, voiceManagerAudioVersion);
+        try {
+          const response = await fetch(streamUrl);
+          if (response.ok) {
+            audioBuffer = await response.arrayBuffer();
+            previewUrl = URL.createObjectURL(new Blob([audioBuffer], { type: getAudioMimeType(reference.referenceAudio) }));
+            ownsObjectUrl = true;
+          }
+        } catch {
+          // Fall back to Electron IPC below if HTTP fetch fails.
+        }
+      }
+
+      if (!previewUrl) {
+        const readAudio = reference.referenceAudioManaged ? window.desktopFiles?.readManagedReferenceAudio : window.desktopFiles?.readSelectedAudio;
+        if (!readAudio) {
+          throw new Error("无法读取这条参考音频，请确认音频文件仍存在。");
+        }
+        const audioBytes = await readAudio(reference.referenceAudio);
+        audioBuffer = new Uint8Array(audioBytes).buffer;
+        previewUrl = URL.createObjectURL(new Blob([audioBuffer], { type: getAudioMimeType(reference.referenceAudio) }));
+        ownsObjectUrl = true;
+      }
+
       const player = new Audio(previewUrl);
       const waveformRequestId = voiceManagerPreviewWaveformRequestRef.current + 1;
       voiceManagerPreviewWaveformRequestRef.current = waveformRequestId;
-      voiceManagerPreviewUrlRef.current = previewUrl;
+      voiceManagerPreviewUrlRef.current = ownsObjectUrl ? previewUrl : null;
       voiceManagerPreviewAudioRef.current = player;
       setVoiceManagerPreviewId(reference.id);
       setVoiceManagerPreviewTime(0);
@@ -1686,18 +1728,20 @@ export function App() {
       player.ontimeupdate = () => setVoiceManagerPreviewTime(player.currentTime);
       player.onloadedmetadata = () => setVoiceManagerPreviewDuration(Number.isFinite(player.duration) ? player.duration : 0);
       player.onerror = () => setVoiceManagerError("这条音频无法在应用内播放，请检查编码或换一个文件。");
-      void decodeWaveformPeaks(new Uint8Array(audioBytes).buffer)
-        .then((peaks) => {
-          if (voiceManagerPreviewWaveformRequestRef.current === waveformRequestId) {
-            setVoiceManagerPreviewPeaks(peaks);
-            setVoiceManagerPreviewWaveformStatus("ready");
-          }
-        })
-        .catch(() => {
-          if (voiceManagerPreviewWaveformRequestRef.current === waveformRequestId) {
-            setVoiceManagerPreviewWaveformStatus("unavailable");
-          }
-        });
+      if (audioBuffer) {
+        void decodeWaveformPeaks(audioBuffer.slice(0))
+          .then((peaks) => {
+            if (voiceManagerPreviewWaveformRequestRef.current === waveformRequestId) {
+              setVoiceManagerPreviewPeaks(peaks);
+              setVoiceManagerPreviewWaveformStatus("ready");
+            }
+          })
+          .catch(() => {
+            if (voiceManagerPreviewWaveformRequestRef.current === waveformRequestId) {
+              setVoiceManagerPreviewWaveformStatus("unavailable");
+            }
+          });
+      }
       await player.play();
     } catch (err) {
       stopVoiceManagerPreview();
@@ -1763,11 +1807,32 @@ export function App() {
     setVoiceManagerQuery("");
     setVoiceManagerFilter("all");
     setAvatarPickerOpen(false);
+    setVoiceCleanPanelOpen(false);
     setVoiceManagerOpen(true);
     void loadVoices();
+    void fetchVocalCleanCapabilities()
+      .then((caps) => {
+        setVoiceCleanCapabilities(caps);
+        setVoiceCleanMode(caps.recommended_mode);
+      })
+      .catch(() => setVoiceCleanCapabilities(null));
   }
 
-  function selectManagedVoice(voice: VoicePreset) {
+  async function selectManagedVoice(voice: VoicePreset) {
+    if (voice.id === managedVoice?.id) {
+      return;
+    }
+    if (voiceManagerDirty) {
+      const confirmed = await requestConfirmation({
+        title: "切换角色并放弃未保存修改？",
+        message: "当前角色名称或参考片段文本有未保存修改，切换后会丢失这些更改。",
+        confirmLabel: "放弃并切换",
+        tone: "danger"
+      });
+      if (!confirmed) {
+        return;
+      }
+    }
     stopVoiceManagerPreview();
     setManagedVoiceId(voice.id);
     const referenceId = voice.activeReferenceId ?? voice.references[0]?.id ?? null;
@@ -1776,19 +1841,50 @@ export function App() {
     setVoiceManagerError(null);
     setVoiceManagerMessage(null);
     setAvatarPickerOpen(false);
+    setVoiceCleanPanelOpen(false);
   }
 
-  function selectManagedReference(referenceId: string) {
-    if (!managedVoice) {
+  async function selectManagedReference(referenceId: string) {
+    if (!managedVoice || referenceId === managedReference?.id) {
       return;
     }
-    if (referenceId !== managedReference?.id) {
-      stopVoiceManagerPreview();
+    if (voiceManagerDirty) {
+      const confirmed = await requestConfirmation({
+        title: "切换片段并放弃未保存修改？",
+        message: "当前参考片段有未保存修改，切换后会丢失这些更改。",
+        confirmLabel: "放弃并切换",
+        tone: "danger"
+      });
+      if (!confirmed) {
+        return;
+      }
     }
+    stopVoiceManagerPreview();
     setManagedReferenceId(referenceId);
     setVoiceManagerDraft(createVoiceManagerDraft(managedVoice, referenceId));
     setVoiceManagerError(null);
     setVoiceManagerMessage(null);
+    setVoiceCleanPanelOpen(false);
+  }
+
+  async function onUseManagedVoiceAndClose() {
+    if (!managedVoice) {
+      return;
+    }
+    if (voiceManagerDirty) {
+      const confirmed = await requestConfirmation({
+        title: "放弃音色修改并选用此角色？",
+        message: "当前有未保存修改，关闭后这些修改会丢失。",
+        confirmLabel: "放弃并选用",
+        tone: "danger"
+      });
+      if (!confirmed) {
+        return;
+      }
+    }
+    selectVoiceForClone(managedVoice);
+    stopVoiceManagerPreview();
+    setVoiceManagerOpen(false);
   }
 
   async function onSaveVoiceManagerDetails() {
@@ -2252,16 +2348,13 @@ export function App() {
       setVoiceManagerError("这条音频未由音色库托管，请替换或重新导入后再修复。");
       return;
     }
-    if (managedVoice.activeReferenceId !== managedReference.id) {
-      setVoiceManagerError("请先将该片段设为当前参考，再修复其音频格式。");
-      return;
-    }
     setVoiceManagerAction("repair-audio");
     setVoiceManagerError(null);
     setVoiceManagerMessage(null);
     try {
-      const repaired = await repairVoiceAudio(managedVoice.id);
+      const repaired = await repairVoiceAudio(managedVoice.id, managedReference.id);
       mergeManagedVoice(repaired.voice, selectedVoice === repaired.voice.id);
+      setVoiceManagerAudioVersion((version) => version + 1);
       setVoiceManagerMessage(
         repaired.converted
           ? "已转换为兼容的单声道 PCM 16-bit WAV，原生成文件未改动。"
@@ -2272,6 +2365,53 @@ export function App() {
       setVoiceManagerError(err instanceof Error ? err.message : "修复参考音频失败");
     } finally {
       setVoiceManagerAction(null);
+    }
+  }
+
+  async function onCleanManagedVoiceReference() {
+    if (!managedVoice || !managedReference?.referenceAudio) {
+      setVoiceManagerError("该参考片段没有可净化的音频。");
+      return;
+    }
+    stopVoiceManagerPreview();
+    setVoiceManagerAction("clean-vocal");
+    setVoiceManagerError(null);
+    setVoiceManagerMessage(null);
+    try {
+      const cleaned = await cleanVoiceReference(managedVoice.id, managedReference.id, {
+        mode: voiceCleanMode,
+        enhancement_preset: "light",
+        trim_silence: voiceCleanTrimSilence,
+        apply_mode: voiceCleanApplyMode,
+        activate_new: true
+      });
+      mergeManagedVoice(cleaned.voice, selectedVoice === cleaned.voice.id);
+      setManagedReferenceId(cleaned.reference_id);
+      setVoiceManagerDraft(createVoiceManagerDraft(createImportedVoicePreset(cleaned.voice), cleaned.reference_id));
+      setVoiceManagerAudioVersion((version) => version + 1);
+      setVoiceCleanPanelOpen(false);
+      const steps = cleaned.clean.steps_applied.join(" · ");
+      setVoiceManagerMessage(
+        voiceCleanApplyMode === "append"
+          ? `已提取干净人声并另存为新参考片段且设为当前参考（${steps || "已完成"}）。`
+          : `已用干净人声替换当前片段（${steps || "已完成"}）。`
+      );
+      await loadVoiceQuality(cleaned.voice.id);
+    } catch (err) {
+      setVoiceManagerError(err instanceof Error ? err.message : "提取干净人声失败");
+    } finally {
+      setVoiceManagerAction(null);
+    }
+  }
+
+  async function onRevealManagedReferenceFolder() {
+    if (!managedReference?.referenceAudio || !window.desktopFiles?.revealInFolder) {
+      return;
+    }
+    try {
+      await window.desktopFiles.revealInFolder(managedReference.referenceAudio);
+    } catch (err) {
+      setVoiceManagerError(err instanceof Error ? err.message : "无法在资源管理器中显示文件");
     }
   }
 
@@ -2708,9 +2848,7 @@ export function App() {
     setBatchProjectTitle(project.title);
     setBatchProjectModel(project.model);
     setBatchProjectSegments(project.segments.map((segment) => segment.text));
-    const matchingVoice = project.model === "gptsovits" && project.voice
-      ? customVoices.find((voice) => voice.id === project.voice)
-      : customVoices.find((voice) => voice.referenceAudio === project.reference_audio);
+    const matchingVoice = customVoices.find((voice) => voice.referenceAudio === project.reference_audio);
     setBatchProjectVoiceId(matchingVoice?.id ?? "");
     if (project.model === "voxcpm2") {
       setCfg(project.cfg ?? 2);
@@ -2788,7 +2926,7 @@ export function App() {
         title: batchProjectTitle.trim(),
         model: batchProjectModel,
         segments: segments.map((text) => ({ text })),
-        voice: batchProjectModel === "gptsovits" ? batchProjectVoiceInfo?.id : undefined,
+        voice: undefined,
         response_format: "wav",
         reference_audio: batchProjectVoiceInfo?.referenceAudio,
         reference_text: supportsRequestCapability(batchProjectModelInfo, "reference_text")
@@ -3453,12 +3591,35 @@ export function App() {
     }
   }
 
-  async function onMediaSamplerCreateVoice(input: { audioPath: string; name: string; durationSeconds: number }) {
+  async function onMediaSamplerCreateVoice(input: MediaSamplerVoiceSample) {
+    const sourceType = input.sourceType ?? "bilibili";
+    if (input.targetVoiceId) {
+      const appended = await createVoiceReference(input.targetVoiceId, {
+        name: input.referenceName?.trim() || "采样片段",
+        reference_audio: input.audioPath,
+        reference_text: null,
+        source_type: sourceType
+      });
+      const newReference = appended.references[appended.references.length - 1];
+      const finalVoice = newReference
+        ? await activateVoiceReference(appended.id, newReference.id)
+        : appended;
+      mergeManagedVoice(finalVoice, true);
+      selectedVoiceRef.current = finalVoice.id;
+      setSelectedVoice(finalVoice.id);
+      setReferenceText(finalVoice.reference_text ?? "");
+      setVoiceMessage(`已将采样片段追加至角色「${finalVoice.name}」并设为当前参考`);
+      void loadVoices();
+      startAutomaticVoiceRecognition(finalVoice, newReference?.id);
+      return finalVoice.name;
+    }
+
     const voice = await createVoice({
       name: input.name,
       reference_audio: input.audioPath,
-      authorization_status: "source_bilibili_authorized",
-      source_type: "bilibili"
+      reference_name: input.referenceName?.trim() || "主参考",
+      authorization_status: sourceType === "bilibili" ? "source_bilibili_authorized" : "authorized",
+      source_type: sourceType
     });
     const preset = createImportedVoicePreset(voice);
     if (!preset) {
@@ -4077,7 +4238,7 @@ export function App() {
     }
   }
 
-  async function chooseDirectoryForSetting(field: "indextts2_root" | "voxcpm2_root" | "gptsovits_root" | "breeze_tts2_root" | "deepfilternet3_root" | "mossformer2_se_root" | "audio_separation_root") {
+  async function chooseDirectoryForSetting(field: "indextts2_root" | "voxcpm2_root" | "breeze_tts2_root" | "deepfilternet3_root" | "mossformer2_se_root" | "audio_separation_root") {
     if (!window.desktopFiles?.selectDirectory) {
       setSettingsError("当前预览环境不支持选择目录");
       return;
@@ -4263,8 +4424,38 @@ export function App() {
     setSelectedModel(modelId);
   }
 
+  function applyRuntimeWorkerUpdate(
+    modelId: string,
+    worker: WorkerStatus,
+    releasedModels?: string[]
+  ) {
+    setSystemStatus((current) => {
+      if (!current) return current;
+      const nextWorkers: Record<string, WorkerStatus> = { ...current.workers, [modelId]: worker };
+      for (const releasedId of releasedModels ?? []) {
+        const previous = nextWorkers[releasedId];
+        if (previous) {
+          nextWorkers[releasedId] = {
+            ...previous,
+            loaded: false,
+            managed: false,
+            state: "released",
+            can_stop: false,
+            active_requests: 0
+          };
+        }
+      }
+      return { ...current, workers: nextWorkers as SystemStatus["workers"] };
+    });
+  }
+
   async function runModelWarmup(modelId: string) {
     const warmupEpoch = ++modelWarmupEpochRef.current;
+    if (modelId === "doubao-web") {
+      pendingModelWarmupRef.current = null;
+      setModelWarmupState(null);
+      return;
+    }
     if (generationWorkspace === "realtime" && isRealtimeExclusiveTtsModel(modelId)) {
       pendingModelWarmupRef.current = null;
       return;
@@ -4273,6 +4464,7 @@ export function App() {
     const instance = modelInstances.find((candidate) => candidate.model_id === modelId);
     const displayName = model?.display_name ?? instance?.display_name ?? modelId;
     if (!instance || !isModelInstanceUsable(instance)) {
+      pendingModelWarmupRef.current = null;
       setModelWarmupState({
         modelId,
         status: "failed",
@@ -4285,10 +4477,17 @@ export function App() {
     try {
       const result = await startModelRuntime(modelId);
       if (warmupEpoch !== modelWarmupEpochRef.current) return;
-      setSystemStatus((current) =>
-        current ? { ...current, workers: { ...current.workers, [modelId]: result.worker } } : current
-      );
-      setModelWarmupState({ modelId, status: "ready", message: `${displayName} 已预热，可以直接开始生成。` });
+      applyRuntimeWorkerUpdate(modelId, result.worker, result.released_models);
+      const releasedNames = (result.released_models ?? [])
+        .map((id) => models.find((candidate) => candidate.id === id)?.display_name ?? id)
+        .join("、");
+      setModelWarmupState({
+        modelId,
+        status: "ready",
+        message: releasedNames
+          ? `${displayName} 已就绪（已释放 ${releasedNames} 显存），可直接生成。`
+          : `${displayName} 已热驻留显存，可直接开始生成。`
+      });
       await loadSystemStatus();
     } catch (err) {
       if (warmupEpoch !== modelWarmupEpochRef.current) return;
@@ -4301,6 +4500,11 @@ export function App() {
   }
 
   function queueModelWarmup(modelId: string) {
+    if (modelId === "doubao-web") {
+      pendingModelWarmupRef.current = null;
+      setModelWarmupState(null);
+      return;
+    }
     if (generationWorkspace === "realtime" && isRealtimeExclusiveTtsModel(modelId)) {
       pendingModelWarmupRef.current = null;
       return;
@@ -4319,9 +4523,16 @@ export function App() {
   }
 
   async function onStartModelRuntime(instance: ModelInstanceProfile) {
+    const warmupEpoch = ++modelWarmupEpochRef.current;
+    pendingModelWarmupRef.current = null;
     setRuntimeActionModelId(instance.model_id);
     setSettingsError(null);
     setSettingsMessage(null);
+    setModelWarmupState({
+      modelId: instance.model_id,
+      status: "warming",
+      message: `${instance.display_name} 正在加载到显存…`
+    });
     try {
       const result = await startModelRuntime(instance.model_id);
       const releasedNames = (result.released_models ?? [])
@@ -4332,14 +4543,27 @@ export function App() {
           ? `${instance.display_name} 已完成预热，并释放了 ${releasedNames} 的显存。`
           : `${instance.display_name} 已完成预热，可以直接开始生成。`
       );
-      setSystemStatus((current) =>
-        current
-          ? { ...current, workers: { ...current.workers, [instance.model_id]: result.worker } }
-          : current
-      );
+      applyRuntimeWorkerUpdate(instance.model_id, result.worker, result.released_models);
+      if (warmupEpoch === modelWarmupEpochRef.current) {
+        setModelWarmupState({
+          modelId: instance.model_id,
+          status: "ready",
+          message: releasedNames
+            ? `${instance.display_name} 已就绪（已释放 ${releasedNames} 显存），可直接生成。`
+            : `${instance.display_name} 已热驻留显存，可直接开始生成。`
+        });
+      }
       await loadSystemStatus();
     } catch (err) {
-      setSettingsError(err instanceof Error ? err.message : "启动模型运行时失败");
+      const msg = err instanceof Error ? err.message : "启动模型运行时失败";
+      setSettingsError(msg);
+      if (warmupEpoch === modelWarmupEpochRef.current) {
+        setModelWarmupState({
+          modelId: instance.model_id,
+          status: "failed",
+          message: `预热失败：${msg}`
+        });
+      }
     } finally {
       setRuntimeActionModelId(null);
     }
@@ -4356,11 +4580,10 @@ export function App() {
           ? `${instance.display_name} 已停止，显存会在进程退出后释放。`
           : `${instance.display_name} 当前没有由本软件托管的运行时。`
       );
-      setSystemStatus((current) =>
-        current
-          ? { ...current, workers: { ...current.workers, [instance.model_id]: result.worker } }
-          : current
-      );
+      applyRuntimeWorkerUpdate(instance.model_id, result.worker);
+      if (result.released) {
+        setModelWarmupState((current) => (current?.modelId === instance.model_id ? null : current));
+      }
       await loadSystemStatus();
     } catch (err) {
       setSettingsError(err instanceof Error ? err.message : "释放模型运行时失败");
@@ -4381,7 +4604,7 @@ export function App() {
     }
     const workers = systemStatus?.workers;
     const loadedModelIds = workers
-      ? (["indextts2", "voxcpm2", "gptsovits", "breeze_tts2"] as const).filter(
+      ? (["indextts2", "voxcpm2", "breeze_tts2"] as const).filter(
           (modelId) => modelId !== targetModelId && workers[modelId]?.loaded
         )
       : [];
@@ -4429,9 +4652,43 @@ export function App() {
       setPendingModelSwitch(null);
       return;
     }
-    selectModel(pendingModelSwitch.targetModelId);
-    queueModelWarmup(pendingModelSwitch.targetModelId);
+    const { targetModelId, loadedModelIds } = pendingModelSwitch;
+    selectModel(targetModelId);
     setPendingModelSwitch(null);
+
+    if (targetModelId === "doubao-web") {
+      modelWarmupEpochRef.current += 1;
+      pendingModelWarmupRef.current = null;
+      setModelWarmupState(null);
+      return;
+    }
+
+    const targetInstance = modelInstances.find((candidate) => candidate.model_id === targetModelId);
+    const targetDisplayName = models.find((candidate) => candidate.id === targetModelId)?.display_name ?? targetModelId;
+    if (!targetInstance || !isModelInstanceUsable(targetInstance)) {
+      modelWarmupEpochRef.current += 1;
+      pendingModelWarmupRef.current = null;
+      setModelWarmupState({
+        modelId: targetModelId,
+        status: "failed",
+        message: `${targetDisplayName} 尚未配置可用模型实例，已跳过预热。`
+      });
+      return;
+    }
+
+    const targetWorker = systemStatus?.workers?.[targetModelId as keyof SystemStatus["workers"]];
+    if (targetWorker?.loaded && loadedModelIds.length === 0) {
+      modelWarmupEpochRef.current += 1;
+      pendingModelWarmupRef.current = null;
+      setModelWarmupState({
+        modelId: targetModelId,
+        status: "ready",
+        message: `${targetDisplayName} 已热驻留显存，可直接开始生成。`
+      });
+      return;
+    }
+
+    queueModelWarmup(targetModelId);
   }
 
   function createCurrentSpeechOptions(): GenerateSpeechOptions {
@@ -4444,7 +4701,7 @@ export function App() {
         ? hasSelectedVoice ? selectedVoiceInfo.referenceAudio : undefined
         : undefined,
       referenceText: supportsRequestCapability(selectedModelInfo, "reference_text")
-        && (needsExtremeReferenceText || selectedModel === "gptsovits")
+        && needsExtremeReferenceText
         ? effectiveReferenceText.trim() || undefined
         : undefined,
       emotion: !sendVoicePrompt && showControlPrompt && supportsRequestCapability(selectedModelInfo, "control_prompt")
@@ -5467,6 +5724,58 @@ export function App() {
   }, [voiceFavoriteIds]);
 
   useEffect(() => {
+    if (!voiceManagerOpen || !managedVoice || !managedReference) {
+      setManagedReferenceQuality(null);
+      setManagedReferenceQualityLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setManagedReferenceQualityLoading(true);
+    void fetchVoiceQuality(managedVoice.id, managedReference.id)
+      .then((report) => {
+        if (!cancelled) {
+          setManagedReferenceQuality(report);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setManagedReferenceQuality(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setManagedReferenceQualityLoading(false);
+        }
+      });
+
+    if (voiceManagerPreviewId !== managedReference.id && managedReference.referenceAudio) {
+      const requestId = voiceManagerPreviewWaveformRequestRef.current + 1;
+      voiceManagerPreviewWaveformRequestRef.current = requestId;
+      setVoiceManagerPreviewWaveformStatus("loading");
+      setVoiceManagerPreviewPeaks([]);
+      const streamUrl = toVoiceReferenceAudioUrl(managedVoice.id, managedReference.id, voiceManagerAudioVersion);
+      void fetch(streamUrl)
+        .then(async (response) => {
+          if (!response.ok) throw new Error("audio stream unavailable");
+          const buffer = await response.arrayBuffer();
+          const peaks = await decodeWaveformPeaks(buffer);
+          if (!cancelled && voiceManagerPreviewWaveformRequestRef.current === requestId) {
+            setVoiceManagerPreviewPeaks(peaks);
+            setVoiceManagerPreviewWaveformStatus(peaks.length > 0 ? "ready" : "unavailable");
+          }
+        })
+        .catch(() => {
+          if (!cancelled && voiceManagerPreviewWaveformRequestRef.current === requestId) {
+            setVoiceManagerPreviewWaveformStatus("unavailable");
+          }
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [voiceManagerOpen, managedVoice?.id, managedReference?.id, managedReference?.referenceAudio, voiceManagerAudioVersion]);
+
+  useEffect(() => {
     return () => {
       if (themeTransitionTimerRef.current !== null) {
         window.clearTimeout(themeTransitionTimerRef.current);
@@ -5703,8 +6012,18 @@ export function App() {
       return;
     }
     setSelectedModel(model.id);
-    void onStartModelRuntime(instance);
+    queueModelWarmup(model.id);
   }, [appSettings, localModels, modelInstances]);
+
+  useEffect(() => {
+    if (modelWarmupState?.status !== "ready") {
+      return;
+    }
+    const worker = systemStatus?.workers?.[modelWarmupState.modelId as keyof SystemStatus["workers"]];
+    if (worker && !worker.loaded) {
+      setModelWarmupState(null);
+    }
+  }, [modelWarmupState, systemStatus]);
 
   useEffect(() => {
     if (!window.desktopBilibiliSampler?.onStateChanged) {
@@ -6625,20 +6944,7 @@ export function App() {
       <header className="desktopTopbar">
         <div className="brandMark">
           <div className="brandGlyph" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 1024 1024" fill="none">
-              <defs>
-                <linearGradient id="openttsBrandSignal" x1="250" y1="760" x2="760" y2="260" gradientUnits="userSpaceOnUse">
-                  <stop stopColor="#22D3EE" />
-                  <stop offset="0.5" stopColor="#60A5FA" />
-                  <stop offset="1" stopColor="#A78BFA" />
-                </linearGradient>
-              </defs>
-              <path d="M713 271C650 215 572 188 490 195C334 208 218 347 231 505C244 663 383 778 541 765C611 759 674 721 718 668" stroke="url(#openttsBrandSignal)" strokeWidth="88" strokeLinecap="round" />
-              <path d="M350 632V528" stroke="#F8FAFC" strokeWidth="64" strokeLinecap="round" />
-              <path d="M460 688V410" stroke="#F8FAFC" strokeWidth="64" strokeLinecap="round" />
-              <path d="M570 648V460" stroke="#F8FAFC" strokeWidth="64" strokeLinecap="round" />
-              <path d="M680 590V518" stroke="#F8FAFC" strokeWidth="64" strokeLinecap="round" />
-            </svg>
+            <img className="brandGlyphImg" src={appIconUrl} alt="" draggable={false} />
           </div>
           <div>
             <strong className="brandName" title="OpenTTS Studio"><span className="brandNameFull">OpenTTS</span><span className="brandStudioBadge">STUDIO</span><span className="brandNameCompact" aria-hidden="true">OpenTTS</span></strong>
@@ -7400,6 +7706,8 @@ export function App() {
                 isDoubao={isDoubao}
                 modelId={selectedModel}
                 modelDisplayName={selectedModelInfo?.display_name ?? selectedModel}
+                isModelLoaded={Boolean(workerStatus?.loaded)}
+                modelWarmupState={modelWarmupState}
                 cloneMode={cloneMode}
                 selectedVoice={!isDoubao && needsReferenceAudio && hasSelectedVoice ? selectedVoiceInfo : undefined}
                 voiceAvatars={voiceAvatars}
@@ -7459,8 +7767,8 @@ export function App() {
                   }}
                 >
                   <button className={loading ? "primaryAction editorGenerateButton isLoading" : "primaryAction editorGenerateButton"} type="button" disabled={!canGenerate} onClick={onGenerate}>
-                    {loading ? <Loader2 className="spin" size={17} /> : <Wand2 size={17} strokeWidth={1.9} />}
-                    <span>{loading ? "生成中" : "开始生成"}</span>
+                    {loading || (modelWarmupBusy && !isDoubao) ? <Loader2 className="spin" size={17} /> : <Wand2 size={17} strokeWidth={1.9} />}
+                    <span>{loading ? "生成中" : modelWarmupBusy && !isDoubao ? "预热中…" : "开始生成"}</span>
                   </button>
                   <button
                     type="button"
@@ -7618,7 +7926,13 @@ export function App() {
               ) : activeWorkspace === "transcription" ? (
                 <TranscriptionWorkspace onClose={() => selectWorkspace("creation")} />
               ) : activeWorkspace === "sampler" ? (
-                <MediaSamplerWorkspace onClose={() => selectWorkspace("creation")} onCreateVoiceFromSample={onMediaSamplerCreateVoice} />
+                <MediaSamplerWorkspace
+                  onClose={() => selectWorkspace("creation")}
+                  existingVoices={visibleManagedVoices
+                    .filter((voice) => !voice.modelBinding)
+                    .map((voice) => ({ id: voice.id, name: voice.name, referenceCount: voice.references.length }))}
+                  onCreateVoiceFromSample={onMediaSamplerCreateVoice}
+                />
               ) : activeWorkspace === "enhancement" ? (
                 <EnhancementWorkspace onClose={() => selectWorkspace("creation")} />
               ) : activeWorkspace === "assets" ? (
@@ -7855,12 +8169,12 @@ export function App() {
                           type="button"
                           className={voice.id === managedVoice?.id ? "voiceManagerListItem active" : "voiceManagerListItem"}
                           aria-current={voice.id === managedVoice?.id ? "true" : undefined}
-                          onClick={() => selectManagedVoice(voice)}
+                          onClick={() => void selectManagedVoice(voice)}
                         >
                           <span className="voiceAvatar hasImage" style={{ "--avatar-bg": voice.background, ...voiceAvatarStyle(voice, voiceAvatars) } as CSSProperties} aria-hidden="true" />
                           <span className="voiceManagerListCopy">
                             <strong>{voice.name}</strong>
-                            <small>{voice.modelBinding ? "GPT-SoVITS 专属权重" : `${voice.references.length} 个参考片段`}</small>
+                            <small>{voice.modelBinding ? "模型专属权重" : `${voice.references.length} 个参考片段`}</small>
                           </span>
                           {voice.id === managedVoice?.id && <CheckCircle2 className="voiceManagerListCheck" size={15} strokeWidth={2.1} />}
                         </button>
@@ -7888,6 +8202,16 @@ export function App() {
                             <span className="voiceManagerActiveDot" />
                             {managedVoice.activeReferenceId ? "已连接生成" : "等待参考片段"}
                           </span>
+                          <button
+                            className="secondaryAction voiceUseNowButton"
+                            type="button"
+                            disabled={voiceManagerAction !== null}
+                            onClick={() => void onUseManagedVoiceAndClose()}
+                            title="选用此角色并返回创作台"
+                          >
+                            <CheckCircle2 size={15} strokeWidth={1.9} />
+                            <span>选用此角色</span>
+                          </button>
                           <button className={voiceFavoriteIds.includes(managedVoice.id) ? "pathPickButton voiceFavoriteButton active" : "pathPickButton voiceFavoriteButton"} type="button" aria-pressed={voiceFavoriteIds.includes(managedVoice.id)} onClick={() => toggleVoiceFavorite(managedVoice.id)}>
                             <Star size={15} strokeWidth={1.9} fill={voiceFavoriteIds.includes(managedVoice.id) ? "currentColor" : "none"} />
                             <span>{voiceFavoriteIds.includes(managedVoice.id) ? "已收藏" : "收藏"}</span>
@@ -7976,14 +8300,14 @@ export function App() {
                                     role="group"
                                     tabIndex={0}
                                     aria-label={`参考片段：${reference.name}${isSelected ? "，当前选中" : ""}`}
-                                    onClick={() => selectManagedReference(reference.id)}
+                                    onClick={() => void selectManagedReference(reference.id)}
                                     onKeyDown={(event) => {
                                       if (event.target !== event.currentTarget) {
                                         return;
                                       }
                                       if (event.key === "Enter" || event.key === " ") {
                                         event.preventDefault();
-                                        selectManagedReference(reference.id);
+                                        void selectManagedReference(reference.id);
                                       }
                                     }}
                                   >
@@ -8087,8 +8411,51 @@ export function App() {
                                 </button>
                                 <div>
                                   <strong>{voiceManagerPreviewPlaying ? "正在试听" : "点击试听这条片段"}</strong>
-                                  <span>{voiceManagerPreviewDuration > 0 ? `${formatDuration(voiceManagerPreviewTime)} / ${formatDuration(voiceManagerPreviewDuration)}` : "读取音频后显示时长"}</span>
+                                  <span>
+                                    {voiceManagerPreviewId === managedReference.id && voiceManagerPreviewDuration > 0
+                                      ? `${formatDuration(voiceManagerPreviewTime)} / ${formatDuration(voiceManagerPreviewDuration)}`
+                                      : managedReferenceQuality?.duration_seconds
+                                        ? `时长 ${formatDuration(managedReferenceQuality.duration_seconds)}`
+                                        : "点击播放试听"}
+                                  </span>
                                 </div>
+                              </div>
+                              <div className={`voiceInspectorQualityCard status-${managedReferenceQuality?.status ?? "unknown"}`}>
+                                <div className="voiceInspectorQualityHeader">
+                                  <strong>
+                                    <Gauge size={14} strokeWidth={2} />片段质量体检
+                                  </strong>
+                                  <span className={`voiceInspectorQualityBadge status-${managedReferenceQuality?.status ?? "unknown"}`}>
+                                    {managedReferenceQualityLoading
+                                      ? "检查中…"
+                                      : managedReferenceQuality
+                                        ? voiceQualityLabel(managedReferenceQuality)
+                                        : "未检测"}
+                                  </span>
+                                </div>
+                                {managedReferenceQuality && managedReferenceQuality.exists && (
+                                  <div className="voiceInspectorQualityStats">
+                                    {managedReferenceQuality.duration_seconds !== null && managedReferenceQuality.duration_seconds !== undefined && (
+                                      <span>时长 {managedReferenceQuality.duration_seconds.toFixed(1)}s</span>
+                                    )}
+                                    {managedReferenceQuality.sample_rate ? (
+                                      <span>{(managedReferenceQuality.sample_rate / 1000).toFixed(1).replace(/\.0$/, "")} kHz</span>
+                                    ) : null}
+                                    {managedReferenceQuality.channels ? (
+                                      <span>{managedReferenceQuality.channels === 1 ? "单声道" : `${managedReferenceQuality.channels} 声道`}</span>
+                                    ) : null}
+                                    {managedReferenceQuality.silence_ratio !== null && managedReferenceQuality.silence_ratio !== undefined && (
+                                      <span>静音 {Math.round(managedReferenceQuality.silence_ratio * 100)}%</span>
+                                    )}
+                                  </div>
+                                )}
+                                {managedReferenceQuality && managedReferenceQuality.warnings.length > 0 && (
+                                  <ul className="voiceInspectorQualityWarnings">
+                                    {managedReferenceQuality.warnings.map((warning) => (
+                                      <li key={warning}>{warning}</li>
+                                    ))}
+                                  </ul>
+                                )}
                               </div>
                               <div className="voiceInspectorActionRow">
                                 <button className="pathPickButton" type="button" disabled={voiceManagerAction !== null || recognizingVoiceIds.includes(managedReferenceRecognitionKey)} onClick={() => void onReplaceVoiceReference()}>
@@ -8106,11 +8473,84 @@ export function App() {
                                   <span>裁切片段</span>
                                 </button>
                               </div>
+                              <div className="voiceInspectorActionRow">
+                                <button
+                                  className={voiceCleanPanelOpen ? "pathPickButton active" : "pathPickButton"}
+                                  type="button"
+                                  disabled={voiceManagerAction !== null || !managedReference.referenceAudio}
+                                  onClick={() => setVoiceCleanPanelOpen((open) => !open)}
+                                >
+                                  {voiceManagerAction === "clean-vocal" ? <Loader2 className="spin" size={15} /> : <Sparkles size={15} strokeWidth={1.9} />}
+                                  <span>{voiceManagerAction === "clean-vocal" ? "正在净化" : "提取干净人声"}</span>
+                                </button>
+                                <button
+                                  className="secondaryAction voiceReferenceTrimButton"
+                                  type="button"
+                                  title="在资源管理器中显示音频文件"
+                                  disabled={voiceManagerAction !== null || !managedReference.referenceAudio || !window.desktopFiles?.revealInFolder}
+                                  onClick={() => void onRevealManagedReferenceFolder()}
+                                >
+                                  <FolderOpen size={15} strokeWidth={1.9} />
+                                  <span>打开位置</span>
+                                </button>
+                              </div>
+                              {voiceCleanPanelOpen && (
+                                <div className="voiceInspectorCleanPanel">
+                                  <label className="settingsField">
+                                    <span>净化模式</span>
+                                    <select
+                                      disabled={voiceManagerAction !== null}
+                                      value={voiceCleanMode}
+                                      onChange={(event) => setVoiceCleanMode(event.target.value as VocalCleanMode)}
+                                    >
+                                      <option value="separate_and_denoise" disabled={!voiceCleanCapabilities?.separation_ready}>
+                                        去 BGM + 降噪（推荐）{!voiceCleanCapabilities?.separation_ready ? " [未装分轨模型]" : ""}
+                                      </option>
+                                      <option value="separate_vocals" disabled={!voiceCleanCapabilities?.separation_ready}>
+                                        仅去 BGM（MDX-Net）{!voiceCleanCapabilities?.separation_ready ? " [未装分轨模型]" : ""}
+                                      </option>
+                                      <option value="denoise">
+                                        仅轻量降噪（{voiceCleanCapabilities?.native_deepfilter_ready ? "DeepFilterNet3 极速" : voiceCleanCapabilities?.enhancement_ready ? "本地降噪" : "FFmpeg 回退"}）
+                                      </option>
+                                      <option value="ffmpeg_basic">基础语音滤镜（FFmpeg）</option>
+                                    </select>
+                                  </label>
+                                  <label className="settingsField">
+                                    <span>保存方式</span>
+                                    <select
+                                      disabled={voiceManagerAction !== null}
+                                      value={voiceCleanApplyMode}
+                                      onChange={(event) => setVoiceCleanApplyMode(event.target.value as "append" | "replace")}
+                                    >
+                                      <option value="append">另存为新片段并设为当前（保留原音频）</option>
+                                      <option value="replace">直接替换当前参考片段</option>
+                                    </select>
+                                  </label>
+                                  <label className="voiceInspectorCleanCheck">
+                                    <input
+                                      type="checkbox"
+                                      checked={voiceCleanTrimSilence}
+                                      disabled={voiceManagerAction !== null}
+                                      onChange={(event) => setVoiceCleanTrimSilence(event.target.checked)}
+                                    />
+                                    <span>同时裁剪首尾静音空白</span>
+                                  </label>
+                                  <button
+                                    className="primaryAction voiceInspectorCleanRun"
+                                    type="button"
+                                    disabled={voiceManagerAction !== null}
+                                    onClick={() => void onCleanManagedVoiceReference()}
+                                  >
+                                    {voiceManagerAction === "clean-vocal" ? <Loader2 className="spin" size={14} /> : <Wand2 size={14} />}
+                                    <span>{voiceManagerAction === "clean-vocal" ? "正在提取干净人声…" : "开始提取干净人声"}</span>
+                                  </button>
+                                </div>
+                              )}
                               <button
                                 className="voiceRepairButton"
                                 type="button"
-                                title={managedVoice.activeReferenceId === managedReference.id ? "将当前托管参考音频转换为单声道 PCM 16-bit WAV，不会改动原始生成文件" : "请先设为当前参考，再修复音频格式"}
-                                disabled={voiceManagerAction !== null || !managedReference.referenceAudioManaged || !managedReference.referenceAudio || managedVoice.activeReferenceId !== managedReference.id}
+                                title="将当前托管参考音频转换为单声道 PCM 16-bit WAV，不会改动原始生成文件"
+                                disabled={voiceManagerAction !== null || !managedReference.referenceAudioManaged || !managedReference.referenceAudio}
                                 onClick={() => void onRepairManagedVoiceAudio()}
                               >
                                 {voiceManagerAction === "repair-audio" ? <Loader2 className="spin" size={15} /> : <Gauge size={15} strokeWidth={1.9} />}
@@ -8148,7 +8588,7 @@ export function App() {
                           <div className="voiceManagerMetadata">
                             <span>角色来源：{voiceSourceLabel(managedVoice.sourceType)}</span>
                             {managedReference && <span>片段来源：{voiceSourceLabel(managedReference.sourceType)}</span>}
-                            {managedVoice.modelBinding && <span>限定模型：GPT-SoVITS</span>}
+                            {managedVoice.modelBinding && <span>限定模型：{modelIdentifierLabel(managedVoice.modelBinding.modelId)}</span>}
                             <span>授权：{voiceAuthorizationLabel(managedVoice.authorizationStatus)}</span>
                           </div>
                         </aside>
@@ -8178,6 +8618,10 @@ export function App() {
                 <span>{voiceManagerDirty ? "有未保存修改" : "已保存"}</span>
               </div>
               <span className="settingsFooterSpacer" />
+              <button className="secondaryAction settingsAction" type="button" disabled={voiceManagerAction !== null || voiceImporting} onClick={() => void onImportVoice()}>
+                {voiceImporting ? <Loader2 className="spin" size={16} /> : <Plus size={16} strokeWidth={1.9} />}
+                <span>导入本地音频</span>
+              </button>
               <button className="secondaryAction settingsAction" type="button" disabled={voiceManagerAction !== null} onClick={() => void onImportVoicePackage()}>
                 {voiceManagerAction === "import" ? <Loader2 className="spin" size={16} /> : <Download size={16} strokeWidth={1.9} />}
                 <span>导入音色包</span>
@@ -8709,13 +9153,19 @@ export function App() {
                   <span>
                     {pendingSwitchIsCloud
                       ? "云端模型不会加载或释放本地 TTS 显存；本机模型会按当前空闲策略继续保留或自动释放。"
-                      : pendingSwitchLoadedModels.length > 0
-                        ? `确认后会释放这些由 OpenTTS 托管的模型，再预热 ${pendingSwitchTarget?.display_name ?? pendingModelSwitch.targetModelId}。`
-                        : `确认后会预热 ${pendingSwitchTarget?.display_name ?? pendingModelSwitch.targetModelId}；若后台检测到其他本软件托管模型，仍会先安全释放。`}
+                      : !pendingSwitchTargetUsable
+                        ? `${pendingSwitchTarget?.display_name ?? pendingModelSwitch.targetModelId} 尚未安装或目录校验未通过，确认后仅切换视图，不会预热或释放当前显存。`
+                        : pendingSwitchTargetLoaded && pendingSwitchLoadedModels.length === 0
+                          ? `${pendingSwitchTarget?.display_name ?? pendingModelSwitch.targetModelId} 已在显存中热驻留，确认切换后无需重新加载即可直接生成。`
+                          : pendingSwitchLoadedModels.length > 0
+                            ? `确认后会先等待释放 ${pendingSwitchLoadedModels.join("、")} 的显存，再预热 ${pendingSwitchTarget?.display_name ?? pendingModelSwitch.targetModelId}。`
+                            : `确认后会预热 ${pendingSwitchTarget?.display_name ?? pendingModelSwitch.targetModelId}；若后台检测到其他本软件托管模型，仍会先安全释放。`}
                   </span>
                 </div>
               </div>
-              {!pendingSwitchIsCloud && <p className="modelSwitchNote">预热期间无法再次切换；完成后即可直接生成。之后切回其他本地模型时也会按相同规则确认。</p>}
+              {!pendingSwitchIsCloud && pendingSwitchTargetUsable && !(pendingSwitchTargetLoaded && pendingSwitchLoadedModels.length === 0) && (
+                <p className="modelSwitchNote">预热期间无法再次切换；完成后即可秒进推理。之后切回其他本地模型时也会按相同规则确认。</p>
+              )}
             </div>
             <footer className="settingsFooter">
               <button type="button" className="secondaryAction settingsAction" onClick={() => setPendingModelSwitch(null)}>

@@ -43,21 +43,6 @@
     "adapter": "voxcpm2"
   },
   {
-    "id": "gptsovits",
-    "display_name": "GPT-SoVITS",
-    "priority": "P0",
-    "source_url": "https://github.com/RVC-Boss/GPT-SoVITS",
-    "code_license": "MIT",
-    "weights_license": "varies",
-    "commercial_use": "restricted",
-    "recommended_vram_gb": 6,
-    "features": ["voice_clone", "extreme_clone", "duration_control"],
-    "request_capabilities": ["voice", "reference_audio", "reference_text", "speed"],
-    "requires_reference_audio": true,
-    "native_sample_rate": 32000,
-    "adapter": "gptsovits"
-  },
-  {
     "id": "indextts2",
     "display_name": "IndexTTS2",
     "priority": "P0",

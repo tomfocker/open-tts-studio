@@ -315,11 +315,9 @@ def test_create_voice_rejects_trim_without_reference_audio(tmp_path: Path, monke
 def test_model_bound_voice_is_preserved_and_cannot_export_as_plain_voice_package(tmp_path: Path, monkeypatch):
     voice_library_file = tmp_path / "voices.json"
     source_audio = tmp_path / "source.wav"
-    gpt_weights = tmp_path / "speaker.ckpt"
-    sovits_weights = tmp_path / "speaker.pth"
+    adapter_weights = tmp_path / "speaker.safetensors"
     write_sine_wav(source_audio, duration_seconds=5)
-    gpt_weights.write_bytes(b"gpt")
-    sovits_weights.write_bytes(b"sovits")
+    adapter_weights.write_bytes(b"weights")
     monkeypatch.setenv("OPEN_TTS_VOICE_LIBRARY_FILE", str(voice_library_file))
     get_settings.cache_clear()
     client = TestClient(app)
@@ -330,12 +328,11 @@ def test_model_bound_voice_is_preserved_and_cannot_export_as_plain_voice_package
             "name": "Fine-tuned Speaker",
             "reference_audio": str(source_audio),
             "authorization_status": "authorized",
-            "source_type": "gptsovits_model_weights",
+            "source_type": "model_weights",
             "model_binding": {
-                "model_id": "gptsovits",
+                "model_id": "voxcpm2",
                 "weights": {
-                    "gpt_weights_path": str(gpt_weights),
-                    "sovits_weights_path": str(sovits_weights),
+                    "adapter_weights_path": str(adapter_weights),
                 },
             },
         },
@@ -343,7 +340,7 @@ def test_model_bound_voice_is_preserved_and_cannot_export_as_plain_voice_package
 
     assert created.status_code == 200
     voice = created.json()
-    assert voice["model_binding"]["model_id"] == "gptsovits"
+    assert voice["model_binding"]["model_id"] == "voxcpm2"
     listed = client.get("/v1/tts/voices").json()
     assert any(item["id"] == voice["id"] and item["model_binding"] for item in listed)
 

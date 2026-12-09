@@ -72,7 +72,7 @@ SERVER_INSTRUCTIONS = (
     "OpenTTS Studio local MCP server. "
     "Use check_health and list_models/list_voices first to inspect ready engines and authorized voices. "
     "For quick cloud narration use model='doubao-web' (accepts style_id, catalog numeric id, or voice name). "
-    "For local GPU models (voxcpm2, indextts2, gptsovits, breeze_tts2), pass async_job=true when cold-starting to avoid client timeouts, "
+    "For local GPU models (voxcpm2, indextts2, breeze_tts2), pass async_job=true when cold-starting to avoid client timeouts, "
     "then poll with get_job_status. Pass alignment_enabled=true for exact Qwen3 character/token timestamps."
 )
 
@@ -130,7 +130,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "name": "generate_speech",
         "description": (
-            "调用本地模型（voxcpm2 / indextts2 / gptsovits / breeze_tts2）或豆包云端（doubao-web）合成语音。"
+            "调用本地模型（voxcpm2 / indextts2 / breeze_tts2）或豆包云端（doubao-web）合成语音。"
             "支持按模型自动路由已授权本地音色角色；支持 async_job=true 后台排队防冷启动超时；支持可选 Qwen3 逐字强制对齐。"
         ),
         "inputSchema": {
@@ -138,7 +138,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "properties": {
                 "model": {
                     "type": "string",
-                    "description": "目标模型 ID，例如 doubao-web、voxcpm2、indextts2、gptsovits、breeze_tts2。",
+                    "description": "目标模型 ID，例如 doubao-web、voxcpm2、indextts2、breeze_tts2。",
                 },
                 "input": {
                     "type": "string",

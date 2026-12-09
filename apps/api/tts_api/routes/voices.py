@@ -2,16 +2,22 @@ from uuid import uuid4
 import json
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Query, status
+from fastapi.responses import FileResponse
 
 from tts_api.adapters.asr import get_local_transcriber
 from tts_api.config import get_settings
 from tts_api.runtime_memory import local_gpu_generation_lock, release_conflicting_runtimes, resolve_runtime_settings
 from tts_api.schemas import (
+    CleanSampleRequest,
+    CleanSampleResult,
+    CleanVoiceReferenceRequest,
+    CleanVoiceReferenceResult,
     CreateVoiceReferenceRequest,
     CreateVoiceRequest,
     UpdateVoiceReferenceRequest,
     UpdateVoiceRequest,
+    VocalCleanCapabilities,
     VoiceAudioRepair,
     VoiceInfo,
     VoicePackageExport,
@@ -19,10 +25,28 @@ from tts_api.schemas import (
     VoiceQualityReport,
     VoiceReference,
 )
+from tts_api.separation import AudioSeparationModel
+from tts_api.vocal_cleaner import (
+    VocalCleanError,
+    clean_vocal_sample,
+    get_vocal_clean_capabilities,
+    resolve_clean_preview_path,
+    validate_allowed_sample_source,
+)
 from tts_api.voice_library import create_voice_package, file_sha256, import_voice_package, ingest_reference_audio, repair_managed_reference_audio, utc_now
 from tts_api.voice_quality import inspect_voice_quality
 
 router = APIRouter()
+
+REFERENCE_AUDIO_MEDIA_TYPES = {
+    ".wav": "audio/wav",
+    ".mp3": "audio/mpeg",
+    ".flac": "audio/flac",
+    ".m4a": "audio/mp4",
+    ".aac": "audio/aac",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/opus",
+}
 
 BUILTIN_VOICES: dict[str, VoiceInfo] = {
     "default": VoiceInfo(
@@ -110,6 +134,46 @@ def replace_reference(voice: VoiceInfo, replacement: VoiceReference) -> VoiceInf
         references=[replacement if item.id == replacement.id else item for item in voice.references],
         updated_at=utc_now(),
     )
+
+
+@router.get("/v1/tts/voices/clean-capabilities", response_model=VocalCleanCapabilities)
+def get_voice_clean_capabilities() -> VocalCleanCapabilities:
+    return get_vocal_clean_capabilities(resolve_runtime_settings(get_settings()))
+
+
+@router.post("/v1/tts/voices/clean-sample", response_model=CleanSampleResult)
+def clean_voice_sample(request: CleanSampleRequest) -> CleanSampleResult:
+    settings = resolve_runtime_settings(get_settings())
+    allowed_voice_files: set[Path] = set()
+    for voice in load_custom_voices().values():
+        for ref in voice.references:
+            if ref.reference_audio:
+                try:
+                    allowed_voice_files.add(Path(ref.reference_audio).expanduser().resolve())
+                except OSError:
+                    continue
+    source = validate_allowed_sample_source(request.source_path, settings, extra_allowed_files=allowed_voice_files)
+    sep_model = AudioSeparationModel(request.separation_model) if request.separation_model else None
+    try:
+        return clean_vocal_sample(
+            source,
+            settings=settings,
+            mode=request.mode,
+            separation_model=sep_model,
+            enhancement_backend=request.enhancement_backend,
+            enhancement_preset=request.enhancement_preset,
+            trim_silence=request.trim_silence,
+        )
+    except VocalCleanError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"提取干净人声失败：{exc}") from exc
+
+
+@router.get("/v1/tts/voices/clean-preview/{clean_id}")
+def get_voice_clean_preview(clean_id: str) -> FileResponse:
+    path = resolve_clean_preview_path(clean_id, get_settings())
+    return FileResponse(path, media_type="audio/wav")
 
 
 @router.get("/v1/tts/voices", response_model=list[VoiceInfo])
@@ -348,19 +412,110 @@ def import_voice( request: VoicePackageImportRequest) -> VoiceInfo:
     return voice
 
 
+@router.get("/v1/tts/voices/{voice_id}/references/{reference_id}/audio")
+def get_voice_reference_audio(voice_id: str, reference_id: str) -> FileResponse:
+    _, voice = get_custom_voice_or_404(voice_id)
+    reference = get_reference_or_404(voice, reference_id)
+    if not reference.reference_audio:
+        raise HTTPException(status_code=404, detail="该参考片段没有音频文件。")
+    path = Path(reference.reference_audio).expanduser()
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="参考音频文件不存在或不可访问。")
+    media_type = REFERENCE_AUDIO_MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream")
+    return FileResponse(path, media_type=media_type)
+
+
+@router.post("/v1/tts/voices/{voice_id}/references/{reference_id}/clean", response_model=CleanVoiceReferenceResult)
+def clean_voice_reference(
+    voice_id: str,
+    reference_id: str,
+    request: CleanVoiceReferenceRequest,
+) -> CleanVoiceReferenceResult:
+    custom_voices, voice = get_custom_voice_or_404(voice_id)
+    reference = get_reference_or_404(voice, reference_id)
+    if not reference.reference_audio:
+        raise HTTPException(status_code=422, detail="该参考片段没有可净化的音频。")
+    source = Path(reference.reference_audio).expanduser()
+    if not source.is_file():
+        raise HTTPException(status_code=404, detail="参考音频文件不存在，无法提取干净人声。")
+    if request.apply_mode == "append":
+        if voice.model_binding is not None:
+            raise HTTPException(status_code=422, detail="模型专属权重角色不能追加普通参考音频。")
+        if len(voice.references) >= 24:
+            raise HTTPException(status_code=422, detail="一个角色最多保留 24 条参考片段；请改选「替换当前片段」或先删除多余片段。")
+
+    settings = resolve_runtime_settings(get_settings())
+    sep_model = AudioSeparationModel(request.separation_model) if request.separation_model else None
+    try:
+        cleaned = clean_vocal_sample(
+            source,
+            settings=settings,
+            mode=request.mode,
+            separation_model=sep_model,
+            enhancement_backend=request.enhancement_backend,
+            enhancement_preset=request.enhancement_preset,
+            trim_silence=request.trim_silence,
+        )
+    except VocalCleanError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"提取干净人声失败：{exc}") from exc
+
+    if request.apply_mode == "append":
+        new_reference_id = uuid4().hex
+        base_name = (request.new_reference_name or "").strip() or f"{reference.name}（干净人声）"
+        ingested = ingest_reference_audio(
+            source_path=cleaned.audio_path,
+            voice_id=voice_id,
+            reference_id=new_reference_id,
+            settings=settings,
+        )
+        new_reference = VoiceReference(
+            id=new_reference_id,
+            name=base_name[:120],
+            reference_text=reference.reference_text,
+            source_type=reference.source_type,
+            source_url=reference.source_url,
+            **ingested,
+        )
+        updated = rebuild_voice(
+            voice,
+            references=[*voice.references, new_reference],
+            active_reference_id=new_reference_id if request.activate_new else voice.active_reference_id,
+            updated_at=utc_now(),
+        )
+        target_reference_id = new_reference_id
+    else:
+        ingested = ingest_reference_audio(
+            source_path=cleaned.audio_path,
+            voice_id=voice_id,
+            reference_id=reference.id,
+            settings=settings,
+        )
+        updated_reference = reference.model_copy(update={**ingested, "updated_at": utc_now()})
+        updated = replace_reference(voice, updated_reference)
+        target_reference_id = reference.id
+
+    custom_voices[voice_id] = updated
+    save_custom_voices(custom_voices)
+    return CleanVoiceReferenceResult(voice=updated, reference_id=target_reference_id, clean=cleaned)
+
+
 @router.get("/v1/tts/voices/{voice_id}/quality", response_model=VoiceQualityReport)
-def inspect_voice(voice_id: str) -> VoiceQualityReport:
+def inspect_voice(voice_id: str, reference_id: str | None = Query(default=None)) -> VoiceQualityReport:
     if voice_id in BUILTIN_VOICES:
         return inspect_voice_quality(BUILTIN_VOICES[voice_id])
     _, voice = get_custom_voice_or_404(voice_id)
-    return inspect_voice_quality(voice)
+    if reference_id:
+        get_reference_or_404(voice, reference_id)
+    return inspect_voice_quality(voice, reference_id=reference_id)
 
 
 @router.post("/v1/tts/voices/{voice_id}/repair-audio", response_model=VoiceAudioRepair)
-def repair_voice_audio(voice_id: str) -> VoiceAudioRepair:
+def repair_voice_audio(voice_id: str, reference_id: str | None = Query(default=None)) -> VoiceAudioRepair:
     """Normalize legacy/generated references that were saved as float WAV files."""
     custom_voices, voice = get_custom_voice_or_404(voice_id)
-    reference = active_reference_or_404(voice)
+    reference = get_reference_or_404(voice, reference_id) if reference_id else active_reference_or_404(voice)
     if not reference.reference_audio:
         raise HTTPException(status_code=422, detail="该角色没有可修复的参考音频。")
     if not reference.reference_audio_managed:

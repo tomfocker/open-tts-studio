@@ -5,7 +5,8 @@ const test = require("node:test");
 const {
   BilibiliSamplerService,
   createDefaultBilibiliSamplerState,
-  parseBilibiliLink
+  parseBilibiliLink,
+  readWavMetadata
 } = require("./bilibili-sampler-runtime.cjs");
 
 function createFsMock(initialFiles = {}) {
@@ -809,8 +810,141 @@ test("runFfmpeg converts an absolute selection end into an output duration", asy
 
   assert.deepEqual(command, {
     ffmpegPath: "C:\\ffmpeg\\bin\\ffmpeg.exe",
-    args: ["-y", "-ss", "10", "-i", "C:\\media\\source.mp4", "-t", "8", "-ac", "1", "-ar", "24000", "C:\\media\\clip.wav"]
+    args: [
+      "-y",
+      "-ss",
+      "10",
+      "-i",
+      "C:\\media\\source.mp4",
+      "-t",
+      "8",
+      "-vn",
+      "-map",
+      "0:a:0",
+      "-map_metadata",
+      "-1",
+      "-ac",
+      "1",
+      "-ar",
+      "24000",
+      "-c:a",
+      "pcm_s16le",
+      "C:\\media\\clip.wav"
+    ]
   });
+});
+
+test("readWavMetadata parses WAV duration even when preceded by odd-sized LIST metadata chunks", () => {
+  const fmtChunk = Buffer.alloc(16);
+  fmtChunk.writeUInt16LE(1, 0); // PCM
+  fmtChunk.writeUInt16LE(1, 2); // mono
+  fmtChunk.writeUInt32LE(48000, 4); // sampleRate
+  fmtChunk.writeUInt32LE(48000 * 2, 8); // byteRate
+  fmtChunk.writeUInt16LE(2, 12); // blockAlign
+  fmtChunk.writeUInt16LE(16, 14); // bitsPerSample
+
+  // Odd-length LIST payload (5 bytes) must be followed by a 1-byte RIFF pad.
+  const listPayload = Buffer.from("INFO!");
+  const listHeader = Buffer.alloc(8);
+  listHeader.write("LIST", 0, "ascii");
+  listHeader.writeUInt32LE(listPayload.length, 4);
+
+  const dataByteLength = 48000 * 2 * 2; // 2.0 seconds
+  const dataHeader = Buffer.alloc(8);
+  dataHeader.write("data", 0, "ascii");
+  dataHeader.writeUInt32LE(dataByteLength, 4);
+  const dataPayload = Buffer.alloc(dataByteLength);
+
+  const fmtHeader = Buffer.alloc(8);
+  fmtHeader.write("fmt ", 0, "ascii");
+  fmtHeader.writeUInt32LE(fmtChunk.length, 4);
+
+  const waveBody = Buffer.concat([
+    Buffer.from("WAVE", "ascii"),
+    fmtHeader,
+    fmtChunk,
+    listHeader,
+    listPayload,
+    Buffer.from([0]),
+    dataHeader,
+    dataPayload
+  ]);
+  const riffHeader = Buffer.alloc(8);
+  riffHeader.write("RIFF", 0, "ascii");
+  riffHeader.writeUInt32LE(waveBody.length, 4);
+  const wavBuffer = Buffer.concat([riffHeader, waveBody]);
+
+  const fsMock = createFsMock({ "C:\\clip.wav": wavBuffer });
+  const metadata = readWavMetadata("C:\\clip.wav", fsMock);
+
+  assert.equal(metadata.sampleRate, 48000);
+  assert.equal(metadata.durationSeconds, 2);
+});
+
+test("parseBilibiliLink accepts share text and bare BV ids, and parseLink resolves b23.tv short links", async () => {
+  assert.equal(parseBilibiliLink("【试听素材】 https://www.bilibili.com/video/BV1xK4y1m7aA/?p=3")?.bvid, "BV1xK4y1m7aA");
+  assert.equal(parseBilibiliLink("【试听素材】 https://www.bilibili.com/video/BV1xK4y1m7aA/?p=3")?.page, 3);
+  assert.equal(parseBilibiliLink("BV1xK4y1m7aA")?.bvid, "BV1xK4y1m7aA");
+  assert.equal(parseBilibiliLink("https://evil.example/video/BV1xK4y1m7aA"), null);
+
+  const service = new BilibiliSamplerService({
+    app: createTestApp(),
+    fetch: async (url) => {
+      const normalized = String(url);
+      if (normalized.startsWith("https://b23.tv/")) {
+        return {
+          ok: true,
+          status: 200,
+          url: "https://www.bilibili.com/video/BV1xK4y1m7aA?p=1",
+          headers: { get: () => null }
+        };
+      }
+      if (normalized.includes("/x/web-interface/view")) {
+        return createFetchResponse({
+          code: 0,
+          data: { title: "Short Link Study", pages: [{ page: 1, part: "P1", cid: 101 }] }
+        });
+      }
+      throw new Error(`Unexpected url: ${normalized}`);
+    }
+  });
+
+  const parsed = await service.parseLink({ url: "【分享】 https://b23.tv/abc123" });
+  assert.equal(parsed.success, true);
+  assert.equal(parsed.data.bvid, "BV1xK4y1m7aA");
+  assert.equal(parsed.data.title, "Short Link Study");
+});
+
+test("extractLocalSample forwards stereo and custom sampleRate for clean vocal separation", async () => {
+  const inputPath = path.join("D:", "downloads", "bgm-video.mp4");
+  const outputDirectory = path.join("D:", "data", "bilibili", "clips");
+  const fsMock = createFsMock({ [inputPath]: Buffer.from("mp4") });
+  const ffmpegCalls = [];
+  const service = new BilibiliSamplerService({
+    app: createTestApp(),
+    fs: fsMock,
+    now: () => 1713657600000,
+    getFfmpegPath: () => "C:\\ffmpeg\\bin\\ffmpeg.exe",
+    runFfmpeg: async (input) => {
+      ffmpegCalls.push(input);
+      await fsMock.promises.writeFile(input.outputPath, Buffer.from("RIFFwav"));
+    },
+    readWavMetadata: () => ({ sampleRate: 44100, durationSeconds: 8 })
+  });
+
+  const result = await service.extractLocalSample({
+    inputPath,
+    outputDirectory,
+    startSeconds: 2,
+    endSeconds: 10,
+    sampleName: "BGM Clip",
+    preserveStereo: true,
+    sampleRate: 44100
+  });
+
+  assert.equal(result.success, true);
+  assert.equal(ffmpegCalls[0].channels, 2);
+  assert.equal(ffmpegCalls[0].sampleRate, 44100);
 });
 
 test("video history keeps local paths in the main process and exposes only safe metadata", async () => {

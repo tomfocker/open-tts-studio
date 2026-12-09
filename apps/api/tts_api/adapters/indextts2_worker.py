@@ -235,9 +235,17 @@ class IndexTts2WorkerClient:
         self.last_used_at = self.last_started_at
         self._schedule_idle_release()
 
-    def synthesize(self, request: SpeechRequest, output_path: Path, prompt_audio: str) -> Path:
+    def synthesize(
+        self,
+        request: SpeechRequest,
+        output_path: Path,
+        prompt_audio: str,
+        on_inference_started: Callable[[], None] | None = None,
+    ) -> Path:
         with self._lock:
             self.start()
+            if callable(on_inference_started):
+                on_inference_started()
             message = {
                 "type": "synthesize",
                 "text": request.input,
@@ -304,6 +312,12 @@ class IndexTts2WorkerClient:
             assert process.stdin is not None
             process.stdin.write(json.dumps({"type": "shutdown"}) + "\n")
             process.stdin.flush()
+            wait = getattr(process, "wait", None)
+            if callable(wait):
+                try:
+                    wait(timeout=5)
+                except Exception:
+                    self._terminate_process(process)
         except Exception:
             self._terminate_process(process)
         finally:

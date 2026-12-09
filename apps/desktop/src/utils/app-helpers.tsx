@@ -240,7 +240,7 @@ export function voiceQualityLabel(report: VoiceQualityReport) {
 }
 
 export function voiceSourceLabel(sourceType: string | undefined) {
-  if (sourceType === "gptsovits_model_weights") {
+  if (sourceType === "model_weights" || sourceType?.endsWith("_model_weights")) {
     return "模型专属权重";
   }
   if (sourceType === "bilibili") {
@@ -257,7 +257,7 @@ export function voiceSourceLabel(sourceType: string | undefined) {
 
 export function createSettingsDraft(settings: AppSettings | null): SettingsDraft {
   const modelStoreRoot = settings?.model_store_root ?? "models";
-  // IndexTTS2 is a worker while Vox/GPT-SoVITS are API services, hence the
+  // IndexTTS2 is a worker while VoxCPM2 and Breeze TTS 2 are API services, hence the
   // two legacy backend fields. The desktop exposes one user policy and keeps
   // both values in sync; prefer the longer existing value on migration so an
   // update never releases a previously long-lived model sooner than expected.
@@ -282,9 +282,6 @@ export function createSettingsDraft(settings: AppSettings | null): SettingsDraft
     voxcpm2_root: settings?.voxcpm2_root ?? `${modelStoreRoot}\\VoxCPM2`,
     voxcpm2_api_host: settings?.voxcpm2_api_host ?? "127.0.0.1",
     voxcpm2_api_port: settings?.voxcpm2_api_port ?? 8000,
-    gptsovits_root: settings?.gptsovits_root ?? `${modelStoreRoot}\\GPT-SoVITS`,
-    gptsovits_api_host: settings?.gptsovits_api_host ?? "127.0.0.1",
-    gptsovits_api_port: settings?.gptsovits_api_port ?? 9880,
     breeze_tts2_root: settings?.breeze_tts2_root ?? `${modelStoreRoot}\\Breeze-TTS-2`,
     breeze_tts2_api_host: settings?.breeze_tts2_api_host ?? "127.0.0.1",
     breeze_tts2_api_port: settings?.breeze_tts2_api_port ?? 8006,
@@ -328,9 +325,6 @@ export function getAudioMimeType(filePath: string) {
 }
 
 export function referenceAudioRecommendation(modelId: string) {
-  if (modelId === "gptsovits") {
-    return "GPT-SoVITS 建议 3～10 秒（推荐 5～8 秒）：单人、干净、自然说话即可。";
-  }
   if (modelId === "voxcpm2") {
     return "VoxCPM2 建议 5～15 秒：极致克隆时，参考文字必须与该片段逐字一致。";
   }
@@ -390,7 +384,7 @@ export function createImportedVoicePreset(voice: VoiceInfo): VoicePreset | null 
     id: voice.id,
     name: voice.name,
     subtitle: modelBinding
-      ? `${modelBinding.modelId === "gptsovits" ? "GPT-SoVITS" : modelBinding.modelId} · 专属权重`
+      ? `${modelIdentifierLabel(modelBinding.modelId)} · 专属权重`
       : voiceSourceLabel(voice.source_type),
     initials: voice.name.trim().slice(0, 1) || "音",
     background: voiceColorFromId(voice.id),
@@ -481,7 +475,7 @@ export function formatUptime(seconds: number | null | undefined) {
 }
 
 export function isLocalApiModel(modelId: string) {
-  return modelId === "voxcpm2" || modelId === "gptsovits" || modelId === "breeze_tts2";
+  return modelId === "voxcpm2" || modelId === "breeze_tts2";
 }
 
 export function isLocalSynthesisModel(model: ModelInfo) {
@@ -489,7 +483,7 @@ export function isLocalSynthesisModel(model: ModelInfo) {
 }
 
 export function localDefaultModelId(modelId: AppSettings["default_model_id"] | undefined): SettingsDraft["default_model_id"] {
-  return modelId === "doubao-web" || !modelId ? "indextts2" : modelId;
+  return modelId === "indextts2" || modelId === "voxcpm2" || modelId === "breeze_tts2" ? modelId : "indextts2";
 }
 
 export function isRuntimeControllable(modelId: string) {
@@ -497,15 +491,12 @@ export function isRuntimeControllable(modelId: string) {
 }
 
 export function isRealtimeExclusiveTtsModel(modelId: string) {
-  return modelId === "indextts2" || modelId === "voxcpm2" || modelId === "gptsovits" || modelId === "breeze_tts2";
+  return modelId === "indextts2" || modelId === "voxcpm2" || modelId === "breeze_tts2";
 }
 
 export function getWorkerStatusForModel(systemStatus: SystemStatus | null, modelId: string) {
   if (modelId === "voxcpm2") {
     return systemStatus?.workers.voxcpm2;
-  }
-  if (modelId === "gptsovits") {
-    return systemStatus?.workers.gptsovits;
   }
   if (modelId === "breeze_tts2") {
     return systemStatus?.workers.breeze_tts2;
@@ -572,11 +563,6 @@ export function workerDetailText(worker: WorkerStatus | undefined, modelId: stri
       ? "VoxCPM2 由本软件管理，空闲后会自动停止并释放显存。"
       : "VoxCPM2 会在第一次生成时自动启动本地 API。";
   }
-  if (modelId === "gptsovits") {
-    return worker?.loaded
-      ? "GPT-SoVITS 由本软件管理，空闲后会自动停止并释放显存。"
-      : "GPT-SoVITS 会在第一次生成时自动启动本地 API。";
-  }
   if (modelId === "breeze_tts2") {
     return worker?.loaded
       ? "Breeze TTS 2 由本软件管理（eager 模式，约占 7.7 GB 显存），空闲后会自动停止并释放显存。"
@@ -591,7 +577,7 @@ export function modelBadge(model: ModelInfo | undefined) {
   if (!model) {
     return "等待模型";
   }
-  if (model.id === "indextts2" || model.id === "voxcpm2" || model.id === "gptsovits" || model.id === "breeze_tts2") {
+  if (model.id === "indextts2" || model.id === "voxcpm2" || model.id === "breeze_tts2") {
     return "已接入";
   }
   if (model.id === "doubao-web") {
@@ -611,8 +597,6 @@ export function modelIdentifierLabel(modelId: string | null | undefined) {
       return "IndexTTS2";
     case "voxcpm2":
       return "VoxCPM2";
-    case "gptsovits":
-      return "GPT-SoVITS";
     case "breeze_tts2":
       return "Breeze TTS 2";
     case "sensevoice-small":
@@ -811,7 +795,8 @@ export function taskEventStageLabel(stage: string) {
     waiting_cloud_request: "准备云端请求",
     preparing_memory: "整理本地显存",
     preparing_cloud: "校验云端账号",
-    starting_adapter: "开始合成",
+    starting_adapter: "加载模型",
+    synthesizing: "推理生成",
     finalizing: "整理音频",
     ebook_prefetching: "预制章节",
     ebook_completed: "电子书完成",
@@ -1048,7 +1033,7 @@ export function isTerminalTaskStatus(status: string) {
   return ["succeeded", "completed", "failed", "cancelled"].includes(status);
 }
 
-export function getSpeechJobProgress(job: SpeechJob): GenerationProgress {
+export function getSpeechJobProgress(job: SpeechJob, elapsedSeconds = 0): GenerationProgress {
   const latestEvent = job.events[job.events.length - 1];
   const isCloudJob = job.request.model === "doubao-web";
   const stageMap: Record<string, Omit<GenerationProgress, "percent" | "detail">> = {
@@ -1058,7 +1043,12 @@ export function getSpeechJobProgress(job: SpeechJob): GenerationProgress {
     waiting_cloud_request: { phaseIndex: 0, phaseTitle: "准备豆包云端请求", estimate: "仅按 Cookie 限流，不占用本地 GPU" },
     preparing_memory: { phaseIndex: 1, phaseTitle: "整理模型显存", estimate: "避免模型之间争抢显存" },
     preparing_cloud: { phaseIndex: 1, phaseTitle: "校验豆包账号与音色", estimate: "本地 GPU 模型保持原有状态" },
-    starting_adapter: { phaseIndex: isCloudJob ? 2 : 1, phaseTitle: isCloudJob ? "豆包云端正在合成" : "适配器已启动", estimate: "模型正在处理请求" },
+    starting_adapter: {
+      phaseIndex: isCloudJob ? 2 : 1,
+      phaseTitle: isCloudJob ? "豆包云端正在合成" : "加载模型到显存",
+      estimate: isCloudJob ? "正在等待云端返回音频" : "首次冷启动需加载权重，预热后可秒进推理"
+    },
+    synthesizing: { phaseIndex: 2, phaseTitle: "推理生成语音", estimate: "模型已在显存就绪，正在直接生成波形" },
     finalizing: { phaseIndex: 3, phaseTitle: "整理音频与结果", estimate: isCloudJob ? "即将保存云端音频" : "即将返回本地 WAV 文件" },
     completed: { phaseIndex: 3, phaseTitle: "生成完成", estimate: "音频已写入输出目录" },
     failed: { phaseIndex: 3, phaseTitle: "生成失败", estimate: "可在任务中心查看诊断日志" },
@@ -1066,8 +1056,19 @@ export function getSpeechJobProgress(job: SpeechJob): GenerationProgress {
   };
   const fallback = { phaseIndex: 1, phaseTitle: "本地模型正在处理", estimate: "等待后端返回真实阶段" };
   const meta = stageMap[job.stage] ?? fallback;
+  let percent = Math.max(3, job.progress_percent);
+  if (
+    job.status === "running"
+    && (job.stage === "synthesizing" || (isCloudJob && job.stage === "starting_adapter"))
+    && elapsedSeconds > 0
+  ) {
+    // Advance visual progress smoothly during inference while keeping a clear
+    // ceiling below the backend's 90% finalizing step.
+    const stageSeconds = Math.max(0, elapsedSeconds);
+    percent = Math.min(87, Math.round(percent + (87 - percent) * (1 - Math.exp(-stageSeconds / 14))));
+  }
   return {
-    percent: Math.max(3, job.progress_percent),
+    percent,
     phaseIndex: meta.phaseIndex,
     phaseTitle: meta.phaseTitle,
     detail: latestEvent?.message ?? "正在等待后端任务事件。",
@@ -1219,12 +1220,6 @@ export function capabilityHint(model: ModelInfo | undefined, mode: CloneMode) {
   if (!model) {
     return "等待模型能力信息";
   }
-  if (model.id === "gptsovits" && mode === "可控克隆") {
-    return "GPT-SoVITS 会使用参考音频生成目标文本，参考文本可在极致克隆中补充。";
-  }
-  if (model.id === "gptsovits" && mode === "极致克隆") {
-    return "GPT-SoVITS 会同时使用参考音频和参考文本，适合更稳定的音色复刻。";
-  }
   if (model.id === "indextts2" && mode === "可控克隆") {
     return "IndexTTS2 会保留所选参考音色，并调用上游情感文本控制；留空时按参考音频完整克隆。";
   }
@@ -1342,7 +1337,6 @@ export function getGenerationProgress(modelId: string, elapsedSeconds: number): 
   }
   const isIndexTts2 = modelId === "indextts2";
   const isVoxCpm2 = modelId === "voxcpm2";
-  const isGptSoVits = modelId === "gptsovits";
   const isBreezeTts2 = modelId === "breeze_tts2";
   if (isBreezeTts2) {
     if (elapsedSeconds < 6) {
@@ -1359,7 +1353,7 @@ export function getGenerationProgress(modelId: string, elapsedSeconds: number): 
         percent: 30 + (elapsedSeconds - 6) * 1.8,
         phaseIndex: 1,
         phaseTitle: "加载 Breeze TTS 2 模型",
-        detail: "首次调用会以 eager 模式加载模型权重与 12Hz 音频编解码器（约 7.7 GB 显存）。",
+        detail: "首次调用会以 CUDA Graph 加速模式加载权重与 12Hz 音频编解码器（约 7.5 GB 显存）。",
         estimate: "通常 25-70 秒"
       };
     }
@@ -1378,42 +1372,6 @@ export function getGenerationProgress(modelId: string, elapsedSeconds: number): 
       phaseTitle: "写入并返回音频",
       detail: "正在等待 Breeze TTS 2 本地服务返回 WAV 文件。",
       estimate: "超过 2 分钟建议查看模型日志"
-    };
-  }
-  if (isGptSoVits) {
-    if (elapsedSeconds < 6) {
-      return {
-        percent: Math.max(8, 12 + elapsedSeconds * 3),
-        phaseIndex: 0,
-        phaseTitle: "启动 GPT-SoVITS 本地 API",
-        detail: "正在检查本地懒人包、运行环境和接口端口。",
-        estimate: "首次启动会更慢"
-      };
-    }
-    if (elapsedSeconds < 30) {
-      return {
-        percent: 30 + (elapsedSeconds - 6) * 1.8,
-        phaseIndex: 1,
-        phaseTitle: "加载 GPT-SoVITS 权重",
-        detail: "首次调用会加载 GPT、SoVITS、声码器和参考音频。",
-        estimate: "通常 20-90 秒"
-      };
-    }
-    if (elapsedSeconds < 70) {
-      return {
-        percent: 58 + (elapsedSeconds - 30) * 0.75,
-        phaseIndex: 2,
-        phaseTitle: "克隆并合成语音",
-        detail: "正在根据目标文本、参考音频和参考文本生成语音。",
-        estimate: "长文本或首次冷启动会更慢"
-      };
-    }
-    return {
-      percent: Math.min(94, 88 + (elapsedSeconds - 70) * 0.2),
-      phaseIndex: 3,
-      phaseTitle: "写入并返回音频",
-      detail: "正在等待 GPT-SoVITS 返回 WAV 文件。",
-      estimate: "超过 2 分钟建议查看服务状态"
     };
   }
   if (isVoxCpm2) {

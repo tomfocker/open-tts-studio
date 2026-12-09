@@ -6,12 +6,35 @@ from pathlib import Path
 from tts_api.schemas import VoiceInfo, VoiceQualityReport, VoiceQualityStatus
 
 
-def inspect_voice_quality(voice: VoiceInfo, max_analysis_seconds: int = 30) -> VoiceQualityReport:
-    report = VoiceQualityReport(voice_id=voice.id, reference_audio=voice.reference_audio)
-    if not voice.reference_audio:
+def inspect_voice_quality(
+    voice: VoiceInfo,
+    max_analysis_seconds: int = 30,
+    reference_id: str | None = None,
+) -> VoiceQualityReport:
+    target_reference = None
+    if reference_id:
+        target_reference = next((item for item in voice.references if item.id == reference_id), None)
+        if target_reference is None:
+            return VoiceQualityReport(
+                voice_id=voice.id,
+                reference_id=reference_id,
+                status=VoiceQualityStatus.error,
+                warnings=["指定的参考片段不存在。"],
+            )
+    elif voice.active_reference_id:
+        target_reference = next((item for item in voice.references if item.id == voice.active_reference_id), None)
+
+    resolved_reference_id = target_reference.id if target_reference else reference_id or voice.active_reference_id
+    reference_audio = target_reference.reference_audio if target_reference else voice.reference_audio
+    report = VoiceQualityReport(
+        voice_id=voice.id,
+        reference_id=resolved_reference_id,
+        reference_audio=reference_audio,
+    )
+    if not reference_audio:
         return report.model_copy(update={"warnings": ["该音色没有参考音频，无法进行克隆质量检查。"]})
 
-    path = Path(voice.reference_audio)
+    path = Path(reference_audio)
     if not path.is_file():
         return report.model_copy(
             update={

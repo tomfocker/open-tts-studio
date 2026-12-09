@@ -4,8 +4,8 @@ from concurrent.futures import ThreadPoolExecutor
 import threading
 
 from tts_api.adapters.breeze_tts2 import get_breeze_tts2_service_manager, get_breeze_tts2_status, release_breeze_tts2_service
-from tts_api.adapters.gptsovits import get_gptsovits_service_manager, get_gptsovits_status, release_gptsovits_service
 from tts_api.adapters.indextts2_worker import get_indextts2_worker_client, get_indextts2_worker_status, release_indextts2_worker
+from tts_api.adapters.local_http import LOCAL_HTTP_CLIENT, get_listening_loopback_ports, should_probe_loopback_port
 from tts_api.adapters.sensevoice import get_sensevoice_service_manager, get_sensevoice_status, release_sensevoice_service
 from tts_api.adapters.voxcpm2 import get_voxcpm2_service_manager, get_voxcpm2_status, release_voxcpm2_service
 from tts_api.adapters.whispera_streaming import get_whispera_streaming_status, release_whispera_streaming_service
@@ -13,7 +13,7 @@ from tts_api.config import Settings
 from tts_api.model_instances import apply_model_instance_to_settings, list_model_instances
 
 
-RUNTIME_MODEL_IDS = ("indextts2", "voxcpm2", "voxcpm2_streaming", "gptsovits", "breeze_tts2", "sensevoice", "qwen3-asr", "audio_enhancement", "audio_separation")
+RUNTIME_MODEL_IDS = ("indextts2", "voxcpm2", "voxcpm2_streaming", "breeze_tts2", "sensevoice", "qwen3-asr", "audio_enhancement", "audio_separation")
 
 # Every local model service ultimately competes for the same GPU.  The regular
 # speech API and the realtime websocket intentionally share this lock so a
@@ -142,15 +142,26 @@ def runtime_workers(settings: Settings, detect_external: bool = False) -> dict[s
             # Monitoring must never wait for a model HTTP endpoint. A model
             # can be busy or stuck while the desktop still needs CPU/VRAM data.
             "voxcpm2": get_voxcpm2_status(resolved),
-            "gptsovits": get_gptsovits_status(resolved),
             "breeze_tts2": get_breeze_tts2_status(resolved),
             "sensevoice": get_sensevoice_status(sensevoice_settings),
         }
+    listening_ports = get_listening_loopback_ports()
+
+    def _probe_manager(manager, host: str, port: int) -> dict:
+        managed_alive = manager.process is not None and manager.process.poll() is None
+        use_prefilter = getattr(manager, "http_client", None) is LOCAL_HTTP_CLIENT
+        if not managed_alive and use_prefilter and not should_probe_loopback_port(host, port, listening_ports):
+            return manager.status(probe_timeout_seconds=None)
+        return manager.status(probe_timeout_seconds=0.25)
+
+    vox_mgr = get_voxcpm2_service_manager(resolved)
+    breeze_mgr = get_breeze_tts2_service_manager(resolved)
+    sv_mgr = get_sensevoice_service_manager(sensevoice_settings)
+
     probe_fns = {
-        "voxcpm2": lambda: get_voxcpm2_service_manager(resolved).status(probe_timeout_seconds=0.25),
-        "gptsovits": lambda: get_gptsovits_service_manager(resolved).status(probe_timeout_seconds=0.25),
-        "breeze_tts2": lambda: get_breeze_tts2_service_manager(resolved).status(probe_timeout_seconds=0.25),
-        "sensevoice": lambda: get_sensevoice_service_manager(sensevoice_settings).status(probe_timeout_seconds=0.25),
+        "voxcpm2": lambda: _probe_manager(vox_mgr, resolved.voxcpm2_api_host, resolved.voxcpm2_api_port),
+        "breeze_tts2": lambda: _probe_manager(breeze_mgr, breeze_mgr.host, breeze_mgr.port),
+        "sensevoice": lambda: _probe_manager(sv_mgr, sensevoice_settings.sensevoice_api_host, sensevoice_settings.sensevoice_api_port),
     }
     with ThreadPoolExecutor(max_workers=len(probe_fns)) as executor:
         futures = {name: executor.submit(fn) for name, fn in probe_fns.items()}
@@ -235,8 +246,6 @@ def release_conflicting_runtimes(
             did_release = release_voxcpm2_service(resolved)
         elif model_id == "voxcpm2_streaming":
             did_release = release_whispera_streaming_service(resolved)
-        elif model_id == "gptsovits":
-            did_release = release_gptsovits_service(resolved)
         elif model_id == "breeze_tts2":
             did_release = release_breeze_tts2_service(resolved)
         elif model_id == "sensevoice":
@@ -278,8 +287,6 @@ def release_idle_runtimes_for_alignment(settings: Settings) -> list[str]:
             did_release = release_voxcpm2_service(resolved)
         elif model_id == "voxcpm2_streaming":
             did_release = release_whispera_streaming_service(resolved)
-        elif model_id == "gptsovits":
-            did_release = release_gptsovits_service(resolved)
         elif model_id == "breeze_tts2":
             did_release = release_breeze_tts2_service(resolved)
         elif model_id == "sensevoice":
@@ -300,8 +307,6 @@ def force_release_runtime(model_id: str, settings: Settings) -> bool:
         return release_voxcpm2_service(resolved, force=True)
     if model_id == "voxcpm2_streaming":
         return release_whispera_streaming_service(resolved, force=True)
-    if model_id == "gptsovits":
-        return release_gptsovits_service(resolved, force=True)
     if model_id == "breeze_tts2":
         return release_breeze_tts2_service(resolved, force=True)
     if model_id == "sensevoice":

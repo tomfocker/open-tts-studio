@@ -325,7 +325,7 @@ function buildBackendLaunchOptions(paths, port = DEFAULT_API_PORT) {
       OPEN_TTS_FFMPEG_PATH: resolveFfmpegPath(paths),
       OPEN_TTS_INDEXTTS2_ROOT: path.join(paths.modelStoreRoot, "IndexTTS2"),
       OPEN_TTS_VOXCPM2_ROOT: path.join(paths.modelStoreRoot, "VoxCPM2"),
-      OPEN_TTS_GPTSOVITS_ROOT: path.join(paths.modelStoreRoot, "GPT-SoVITS"),
+      OPEN_TTS_BREEZE_TTS2_ROOT: path.join(paths.modelStoreRoot, "Breeze-TTS-2"),
       // Do not let a terminal or an older development preview leak stale
       // OPEN_TTS_* model paths into the installed application. Saved settings
       // still override these managed defaults after startup.
@@ -406,7 +406,7 @@ function inferStorageRootFromLegacySettings(stored, pathImpl = path) {
   const modelPaths = [
     stored.indextts2_root,
     stored.voxcpm2_root,
-    stored.gptsovits_root,
+    stored.breeze_tts2_root,
     stored.sensevoice_model_dir,
     stored.qwen_asr_model_dir,
     stored.alignment_aligner_model_dir,

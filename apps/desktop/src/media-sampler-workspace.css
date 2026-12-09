@@ -366,12 +366,12 @@
   color: #c93b3b;
 }
 
-/* 主体双栏：左视频与波形(1fr) + 右工具栏(336px) */
+/* 主体双栏：左视频与波形(1fr) + 右工具栏(364px) */
 .mediaSamplerGrid {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 336px;
+  grid-template-columns: minmax(0, 1fr) 364px;
   gap: 12px;
   overflow: hidden;
 }
@@ -435,6 +435,53 @@
   object-fit: contain;
 }
 
+.mediaSamplerAudioStage {
+  flex: 1;
+  min-height: 180px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: var(--vs-stage-bg);
+  background-image: radial-gradient(var(--vs-dot) 1.1px, transparent 1.1px);
+  background-size: 18px 18px;
+}
+
+.mediaSamplerAudioBadge {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-dark);
+}
+
+.mediaSamplerAudioStage strong {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mediaSamplerAudioStage span {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.mediaSamplerAudioStage audio {
+  width: min(520px, 100%);
+}
+
 /* 波形选区画布按钮 */
 .mediaSamplerWaveform {
   position: relative;
@@ -467,6 +514,36 @@
   background: color-mix(in srgb, var(--surface-well) 78%, transparent);
 }
 
+.mediaSamplerQuickMarks {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mediaSamplerQuickMarkButtons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mediaSamplerQuickMarkButtons > button {
+  height: 29px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  border-radius: 8px;
+}
+
+.mediaSamplerSelectionClock {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent-dark);
+  font-variant-numeric: tabular-nums;
+}
+
 .mediaSamplerWaveformNote {
   flex-shrink: 0;
   display: flex;
@@ -479,9 +556,34 @@
   font-size: 12px;
 }
 
+.mediaSamplerWaveformNote.tone-good {
+  background: color-mix(in srgb, #10b981 10%, var(--surface-well));
+  color: color-mix(in srgb, #047857 88%, var(--text));
+}
+
+:root[data-theme="dark"] .mediaSamplerWaveformNote.tone-good {
+  color: #6ee7b7;
+}
+
+.mediaSamplerWaveformNote.tone-warn {
+  background: color-mix(in srgb, #f59e0b 12%, var(--surface-well));
+  color: color-mix(in srgb, #b45309 92%, var(--text));
+}
+
+:root[data-theme="dark"] .mediaSamplerWaveformNote.tone-warn {
+  color: #fcd34d;
+}
+
 .mediaSamplerWaveformNote > svg {
   color: var(--accent-dark);
   flex-shrink: 0;
+}
+
+.mediaSamplerEmptyActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
 }
 
 .mediaSamplerEmpty {
@@ -528,9 +630,31 @@
 }
 
 .mediaSamplerHistorySection {
-  flex: 1;
-  min-height: 160px;
+  flex-shrink: 0;
+  min-height: 140px;
+  max-height: 220px;
   overflow: hidden;
+}
+
+.mediaSamplerHistoryBtns {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.mediaSamplerHistoryAction {
+  width: 28px !important;
+  height: 28px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--text-muted) !important;
+}
+
+.mediaSamplerHistoryAction:hover:not(:disabled) {
+  background: var(--accent-soft) !important;
+  color: var(--accent-dark) !important;
 }
 
 .mediaSamplerHistory {
@@ -639,7 +763,8 @@
 }
 
 .mediaSamplerRangeFields input,
-.mediaSamplerSampleName input {
+.mediaSamplerSampleName input,
+.mediaSamplerSampleName select {
   height: 34px;
   padding: 0 10px;
   border-radius: 9px;
@@ -651,8 +776,200 @@
 }
 
 :root[data-theme="dark"] .mediaSamplerRangeFields input,
-:root[data-theme="dark"] .mediaSamplerSampleName input {
+:root[data-theme="dark"] .mediaSamplerSampleName input,
+:root[data-theme="dark"] .mediaSamplerSampleName select {
   background: var(--surface-well);
+}
+
+.mediaSamplerSaveModeTabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface-well);
+  border: 1px solid var(--line);
+}
+
+.mediaSamplerSaveModeTabs > button {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+  border-radius: 7px;
+  transform: none !important;
+}
+
+.mediaSamplerSaveModeTabs > button.active {
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-weight: 700;
+}
+
+.mediaSamplerAppendFields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 可选干净人声提取卡片 */
+.mediaSamplerVocalCleanCard {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 10px 11px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  transition: border-color 150ms ease, background 150ms ease;
+}
+
+.mediaSamplerVocalCleanCard.active {
+  border-color: var(--accent-border);
+  background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface-card));
+}
+
+.mediaSamplerCleanToggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  cursor: pointer;
+}
+
+.mediaSamplerCleanToggle input[type="checkbox"] {
+  margin-top: 2px;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+
+.mediaSamplerCleanToggleCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mediaSamplerCleanToggleCopy strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.mediaSamplerCleanToggleCopy strong svg {
+  color: var(--accent-dark);
+}
+
+.mediaSamplerCleanToggleCopy small {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.mediaSamplerCleanOptions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+.mediaSamplerSubCheckbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.mediaSamplerSubCheckbox input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent);
+}
+
+.mediaSamplerCleanHint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.mediaSamplerPreviewCleanBtn {
+  width: 100%;
+  height: 32px !important;
+  font-size: 12px !important;
+  background: var(--surface-card) !important;
+}
+
+.mediaSamplerCompareBox {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--accent-border);
+  background: var(--surface-card);
+}
+
+.mediaSamplerCompareHeading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mediaSamplerCompareHeading > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--accent-dark);
+}
+
+.mediaSamplerCompareHeading > small {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.mediaSamplerCompareActions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.mediaSamplerCompareActions > button {
+  height: 29px !important;
+  padding: 0 8px !important;
+  font-size: 11.5px !important;
+}
+
+.mediaSamplerCompareActions > button.active {
+  border-color: var(--accent-border) !important;
+  background: var(--accent-soft) !important;
+  color: var(--accent-dark) !important;
+}
+
+.mediaSamplerPendingNote {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-size: 11.5px;
+  font-weight: 600;
 }
 
 .mediaSamplerActions {

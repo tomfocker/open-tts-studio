@@ -18,7 +18,6 @@ MODEL_STORE_ROOT = Path(os.environ.get("OPEN_TTS_MODEL_STORE_ROOT") or (WORKSPAC
 MANAGED_STORAGE_ROOT = Path(os.environ["OPEN_TTS_STORAGE_ROOT"]) if os.environ.get("OPEN_TTS_STORAGE_ROOT") else None
 DEFAULT_INDEXTTS2_ROOT = MODEL_STORE_ROOT / "IndexTTS2"
 DEFAULT_VOXCPM2_ROOT = MODEL_STORE_ROOT / "VoxCPM2"
-DEFAULT_GPTSOVITS_ROOT = MODEL_STORE_ROOT / "GPT-SoVITS"
 DEFAULT_BREEZE_TTS2_ROOT = MODEL_STORE_ROOT / "Breeze-TTS-2"
 DEFAULT_SENSEVOICE_ROOT = MODEL_STORE_ROOT / "SenseVoiceSmall"
 DEFAULT_QWEN_ASR_ROOT = MODEL_STORE_ROOT / "Qwen3-ASR-1.7B"
@@ -64,29 +63,36 @@ def _apply_managed_storage_layout(values: dict) -> dict:
     # never overwritten.
     model_root = MANAGED_STORAGE_ROOT / "models"
     managed_candidates = {
-        "audio_enhancement_python": [
-            model_root / "audio-enhancement-runtime-full" / "Scripts" / "python.exe",
-            model_root / "audio-enhancement-runtime" / "Scripts" / "python.exe",
-        ],
-        "audio_separation_python": [
-            model_root / "audio-separation-runtime-full" / "Scripts" / "python.exe",
-            model_root / "audio-separation-runtime" / "Scripts" / "python.exe",
-        ],
-        "audio_separation_root": [model_root / "MDX_Net_Models"],
-        "deepfilternet3_root": [model_root / "DeepFilterNet3"],
-        "mossformer2_se_root": [model_root / "MossFormer2-SE-48K"],
+        "audio_enhancement_python": (
+            True,
+            [
+                model_root / "audio-enhancement-runtime-full" / "Scripts" / "python.exe",
+                model_root / "audio-enhancement-runtime" / "Scripts" / "python.exe",
+            ],
+        ),
+        "audio_separation_python": (
+            True,
+            [
+                model_root / "audio-separation-runtime-full" / "Scripts" / "python.exe",
+                model_root / "audio-separation-runtime" / "Scripts" / "python.exe",
+            ],
+        ),
+        "audio_separation_root": (False, [model_root / "MDX_Net_Models"]),
+        "deepfilternet3_root": (False, [model_root / "DeepFilterNet3"]),
+        "mossformer2_se_root": (False, [model_root / "MossFormer2-SE-48K"]),
     }
-    for key, candidates in managed_candidates.items():
+    for key, (expect_file, candidates) in managed_candidates.items():
         raw = normalized.get(key)
         if not raw:
             continue
         try:
-            if Path(raw).expanduser().exists():
+            current_path = Path(raw).expanduser()
+            if current_path.is_file() if expect_file else current_path.is_dir():
                 continue
         except (OSError, TypeError, ValueError):
             pass
         for candidate in candidates:
-            if candidate.exists():
+            if candidate.is_file() if expect_file else candidate.is_dir():
                 normalized[key] = str(candidate)
                 break
     return normalized
@@ -376,9 +382,6 @@ USER_SETTING_KEYS = {
     "voxcpm2_api_port",
     "voxcpm2_streaming_api_host",
     "voxcpm2_streaming_api_port",
-    "gptsovits_root",
-    "gptsovits_api_host",
-    "gptsovits_api_port",
     "breeze_tts2_root",
     "breeze_tts2_api_host",
     "breeze_tts2_api_port",
@@ -416,6 +419,7 @@ USER_SETTING_KEYS = {
     "model_instances",
 }
 RESTART_REQUIRED_FIELDS = ["api_host", "api_port"]
+RETIRED_LOCAL_MODEL_IDS = frozenset({"gptsovits"})
 
 
 class Settings(BaseModel):
@@ -522,9 +526,6 @@ class Settings(BaseModel):
     voxcpm2_api_port: int = Field(default_factory=lambda: int(os.environ.get("OPEN_TTS_VOXCPM2_API_PORT", "8000")))
     voxcpm2_streaming_api_host: str = Field(default_factory=lambda: os.environ.get("OPEN_TTS_VOXCPM2_STREAMING_API_HOST", "127.0.0.1"))
     voxcpm2_streaming_api_port: int = Field(default_factory=lambda: int(os.environ.get("OPEN_TTS_VOXCPM2_STREAMING_API_PORT", "8001")))
-    gptsovits_root: Path = Field(default_factory=lambda: Path(os.environ.get("OPEN_TTS_GPTSOVITS_ROOT", str(DEFAULT_GPTSOVITS_ROOT))))
-    gptsovits_api_host: str = Field(default_factory=lambda: os.environ.get("OPEN_TTS_GPTSOVITS_API_HOST", "127.0.0.1"))
-    gptsovits_api_port: int = Field(default_factory=lambda: int(os.environ.get("OPEN_TTS_GPTSOVITS_API_PORT", "9880")))
     breeze_tts2_root: Path = Field(default_factory=lambda: Path(os.environ.get("OPEN_TTS_BREEZE_TTS2_ROOT", str(DEFAULT_BREEZE_TTS2_ROOT))))
     breeze_tts2_api_host: str = Field(default_factory=lambda: os.environ.get("OPEN_TTS_BREEZE_TTS2_API_HOST", "127.0.0.1"))
     breeze_tts2_api_port: int = Field(default_factory=lambda: int(os.environ.get("OPEN_TTS_BREEZE_TTS2_API_PORT", "8006")))
@@ -559,7 +560,7 @@ class Settings(BaseModel):
     ffmpeg_path: str = Field(default_factory=lambda: os.environ.get("OPEN_TTS_FFMPEG_PATH", "ffmpeg"))
     # Cloud providers have their own workbench and must not be selected as the
     # desktop application's local startup model.
-    default_model_id: Literal["indextts2", "voxcpm2", "gptsovits", "breeze_tts2"] = "indextts2"
+    default_model_id: Literal["indextts2", "voxcpm2", "breeze_tts2"] = "indextts2"
     prewarm_default_model_on_startup: bool = False
     model_instances: dict[str, dict] = Field(default_factory=dict)
 
@@ -585,6 +586,16 @@ def load_user_settings(settings_file: Path) -> dict:
     if values.get("default_model_id") == "doubao-web":
         values["default_model_id"] = "indextts2"
         values["prewarm_default_model_on_startup"] = False
+    elif values.get("default_model_id") in RETIRED_LOCAL_MODEL_IDS:
+        values["default_model_id"] = "voxcpm2"
+        values["prewarm_default_model_on_startup"] = False
+    raw_instances = values.get("model_instances")
+    if isinstance(raw_instances, dict):
+        values["model_instances"] = {
+            model_id: profile
+            for model_id, profile in raw_instances.items()
+            if model_id not in RETIRED_LOCAL_MODEL_IDS
+        }
     return _apply_managed_storage_layout(_recover_legacy_asr_companions(values))
 
 
@@ -608,7 +619,6 @@ def _recover_legacy_asr_companions(values: dict) -> dict:
         "sensevoice_model_dir",
         "indextts2_root",
         "voxcpm2_root",
-        "gptsovits_root",
         "breeze_tts2_root",
     ):
         raw_path = values.get(key)
@@ -634,11 +644,20 @@ def _recover_legacy_asr_companions(values: dict) -> dict:
 
     recovered = dict(values)
 
-    def use_existing(key: str, candidate: Path, *, replace_core_runtime: bool = False) -> None:
+    def use_existing(
+        key: str,
+        candidate: Path | list[Path],
+        *,
+        replace_core_runtime: bool = False,
+        expect_file: bool = False,
+    ) -> None:
         current = recovered.get(key)
         try:
-            current_exists = bool(current) and Path(current).expanduser().exists()
-        except TypeError:
+            current_path = Path(current).expanduser() if current else None
+            current_exists = bool(
+                current_path and (current_path.is_file() if expect_file else current_path.is_dir())
+            )
+        except (OSError, TypeError, ValueError):
             current_exists = False
         current_is_core_runtime = False
         if replace_core_runtime and current:
@@ -646,34 +665,48 @@ def _recover_legacy_asr_companions(values: dict) -> dict:
                 current_is_core_runtime = Path(current).expanduser().resolve() == Path(sys.executable).resolve()
             except OSError:
                 current_is_core_runtime = False
-        if candidate.exists() and (not current_exists or current_is_core_runtime):
-            recovered[key] = str(candidate)
+        candidates = candidate if isinstance(candidate, list) else [candidate]
+        if current_exists and not current_is_core_runtime:
+            return
+        for item in candidates:
+            if item.is_file() if expect_file else item.is_dir():
+                recovered[key] = str(item)
+                return
 
     use_existing("qwen_asr_model_dir", legacy_root / "Qwen3-ASR-1.7B")
     use_existing("qwen_asr_capswriter_root", legacy_root / "CapsWriter-Offline")
-    use_existing("qwen_asr_python", legacy_root / "Qwen3-runtime" / "python.exe")
-    use_existing("qwen_cuda_python", legacy_root / "Qwen3-runtime-cuda" / "python.exe")
+    use_existing("qwen_asr_python", legacy_root / "Qwen3-runtime" / "python.exe", expect_file=True)
+    use_existing("qwen_cuda_python", legacy_root / "Qwen3-runtime-cuda" / "python.exe", expect_file=True)
     use_existing("qwen_cuda_backend_dir", legacy_root / "CapsWriter-Offline" / ".open-tts-backends" / "cuda")
     use_existing("alignment_capswriter_root", legacy_root / "CapsWriter-Offline")
     use_existing("alignment_aligner_model_dir", legacy_root / "Qwen3-ForcedAligner-0.6B")
-    use_existing("alignment_python", legacy_root / "Qwen3-runtime" / "python.exe")
+    use_existing("alignment_python", legacy_root / "Qwen3-runtime" / "python.exe", expect_file=True)
     use_existing("sensevoice_model_dir", legacy_root / "SenseVoiceSmall")
-    use_existing("sensevoice_python", legacy_root / "SenseVoiceSmall" / "runtime" / "python.exe")
+    use_existing("sensevoice_python", legacy_root / "SenseVoiceSmall" / "runtime" / "python.exe", expect_file=True)
     # Previous desktop versions saved the lightweight bundled API Python as
     # the enhancement runtime.  That interpreter deliberately has neither
     # ClearVoice nor audio-separator, so prefer an existing sibling optional
     # runtime when the old value is exactly that core runtime.
+    py_exe = "python.exe" if os.name == "nt" else "python"
     use_existing(
         "audio_enhancement_python",
-        legacy_root / "audio-enhancement-runtime" / "Scripts" / ("python.exe" if os.name == "nt" else "python"),
+        [
+            legacy_root / "audio-enhancement-runtime-full" / "Scripts" / py_exe,
+            legacy_root / "audio-enhancement-runtime" / "Scripts" / py_exe,
+        ],
         replace_core_runtime=True,
+        expect_file=True,
     )
     use_existing("deepfilternet3_root", legacy_root / "DeepFilterNet3")
     use_existing("mossformer2_se_root", legacy_root / "MossFormer2-SE-48K")
     use_existing(
         "audio_separation_python",
-        legacy_root / "audio-separation-runtime-full" / "Scripts" / ("python.exe" if os.name == "nt" else "python"),
+        [
+            legacy_root / "audio-separation-runtime-full" / "Scripts" / py_exe,
+            legacy_root / "audio-separation-runtime" / "Scripts" / py_exe,
+        ],
         replace_core_runtime=True,
+        expect_file=True,
     )
     use_existing("audio_separation_root", legacy_root / "MDX_Net_Models")
     return recovered
@@ -744,9 +777,6 @@ def serialize_settings(settings: Settings) -> dict:
         "voxcpm2_api_port": settings.voxcpm2_api_port,
         "voxcpm2_streaming_api_host": settings.voxcpm2_streaming_api_host,
         "voxcpm2_streaming_api_port": settings.voxcpm2_streaming_api_port,
-        "gptsovits_root": str(settings.gptsovits_root),
-        "gptsovits_api_host": settings.gptsovits_api_host,
-        "gptsovits_api_port": settings.gptsovits_api_port,
         "breeze_tts2_root": str(settings.breeze_tts2_root),
         "breeze_tts2_api_host": settings.breeze_tts2_api_host,
         "breeze_tts2_api_port": settings.breeze_tts2_api_port,

@@ -3,7 +3,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from tts_api.config import DEFAULT_GPTSOVITS_ROOT, DEFAULT_INDEXTTS2_ROOT, DEFAULT_VOXCPM2_ROOT, MODEL_STORE_ROOT, get_settings
+from tts_api.config import DEFAULT_BREEZE_TTS2_ROOT, DEFAULT_INDEXTTS2_ROOT, DEFAULT_VOXCPM2_ROOT, MODEL_STORE_ROOT, get_settings
 from tts_api.main import create_app
 from tts_api.transcription import get_transcription_runner
 
@@ -28,7 +28,8 @@ def test_settings_endpoint_returns_runtime_defaults(tmp_path: Path, monkeypatch)
     assert body["model_store_root"] == str(MODEL_STORE_ROOT)
     assert body["indextts2_root"] == str(DEFAULT_INDEXTTS2_ROOT)
     assert body["voxcpm2_root"] == str(DEFAULT_VOXCPM2_ROOT)
-    assert body["gptsovits_root"] == str(DEFAULT_GPTSOVITS_ROOT)
+    assert body["breeze_tts2_root"] == str(DEFAULT_BREEZE_TTS2_ROOT)
+    assert "gptsovits_root" not in body
     assert body["indextts2_idle_timeout_seconds"] == 600
     assert body["local_api_idle_timeout_seconds"] == 600
     assert body["default_model_id"] == "indextts2"
@@ -50,6 +51,36 @@ def test_settings_migrate_legacy_doubao_default_to_local_model(tmp_path: Path, m
     assert response.status_code == 200
     assert response.json()["default_model_id"] == "indextts2"
     assert response.json()["prewarm_default_model_on_startup"] is False
+
+
+def test_settings_migrate_legacy_gptsovits_keys_and_default_model(tmp_path: Path, monkeypatch):
+    client, settings_file = make_settings_client(tmp_path, monkeypatch)
+    settings_file.write_text(
+        json.dumps(
+            {
+                "default_model_id": "gptsovits",
+                "prewarm_default_model_on_startup": True,
+                "gptsovits_root": str(tmp_path / "GPT-SoVITS"),
+                "gptsovits_api_host": "127.0.0.1",
+                "gptsovits_api_port": 9880,
+                "model_instances": {
+                    "gptsovits": {"enabled": True, "root_path": str(tmp_path / "GPT-SoVITS")},
+                    "voxcpm2": {"enabled": True, "root_path": str(tmp_path / "VoxCPM2")},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    get_settings.cache_clear()
+
+    response = client.get("/v1/settings")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["default_model_id"] == "voxcpm2"
+    assert body["prewarm_default_model_on_startup"] is False
+    assert "gptsovits" not in body["model_instances"]
+    assert "voxcpm2" in body["model_instances"]
 
 
 def test_settings_recovers_asr_companions_from_an_existing_legacy_model_root(tmp_path: Path, monkeypatch):
@@ -172,20 +203,20 @@ def test_settings_update_refreshes_existing_transcription_runner(tmp_path: Path,
 def test_settings_endpoint_syncs_model_instance_profiles(tmp_path: Path, monkeypatch):
     client, _ = make_settings_client(tmp_path, monkeypatch)
     old_vox = tmp_path / "old-VoxCPM2"
-    old_gptsovits = tmp_path / "old-GPT-SoVITS"
+    old_breeze = tmp_path / "old-Breeze-TTS-2"
     custom_index = tmp_path / "IndexTTS2"
     custom_vox = tmp_path / "VoxCPM2"
-    custom_gptsovits = tmp_path / "GPT-SoVITS"
+    custom_breeze = tmp_path / "Breeze-TTS-2"
     vox_profile_response = client.patch(
         "/v1/model-instances/voxcpm2",
         json={"root_path": str(old_vox), "api_port": 8001},
     )
-    gptsovits_profile_response = client.patch(
-        "/v1/model-instances/gptsovits",
-        json={"root_path": str(old_gptsovits), "api_port": 9881},
+    breeze_profile_response = client.patch(
+        "/v1/model-instances/breeze_tts2",
+        json={"root_path": str(old_breeze), "api_port": 8016},
     )
     assert vox_profile_response.status_code == 200
-    assert gptsovits_profile_response.status_code == 200
+    assert breeze_profile_response.status_code == 200
 
     response = client.patch(
         "/v1/settings",
@@ -193,8 +224,8 @@ def test_settings_endpoint_syncs_model_instance_profiles(tmp_path: Path, monkeyp
             "indextts2_root": str(custom_index),
             "voxcpm2_root": str(custom_vox),
             "voxcpm2_api_port": 8012,
-            "gptsovits_root": str(custom_gptsovits),
-            "gptsovits_api_port": 9890,
+            "breeze_tts2_root": str(custom_breeze),
+            "breeze_tts2_api_port": 8026,
         },
     )
     assert response.status_code == 200
@@ -206,8 +237,8 @@ def test_settings_endpoint_syncs_model_instance_profiles(tmp_path: Path, monkeyp
     assert instances["indextts2"]["root_path"] == str(custom_index)
     assert instances["voxcpm2"]["root_path"] == str(custom_vox)
     assert instances["voxcpm2"]["api_port"] == 8012
-    assert instances["gptsovits"]["root_path"] == str(custom_gptsovits)
-    assert instances["gptsovits"]["api_port"] == 9890
+    assert instances["breeze_tts2"]["root_path"] == str(custom_breeze)
+    assert instances["breeze_tts2"]["api_port"] == 8026
 
 
 def test_generated_audio_is_served_from_updated_output_dir(tmp_path: Path, monkeypatch):
@@ -261,7 +292,7 @@ def test_settings_export_contains_only_safe_versioned_migration_data(tmp_path: P
     assert body["settings"]["indextts2_idle_timeout_seconds"] == 600
     assert body["settings"]["default_model_id"] == "indextts2"
     assert body["settings"]["prewarm_default_model_on_startup"] is False
-    assert {package["model_id"] for package in body["model_packages"]} == {"indextts2", "voxcpm2", "gptsovits", "breeze_tts2"}
+    assert {package["model_id"] for package in body["model_packages"]} == {"indextts2", "voxcpm2", "breeze_tts2"}
     assert body["model_instances"]["indextts2"] == {
         "enabled": True,
         "root_path": str(stable_root),
@@ -289,7 +320,7 @@ def test_settings_import_restores_portable_settings_and_model_profiles(tmp_path:
             "output_dir": str(imported_output),
             "indextts2_idle_timeout_seconds": 180,
             "local_api_idle_timeout_seconds": 240,
-            "default_model_id": "gptsovits",
+            "default_model_id": "breeze_tts2",
             "prewarm_default_model_on_startup": True,
         }
     )
@@ -309,7 +340,7 @@ def test_settings_import_restores_portable_settings_and_model_profiles(tmp_path:
     assert import_response.json()["api_port"] == 8899
     assert import_response.json()["indextts2_idle_timeout_seconds"] == 180
     assert import_response.json()["local_api_idle_timeout_seconds"] == 240
-    assert import_response.json()["default_model_id"] == "gptsovits"
+    assert import_response.json()["default_model_id"] == "breeze_tts2"
     assert import_response.json()["prewarm_default_model_on_startup"] is True
 
     instances_response = client.get("/v1/model-instances")
@@ -331,3 +362,42 @@ def test_settings_import_rejects_an_unknown_model_profile(tmp_path: Path, monkey
 
     assert response.status_code == 422
     assert "future-tts" in response.json()["detail"]
+
+
+def test_settings_import_migrates_legacy_backup_containing_retired_gptsovits(tmp_path: Path, monkeypatch):
+    client, _ = make_settings_client(tmp_path, monkeypatch)
+    backup = client.get("/v1/settings/export").json()
+    backup["settings"]["default_model_id"] = "gptsovits"
+    backup["settings"]["prewarm_default_model_on_startup"] = True
+    backup["model_instances"]["gptsovits"] = {
+        "enabled": True,
+        "root_path": str(tmp_path / "GPT-SoVITS"),
+        "api_host": "127.0.0.1",
+        "api_port": 9880,
+    }
+    backup["model_packages"].append(
+        {
+            "id": "legacy-gptsovits-pkg",
+            "model_id": "gptsovits",
+            "path": str(tmp_path / "GPT-SoVITS"),
+            "source_kind": "directory",
+            "state": "stable",
+            "inspection": {
+                "exists": False,
+                "path_type": "missing",
+                "adapter_status": "incomplete",
+                "ready_for_activation": False,
+                "summary": "missing",
+            },
+        }
+    )
+
+    response = client.post("/v1/settings/import", json=backup)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["default_model_id"] == "voxcpm2"
+    assert body["prewarm_default_model_on_startup"] is False
+    assert "gptsovits" not in body["model_instances"]
+    packages = client.get("/v1/model-packages").json()["packages"]
+    assert all(pkg["model_id"] != "gptsovits" for pkg in packages)

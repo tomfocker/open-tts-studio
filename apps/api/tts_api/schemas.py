@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -565,6 +566,7 @@ class VoiceQualityStatus(StrEnum):
 
 class VoiceQualityReport(BaseModel):
     voice_id: str
+    reference_id: str | None = None
     reference_audio: str | None = None
     exists: bool = False
     readable: bool | None = None
@@ -584,6 +586,60 @@ class VoiceAudioRepair(BaseModel):
 
     voice: VoiceInfo
     converted: bool
+
+
+class VocalCleanMode(StrEnum):
+    denoise = "denoise"
+    separate_vocals = "separate_vocals"
+    separate_and_denoise = "separate_and_denoise"
+    ffmpeg_basic = "ffmpeg_basic"
+
+
+class VocalCleanCapabilities(BaseModel):
+    separation_ready: bool = False
+    separation_models: list[str] = Field(default_factory=list)
+    enhancement_ready: bool = False
+    enhancement_backends: list[str] = Field(default_factory=list)
+    native_deepfilter_ready: bool = False
+    ffmpeg_available: bool = False
+    recommended_mode: VocalCleanMode = VocalCleanMode.ffmpeg_basic
+
+
+class CleanSampleRequest(BaseModel):
+    source_path: str = Field(min_length=1)
+    mode: VocalCleanMode = VocalCleanMode.separate_and_denoise
+    separation_model: Literal["mdx-vocals", "mdx23c-instvoc-hq"] | None = None
+    enhancement_backend: AudioEnhancementBackend | None = None
+    enhancement_preset: AudioEnhancementPreset = AudioEnhancementPreset.light
+    trim_silence: bool = False
+
+
+class CleanSampleResult(BaseModel):
+    clean_id: str
+    mode: VocalCleanMode
+    audio_path: str
+    audio_url: str
+    sample_rate: int = Field(ge=1)
+    duration_seconds: float = Field(ge=0)
+    steps_applied: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class CleanVoiceReferenceRequest(BaseModel):
+    mode: VocalCleanMode = VocalCleanMode.separate_and_denoise
+    separation_model: Literal["mdx-vocals", "mdx23c-instvoc-hq"] | None = None
+    enhancement_backend: AudioEnhancementBackend | None = None
+    enhancement_preset: AudioEnhancementPreset = AudioEnhancementPreset.light
+    trim_silence: bool = False
+    apply_mode: Literal["append", "replace"] = "append"
+    activate_new: bool = True
+    new_reference_name: str | None = Field(default=None, max_length=120)
+
+
+class CleanVoiceReferenceResult(BaseModel):
+    voice: VoiceInfo
+    reference_id: str
+    clean: CleanSampleResult
 
 
 class BatchProjectStatus(StrEnum):
