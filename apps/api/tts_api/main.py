@@ -17,7 +17,7 @@ from tts_api.transcription import get_transcription_runner
 from tts_api.enhancement import get_audio_enhancement_runner
 from tts_api.model_provisioner import get_provision_runner, register_settings_reloaded_callback
 from tts_api.separation import get_audio_separation_runner
-from tts_api.routes import alignments, audio_assets, doubao, doubao_books, doubao_legacy, doubao_realtime, enhancements, health, jobs, legado, llm, mcp, model_directories, model_instances, model_packages, model_provisioning, models, outputs, projects, realtime, runtime, separations, settings as settings_routes, speech, system, tasks, transcriptions, voices
+from tts_api.routes import alignments, audio_assets, bgm, doubao, doubao_books, doubao_legacy, doubao_realtime, enhancements, health, jobs, legado, llm, mcp, model_directories, model_instances, model_packages, model_provisioning, models, outputs, projects, realtime, runtime, separations, settings as settings_routes, speech, system, tasks, transcriptions, voices
 
 
 def _reload_audio_tool_runners(updated_settings) -> None:
@@ -85,6 +85,7 @@ def create_app() -> FastAPI:
     app.include_router(llm.router)
     app.include_router(outputs.router)
     app.include_router(audio_assets.router)
+    app.include_router(bgm.router)
     app.include_router(jobs.router)
     app.include_router(projects.router)
     app.include_router(voices.router)

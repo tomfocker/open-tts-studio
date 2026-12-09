@@ -19,8 +19,11 @@ import {
   Wand2,
   X
 } from "lucide-react";
-import { type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
+
+import { AudioWaveform, VIDEO_WAVEFORM_MAX_ANALYSIS_BYTES, decodeWaveformPeaks } from "./components/AudioWaveform";
+import type { AppTheme } from "./app-types";
 
 import {
   cleanVocalSample,
@@ -152,13 +155,21 @@ function WaveformEditor({
   onSeek: (value: number) => void;
   onChange: (start: number, end: number) => void;
 }) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const drag = useRef<"start" | "end" | "move" | null>(null);
-  const anchor = useRef(0);
-  const original = useRef([0, 1]);
-  const moved = useRef(false);
   const [peaks, setPeaks] = useState<number[]>([]);
   const [waveformState, setWaveformState] = useState<"loading" | "ready" | "unavailable">("loading");
+  const [theme, setTheme] = useState<AppTheme>(() =>
+    typeof document !== "undefined" && document.documentElement.dataset.theme === "dark" ? "dark" : "light"
+  );
+
+  useEffect(() => {
+    if (typeof document === "undefined") return undefined;
+    const syncTheme = () => {
+      setTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+    };
+    const observer = new MutationObserver(syncTheme);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -168,28 +179,10 @@ function WaveformEditor({
       .then(async (response) => {
         if (!response.ok) throw new Error("media response failed");
         const bytes = await response.arrayBuffer();
-        if (bytes.byteLength > 128 * 1024 * 1024) throw new Error("media too large for waveform");
-        const context = new AudioContext();
-        try {
-          const data = await context.decodeAudioData(bytes);
-          const samples = data.getChannelData(0);
-          const count = 360;
-          const size = Math.max(1, Math.floor(samples.length / count));
-          const next = Array.from({ length: count }, (_, index) => {
-            let peak = 0;
-            const stride = Math.max(1, Math.floor(size / 400));
-            for (let cursor = index * size; cursor < Math.min(samples.length, (index + 1) * size); cursor += stride) {
-              peak = Math.max(peak, Math.abs(samples[cursor] ?? 0));
-            }
-            return peak;
-          });
-          const max = Math.max(...next, 0);
-          if (!cancelled) {
-            setPeaks(max ? next.map((value) => value / max) : next);
-            setWaveformState("ready");
-          }
-        } finally {
-          await context.close();
+        const decodedPeaks = await decodeWaveformPeaks(bytes, VIDEO_WAVEFORM_MAX_ANALYSIS_BYTES);
+        if (!cancelled) {
+          setPeaks(decodedPeaks);
+          setWaveformState(decodedPeaks.length > 0 ? "ready" : "unavailable");
         }
       })
       .catch(() => {
@@ -200,114 +193,29 @@ function WaveformEditor({
     };
   }, [source]);
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const draw = () => {
-      const rect = canvas.getBoundingClientRect();
-      const context = canvas.getContext("2d");
-      if (!context || !rect.width) return;
-      const pixelRatio = window.devicePixelRatio || 1;
-      canvas.width = rect.width * pixelRatio;
-      canvas.height = rect.height * pixelRatio;
-      context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
-      const cs = getComputedStyle(document.documentElement);
-      const isDark = document.documentElement.dataset.theme === "dark";
-      const ac = cs.getPropertyValue("--accent").trim() || "#4f7cff";
-      const ac2 = cs.getPropertyValue("--accent-2").trim() || "#22d3ee";
-      const ac3 = cs.getPropertyValue("--accent-3").trim() || "#8b5cf6";
-      const wellBg = cs.getPropertyValue("--surface-well").trim() || (isDark ? "#101522" : "#e9eff8");
-      const grad = context.createLinearGradient(0, 0, rect.width, 0);
-      grad.addColorStop(0, ac2);
-      grad.addColorStop(0.5, ac);
-      grad.addColorStop(1, ac3);
-      context.fillStyle = wellBg;
-      context.fillRect(0, 0, rect.width, rect.height);
-      const startRatio = duration ? start / duration : 0;
-      const endRatio = duration ? end / duration : 1;
-      const idleColor = isDark ? "rgba(148,163,194,.32)" : "rgba(100,118,152,.30)";
-      peaks.forEach((peak, index) => {
-        const x = (index / Math.max(1, peaks.length - 1)) * rect.width;
-        const height = Math.max(2, peak * (rect.height - 12));
-        context.fillStyle = x >= startRatio * rect.width && x <= endRatio * rect.width ? grad : idleColor;
-        context.fillRect(x, (rect.height - height) / 2, Math.max(1.5, rect.width / Math.max(1, peaks.length) - 1), height);
-      });
-      context.fillStyle = isDark ? "rgba(6,10,18,.48)" : "rgba(20,32,56,.14)";
-      context.fillRect(0, 0, startRatio * rect.width, rect.height);
-      context.fillRect(endRatio * rect.width, 0, rect.width - endRatio * rect.width, rect.height);
-      context.fillStyle = ac;
-      context.fillRect(startRatio * rect.width - 1.5, 0, 3, rect.height);
-      context.fillRect(endRatio * rect.width - 1.5, 0, 3, rect.height);
-      context.fillStyle = ac;
-      context.shadowColor = ac;
-      context.shadowBlur = 8;
-      context.fillRect((duration ? current / duration : 0) * rect.width - 1, 0, 2.5, rect.height);
-      context.shadowBlur = 0;
-    };
-    draw();
-    const observer = new ResizeObserver(draw);
-    observer.observe(canvas);
-    const attrObserver = new MutationObserver(draw);
-    attrObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-accent", "data-theme"] });
-    return () => {
-      observer.disconnect();
-      attrObserver.disconnect();
-    };
-  }, [current, duration, end, peaks, start]);
-
-  const ratio = (event: PointerEvent<HTMLButtonElement>) =>
-    clamp((event.clientX - event.currentTarget.getBoundingClientRect().left) / event.currentTarget.getBoundingClientRect().width);
-  const down = (event: PointerEvent<HTMLButtonElement>) => {
-    if (!duration) return;
-    const value = ratio(event);
-    const startRatio = start / duration;
-    const endRatio = end / duration;
-    if (Math.abs(value - startRatio) < 0.035) drag.current = "start";
-    else if (Math.abs(value - endRatio) < 0.035) drag.current = "end";
-    else if (value > startRatio && value < endRatio) {
-      drag.current = "move";
-      anchor.current = value;
-      original.current = [startRatio, endRatio];
-      moved.current = false;
-    } else onSeek(value * duration);
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-  const move = (event: PointerEvent<HTMLButtonElement>) => {
-    if (!drag.current || !duration) return;
-    const value = ratio(event);
-    if (drag.current === "start") onChange(clamp(value * duration, 0, Math.max(0, end - 0.1)), end);
-    else if (drag.current === "end") onChange(start, clamp(value * duration, Math.min(duration, start + 0.1), duration));
-    else {
-      const width = original.current[1] - original.current[0];
-      const next = clamp(original.current[0] + value - anchor.current, 0, Math.max(0, 1 - width));
-      onChange(next * duration, (next + width) * duration);
-      moved.current = true;
-    }
-  };
-  const up = (event: PointerEvent<HTMLButtonElement>) => {
-    if (drag.current === "move" && !moved.current) onSeek(ratio(event) * duration);
-    drag.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-  };
-  const helper =
-    waveformState === "loading"
-      ? "正在分析真实波形…"
-      : waveformState === "unavailable"
-        ? "文件较大或编码暂不支持波形预览，仍可播放与选区取样。"
-        : null;
   return (
-    <button
+    <AudioWaveform
       className="mediaSamplerWaveform"
-      type="button"
-      aria-label="真实音频波形，可调整或移动选区"
-      onPointerDown={down}
-      onPointerMove={move}
-      onPointerUp={up}
-      onPointerCancel={up}
-    >
-      <canvas ref={canvasRef} />
-      {helper && <span>{helper}</span>}
-    </button>
+      peaks={peaks}
+      status={waveformState}
+      theme={theme}
+      durationSeconds={duration}
+      progressRatio={duration > 0 ? current / duration : 0}
+      selectionStartRatio={duration > 0 ? start / duration : 0}
+      selectionEndRatio={duration > 0 ? end / duration : 1}
+      editableSelection={duration > 0}
+      compact
+      onSeekRatio={(r) => duration > 0 && onSeek(clamp(r) * duration)}
+      onSelectionRangeChange={(s, e) => {
+        if (duration <= 0) return;
+        onChange(clamp(s) * duration, clamp(e) * duration);
+      }}
+      onSelectionMove={(s, e) => {
+        if (duration <= 0) return;
+        onChange(clamp(s) * duration, clamp(e) * duration);
+      }}
+      ariaLabel="真实音频波形，支持鼠标拖拽框选、滚轮放大缩小与点击定位试听"
+    />
   );
 }
 

@@ -448,6 +448,30 @@ def _default_sensevoice_python() -> Path:
     return _resolve_runtime_python_candidate(DEFAULT_SENSEVOICE_ROOT / "runtime")
 
 
+def _default_bgm_dir() -> Path:
+    explicit_path = os.environ.get("OPEN_TTS_BGM_DIR")
+    if explicit_path:
+        return Path(explicit_path)
+    if MANAGED_STORAGE_ROOT:
+        return MANAGED_STORAGE_ROOT / "data" / "bgm"
+    configured_settings = os.environ.get("OPEN_TTS_SETTINGS_FILE")
+    if configured_settings:
+        return Path(configured_settings).parent.parent / "bgm"
+    return WORKSPACE_ROOT / "data" / "bgm"
+
+
+def _default_bgm_library_file() -> Path:
+    explicit_path = os.environ.get("OPEN_TTS_BGM_LIBRARY_FILE")
+    if explicit_path:
+        return Path(explicit_path)
+    if MANAGED_STORAGE_ROOT:
+        return MANAGED_STORAGE_ROOT / "data" / "config" / "bgm-library.json"
+    configured_settings = os.environ.get("OPEN_TTS_SETTINGS_FILE")
+    if configured_settings:
+        return Path(configured_settings).parent / "bgm-library.json"
+    return WORKSPACE_ROOT / "data" / "config" / "bgm-library.json"
+
+
 def _default_voice_asset_dir() -> Path:
     explicit_path = os.environ.get("OPEN_TTS_VOICE_ASSET_DIR")
     if explicit_path:
@@ -556,6 +580,8 @@ class Settings(BaseModel):
     voice_library_file: Path = Field(default_factory=lambda: Path(os.environ.get("OPEN_TTS_VOICE_LIBRARY_FILE", str(WORKSPACE_ROOT / "data" / "config" / "voices.json"))))
     voice_asset_dir: Path = Field(default_factory=_default_voice_asset_dir)
     voice_export_dir: Path = Field(default_factory=_default_voice_export_dir)
+    bgm_dir: Path = Field(default_factory=_default_bgm_dir)
+    bgm_library_file: Path = Field(default_factory=_default_bgm_library_file)
     projects_file: Path = Field(default_factory=lambda: Path(os.environ.get("OPEN_TTS_PROJECTS_FILE", str(WORKSPACE_ROOT / "data" / "config" / "projects.json"))))
     model_packages_file: Path = Field(default_factory=lambda: Path(os.environ.get("OPEN_TTS_MODEL_PACKAGES_FILE", str(WORKSPACE_ROOT / "data" / "config" / "model-packages.json"))))
     tasks_file: Path = Field(default_factory=_default_tasks_file)

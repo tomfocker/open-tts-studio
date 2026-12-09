@@ -23,6 +23,7 @@ import {
   Mic2,
   Minimize2,
   Minus,
+  Music,
   Info,
   Pause,
   Palette,
@@ -69,6 +70,7 @@ import {
   createVoice,
   createBatchProject,
   deleteAudioAsset,
+  deleteSavedBgmClip,
   clearTaskRecords,
   deleteBatchProjectSegmentHistory,
   deleteSpeechJobHistoryRecord,
@@ -82,6 +84,7 @@ import {
   fetchModelInstances,
   fetchModelPackages,
   fetchModels,
+  fetchSavedBgmClips,
   fetchSpeechJob,
   fetchSystemStatus,
   fetchTaskSummaries,
@@ -113,11 +116,13 @@ import {
   runBatchProject,
   resumeBatchProject,
   saveAppSettings,
+  saveBgmClip,
   testLlmConnection,
   transformLlmText,
   startModelRuntime,
   stopModelRuntime,
   toAudioUrl,
+  toBgmAudioUrl,
   toVoiceReferenceAudioUrl,
   updateBatchProject,
   updateModelPackage,
@@ -169,6 +174,7 @@ import type {
   IpcResponse,
   SpeechResult,
   SpeechJob,
+  SavedBgmClip,
   SettingsBackup,
   SystemStatus,
   TaskResult,
@@ -191,6 +197,15 @@ import {
   clampWaveformRatio,
   decodeWaveformPeaks
 } from "./components/AudioWaveform";
+import { BgmAuditionModal, type BgmVoiceSourceKind } from "./components/BgmAuditionModal";
+import {
+  BgmBedController,
+  DEFAULT_BGM_MIX_SETTINGS,
+  type BgmMixSettings,
+  type BgmTrack,
+  decodeAudioBufferFromBytes,
+  decodeBgmArrayBuffer
+} from "./utils/bgmMixer";
 import {
   cloneModeLabels,
   type AccentTheme,
@@ -588,6 +603,21 @@ export function App() {
   const [playbackDuration, setPlaybackDuration] = useState(0);
   const [resultWaveformPeaks, setResultWaveformPeaks] = useState<number[]>([]);
   const [resultWaveformStatus, setResultWaveformStatus] = useState<WaveformStatus>("idle");
+  const [bgmModalOpen, setBgmModalOpen] = useState(false);
+  const [bgmTracks, setBgmTracks] = useState<BgmTrack[]>([]);
+  const [activeBgmTrackId, setActiveBgmTrackId] = useState<string | null>(null);
+  const [savedBgmClips, setSavedBgmClips] = useState<SavedBgmClip[]>([]);
+  const [loadingSavedBgmClipId, setLoadingSavedBgmClipId] = useState<string | null>(null);
+  const [bgmMixSettings, setBgmMixSettings] = useState<BgmMixSettings>(DEFAULT_BGM_MIX_SETTINGS);
+  const bgmBedRef = useRef<BgmBedController | null>(null);
+  const activeBgmTrack = useMemo(
+    () => bgmTracks.find((track) => track.id === activeBgmTrackId) ?? bgmTracks[0] ?? null,
+    [activeBgmTrackId, bgmTracks]
+  );
+  const activeBgmTrackRef = useRef<BgmTrack | null>(activeBgmTrack);
+  activeBgmTrackRef.current = activeBgmTrack;
+  const bgmMixSettingsRef = useRef<BgmMixSettings>(bgmMixSettings);
+  bgmMixSettingsRef.current = bgmMixSettings;
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const drawMenuRef = useRef<HTMLDivElement | null>(null);
   const vocalMenuRef = useRef<HTMLDivElement | null>(null);
@@ -624,6 +654,40 @@ export function App() {
     setAppConfirmation(request);
   }), []);
 
+  const stopCompanionBgm = useCallback((fadeOutSeconds = 0.12) => {
+    bgmBedRef.current?.stop(fadeOutSeconds);
+  }, []);
+
+  const startCompanionBgm = useCallback((elapsedSeconds = 0) => {
+    const track = activeBgmTrackRef.current;
+    const settings = bgmMixSettingsRef.current;
+    if (!track || !settings.enabled) {
+      bgmBedRef.current?.stop(0);
+      return;
+    }
+    if (!bgmBedRef.current) {
+      bgmBedRef.current = new BgmBedController();
+    }
+    bgmBedRef.current.startCompanion(track, settings, elapsedSeconds);
+  }, []);
+
+  useEffect(() => {
+    if (!activeBgmTrack || !bgmMixSettings.enabled) {
+      bgmBedRef.current?.stop(0.1);
+    } else if (bgmBedRef.current?.isPlaying()) {
+      bgmBedRef.current.setVolume(bgmMixSettings.bgmVolume);
+    }
+    if (audioRef.current) {
+      audioRef.current.volume = Math.max(0, Math.min(1, bgmMixSettings.voiceVolume));
+    }
+  }, [activeBgmTrack, bgmMixSettings.bgmVolume, bgmMixSettings.enabled, bgmMixSettings.voiceVolume]);
+
+  useEffect(() => {
+    return () => {
+      bgmBedRef.current?.dispose();
+    };
+  }, []);
+
   const settleConfirmation = useCallback((confirmed: boolean) => {
     const resolver = appConfirmationResolverRef.current;
     appConfirmationResolverRef.current = null;
@@ -643,7 +707,9 @@ export function App() {
     ? "app-confirmation"
     : settingsOpen
     ? "settings"
-    : samplerOpen
+    : bgmModalOpen
+      ? "bgm-audition"
+      : samplerOpen
       ? "sampler"
       : pendingModelSwitch
         ? "model-switch"
@@ -1668,6 +1734,7 @@ export function App() {
   }
 
   function stopVoiceManagerPreview() {
+    stopCompanionBgm(0.08);
     voiceManagerPreviewWaveformRequestRef.current += 1;
     const player = voiceManagerPreviewAudioRef.current;
     if (player) {
@@ -1757,11 +1824,19 @@ export function App() {
       setVoiceManagerPreviewTime(0);
       setVoiceManagerPreviewPeaks([]);
       player.preload = "metadata";
-      player.onplay = () => setVoiceManagerPreviewPlaying(true);
-      player.onpause = () => setVoiceManagerPreviewPlaying(false);
+      player.volume = Math.max(0, Math.min(1, bgmMixSettingsRef.current.voiceVolume));
+      player.onplay = () => {
+        setVoiceManagerPreviewPlaying(true);
+        startCompanionBgm(player.currentTime || 0);
+      };
+      player.onpause = () => {
+        setVoiceManagerPreviewPlaying(false);
+        stopCompanionBgm(0.1);
+      };
       player.onended = () => {
         setVoiceManagerPreviewPlaying(false);
         setVoiceManagerPreviewTime(0);
+        stopCompanionBgm(0.12);
       };
       player.ontimeupdate = () => setVoiceManagerPreviewTime(player.currentTime);
       player.onloadedmetadata = () => setVoiceManagerPreviewDuration(Number.isFinite(player.duration) ? player.duration : 0);
@@ -2104,6 +2179,24 @@ export function App() {
       return;
     }
     updateReferenceAudioTrim(boundary, String(ratio * durationSeconds));
+  }
+
+  function updateReferenceAudioTrimRange(startRatio: number, endRatio: number) {
+    setReferenceAudioEditor((editor) => {
+      if (!editor || editor.durationSeconds <= 0) {
+        return editor;
+      }
+      const minClip = Math.min(0.1, editor.durationSeconds);
+      const rawStart = clampWaveformRatio(Math.min(startRatio, endRatio), 0) * editor.durationSeconds;
+      const rawEnd = clampWaveformRatio(Math.max(startRatio, endRatio), 1) * editor.durationSeconds;
+      const start = Math.max(0, Math.min(editor.durationSeconds - minClip, rawStart));
+      const end = Math.max(start + minClip, Math.min(editor.durationSeconds, rawEnd));
+      return {
+        ...editor,
+        trimStartSeconds: start,
+        trimEndSeconds: end
+      };
+    });
   }
 
   async function toggleReferenceAudioPreview() {
@@ -5598,6 +5691,7 @@ export function App() {
   }
 
   const stopStageSamplePreview = useCallback(() => {
+    stopCompanionBgm(0.08);
     const player = stageSampleAudioRef.current;
     if (player) {
       player.onplay = null;
@@ -5658,14 +5752,17 @@ export function App() {
         ownsObjectUrl = true;
       }
       const player = new Audio(sourceUrl);
+      player.volume = Math.max(0, Math.min(1, bgmMixSettingsRef.current.voiceVolume));
       stageSampleAudioRef.current = player;
       stageSampleObjectUrlRef.current = ownsObjectUrl ? sourceUrl : null;
       player.onplay = () => {
         setStageSampleLoading(false);
         setStageSamplePlaying(true);
+        startCompanionBgm(0);
       };
       player.onpause = () => {
         setStageSamplePlaying(false);
+        stopCompanionBgm(0.1);
       };
       player.onended = () => {
         stopStageSamplePreview();
@@ -5710,10 +5807,13 @@ export function App() {
     }
     if (audioRef.current.paused) {
       stopStageSamplePreview();
+      audioRef.current.volume = Math.max(0, Math.min(1, bgmMixSettingsRef.current.voiceVolume));
       await audioRef.current.play();
+      startCompanionBgm(audioRef.current.currentTime || 0);
       setIsPlaying(true);
     } else {
       audioRef.current.pause();
+      stopCompanionBgm(0.12);
       setIsPlaying(false);
     }
   }
@@ -5727,6 +5827,115 @@ export function App() {
     const nextTime = Math.max(0, Math.min(durationSeconds, ratio * durationSeconds));
     player.currentTime = nextTime;
     setPlaybackTime(nextTime);
+    if (!player.paused) {
+      startCompanionBgm(nextTime);
+    }
+  }
+
+  const loadSavedBgmClips = useCallback(async () => {
+    try {
+      const clips = await fetchSavedBgmClips();
+      setSavedBgmClips(clips);
+    } catch {
+      // Non-fatal while backend is offline.
+    }
+  }, []);
+
+  function openBgmAuditionModal() {
+    if (audioRef.current && !audioRef.current.paused) {
+      audioRef.current.pause();
+      setIsPlaying(false);
+    }
+    stopStageSamplePreview();
+    stopVoiceManagerPreview();
+    stopCompanionBgm(0);
+    void loadSavedBgmClips();
+    setBgmModalOpen(true);
+  }
+
+  async function onSaveBgmClipToLibrary(payload: {
+    blob: Blob;
+    name: string;
+    sourceName: string;
+    durationSeconds: number;
+    sourceTrimStartSeconds: number;
+    sourceTrimEndSeconds: number;
+  }): Promise<SavedBgmClip> {
+    const saved = await saveBgmClip(payload);
+    setSavedBgmClips((prev) => [saved, ...prev.filter((item) => item.id !== saved.id)]);
+    return saved;
+  }
+
+  async function onLoadSavedBgmClip(clip: SavedBgmClip): Promise<void> {
+    const existing = bgmTracks.find((track) => track.savedClipId === clip.id);
+    if (existing) {
+      setActiveBgmTrackId(existing.id);
+      return;
+    }
+    setLoadingSavedBgmClipId(clip.id);
+    try {
+      const response = await fetch(toBgmAudioUrl(clip.id));
+      if (!response.ok) {
+        throw new Error(`无法读取已保存配乐（HTTP ${response.status}）。`);
+      }
+      const bytes = await response.arrayBuffer();
+      const decoded = await decodeBgmArrayBuffer(bytes, {
+        name: clip.name,
+        fileSizeBytes: clip.file_size_bytes || bytes.byteLength,
+        savedClipId: clip.id,
+        filePath: clip.file_path
+      });
+      setBgmTracks((prev) => [decoded, ...prev]);
+      setActiveBgmTrackId(decoded.id);
+    } finally {
+      setLoadingSavedBgmClipId((current) => (current === clip.id ? null : current));
+    }
+  }
+
+  async function onDeleteSavedBgmClip(clipId: string): Promise<void> {
+    await deleteSavedBgmClip(clipId);
+    setSavedBgmClips((prev) => prev.filter((item) => item.id !== clipId));
+    setBgmTracks((prev) => {
+      const removed = prev.find((track) => track.savedClipId === clipId);
+      const next = prev.filter((track) => track.savedClipId !== clipId);
+      if (removed && activeBgmTrackId === removed.id) {
+        setActiveBgmTrackId(next[0]?.id ?? null);
+      }
+      return next;
+    });
+  }
+
+  async function loadBgmVoiceBuffer(kind: BgmVoiceSourceKind): Promise<AudioBuffer> {
+    if (kind === "generated") {
+      if (!audioUrl) {
+        throw new Error("当前还没有生成好的语音文件。");
+      }
+      const response = await fetch(audioUrl);
+      if (!response.ok) {
+        throw new Error(`无法加载当前生成音频（HTTP ${response.status}）。`);
+      }
+      return decodeAudioBufferFromBytes(await response.arrayBuffer());
+    }
+    if (!hasSelectedVoice || !selectedVoiceReference?.referenceAudio) {
+      throw new Error("当前未选择带参考音频的角色。");
+    }
+    const streamUrl = toVoiceReferenceAudioUrl(selectedVoiceInfo.id, selectedVoiceReference.id, voiceManagerAudioVersion);
+    try {
+      const response = await fetch(streamUrl);
+      if (response.ok) {
+        return decodeAudioBufferFromBytes(await response.arrayBuffer());
+      }
+    } catch {
+      // Fall back to Electron file bridge below.
+    }
+    const readAudio = selectedVoiceReference.referenceAudioManaged
+      ? window.desktopFiles?.readManagedReferenceAudio
+      : window.desktopFiles?.readSelectedAudio;
+    if (!readAudio) {
+      throw new Error("无法读取当前角色的参考样音。");
+    }
+    const audioBytes = await readAudio(selectedVoiceReference.referenceAudio);
+    return decodeAudioBufferFromBytes(new Uint8Array(audioBytes).buffer);
   }
 
   function onImportText(event: ChangeEvent<HTMLInputElement>) {
@@ -6052,6 +6261,9 @@ export function App() {
               break;
             case "settings":
               void closeSettings();
+              break;
+            case "bgm-audition":
+              setBgmModalOpen(false);
               break;
             case "sampler":
               void onSamplerCancel();
@@ -8021,21 +8233,37 @@ export function App() {
                 </>
               )}
             </div>
-            <button
-              type="button"
-              className={resultSavedToVoiceLibrary ? "voiceSaveButton saved" : "voiceSaveButton"}
-              disabled={!result || voiceSaving || resultSavedToVoiceLibrary}
-              onClick={openResultVoiceSaveDialog}
-            >
-              {voiceSaving ? <Loader2 className="spin" size={16} /> : resultSavedToVoiceLibrary ? <CheckCircle2 size={16} strokeWidth={1.9} /> : <Save size={16} strokeWidth={1.9} />}
-              <span>{voiceSaving ? "加入中" : resultSavedToVoiceLibrary ? "已加入" : "加入音色库"}</span>
-            </button>
+            <div className="playerActionsGroup">
+              <button
+                type="button"
+                className={activeBgmTrack && bgmMixSettings.enabled ? "playerBgmButton active" : "playerBgmButton"}
+                title={activeBgmTrack ? `配乐试听台：${activeBgmTrack.name}（${bgmMixSettings.enabled ? "同步配乐已开" : "同步配乐已关"}）` : "导入背景音乐（BGM），试听音色加配乐效果"}
+                onClick={openBgmAuditionModal}
+              >
+                <Music size={15} strokeWidth={1.9} />
+                <span>配乐</span>
+                {activeBgmTrack && bgmMixSettings.enabled && <i className="playerBgmLed" aria-hidden="true" />}
+              </button>
+              <button
+                type="button"
+                className={resultSavedToVoiceLibrary ? "voiceSaveButton saved" : "voiceSaveButton"}
+                disabled={!result || voiceSaving || resultSavedToVoiceLibrary}
+                onClick={openResultVoiceSaveDialog}
+              >
+                {voiceSaving ? <Loader2 className="spin" size={16} /> : resultSavedToVoiceLibrary ? <CheckCircle2 size={16} strokeWidth={1.9} /> : <Save size={16} strokeWidth={1.9} />}
+                <span>{voiceSaving ? "加入中" : resultSavedToVoiceLibrary ? "已加入" : "加入音色库"}</span>
+              </button>
+            </div>
             <audio
               ref={audioRef}
               src={audioUrl}
               onLoadedMetadata={(event) => setPlaybackDuration(event.currentTarget.duration || result?.duration_seconds || 0)}
               onTimeUpdate={(event) => setPlaybackTime(event.currentTarget.currentTime)}
-              onEnded={() => setIsPlaying(false)}
+              onPause={() => stopCompanionBgm(0.12)}
+              onEnded={() => {
+                setIsPlaying(false);
+                stopCompanionBgm(0.18);
+              }}
             />
           </section>}
             </>
@@ -8945,13 +9173,16 @@ export function App() {
                   peaks={referenceAudioWaveformPeaks}
                   status={referenceAudioWaveformStatus}
                   theme={theme}
+                  durationSeconds={referenceAudioEditor.durationSeconds}
                   progressRatio={referenceAudioEditor.durationSeconds > 0 ? referenceAudioPreviewTime / referenceAudioEditor.durationSeconds : 0}
                   selectionStartRatio={referenceAudioEditor.durationSeconds > 0 ? referenceAudioEditor.trimStartSeconds / referenceAudioEditor.durationSeconds : 0}
                   selectionEndRatio={referenceAudioEditor.durationSeconds > 0 ? referenceAudioEditor.trimEndSeconds / referenceAudioEditor.durationSeconds : 1}
                   editableSelection
                   onSeekRatio={seekReferenceAudioPreview}
                   onSelectionChange={updateReferenceAudioTrimRatio}
-                  ariaLabel="参考音频真实波形，可拖动两端选区或点击试听位置"
+                  onSelectionMove={updateReferenceAudioTrimRange}
+                  onSelectionRangeChange={updateReferenceAudioTrimRange}
+                  ariaLabel="参考音频真实波形，直接鼠标拖拽框选范围，滚轮缩放，点击定位试听"
                 />
                 <div className="referenceAudioTrimControls">
                   <label className="settingsField">
@@ -9605,7 +9836,7 @@ export function App() {
                         <div className="samplerClipEditorHeading">
                           <div>
                             <strong>音频波形选区</strong>
-                            <span>拖动两端调范围，拖动选区平移，点击定位试听</span>
+                            <span>鼠标直接框选范围，滚轮缩放，拖动顶条平移，点击定位试听</span>
                           </div>
                           <span className="samplerClipSelectionLength">
                             {samplerVideoDuration > 0 ? `选中 ${formatSamplerClipSeconds(samplerSelectionEndSeconds - samplerSelectionStartSeconds)} 秒` : "读取时长中"}
@@ -9616,6 +9847,7 @@ export function App() {
                           peaks={samplerVideoWaveformPeaks}
                           status={samplerVideoWaveformStatus}
                           theme={theme}
+                          durationSeconds={samplerVideoDuration}
                           progressRatio={samplerVideoDuration > 0 ? samplerVideoCurrentTime / samplerVideoDuration : 0}
                           selectionStartRatio={samplerVideoDuration > 0 ? samplerSelectionStartSeconds / samplerVideoDuration : 0}
                           selectionEndRatio={samplerVideoDuration > 0 ? samplerSelectionEndSeconds / samplerVideoDuration : 1}
@@ -9623,7 +9855,8 @@ export function App() {
                           onSeekRatio={seekSamplerVideoPreview}
                           onSelectionChange={updateSamplerVideoSelection}
                           onSelectionMove={moveSamplerVideoSelection}
-                          ariaLabel="B 站视频真实音频波形；拖动两端调整范围，拖动选区整体移动，点击波形定位并试听"
+                          onSelectionRangeChange={moveSamplerVideoSelection}
+                          ariaLabel="B 站视频真实音频波形；鼠标直接拖拽框选范围，滚轮缩放，点击波形定位并试听"
                         />
                         {samplerVideoDuration > 0 && (
                           <div className="samplerClipRangeReadout" aria-live="polite">
@@ -9728,6 +9961,49 @@ export function App() {
             </footer>
           </section>
         </div>
+      )}
+
+      {bgmModalOpen && (
+        <BgmAuditionModal
+          open={bgmModalOpen}
+          theme={theme}
+          tracks={bgmTracks}
+          activeTrackId={activeBgmTrack?.id ?? null}
+          savedClips={savedBgmClips}
+          loadingSavedClipId={loadingSavedBgmClipId}
+          mixSettings={bgmMixSettings}
+          hasGeneratedAudio={Boolean(result && audioUrl)}
+          generatedAudioLabel={result ? `${resultModelName || selectedModelInfo?.display_name || result.model}（${formatDuration(playbackDuration || result.duration_seconds)}）` : ""}
+          hasVoiceSample={Boolean(hasSelectedVoice && selectedVoiceReference?.referenceAudio)}
+          voiceSampleLabel={hasSelectedVoice ? selectedVoiceInfo.name : ""}
+          loadVoiceBuffer={loadBgmVoiceBuffer}
+          onAddTrack={(track) => {
+            setBgmTracks((prev) => [track, ...prev]);
+            setActiveBgmTrackId(track.id);
+          }}
+          onSelectTrack={(trackId) => setActiveBgmTrackId(trackId)}
+          onRemoveTrack={(trackId) => {
+            setBgmTracks((prev) => {
+              const next = prev.filter((item) => item.id !== trackId);
+              if (activeBgmTrackId === trackId) {
+                setActiveBgmTrackId(next[0]?.id ?? null);
+              }
+              return next;
+            });
+          }}
+          onUpdateTrackTrim={(trackId, startSeconds, endSeconds) => {
+            setBgmTracks((prev) => prev.map((item) => (
+              item.id === trackId
+                ? { ...item, trimStartSeconds: startSeconds, trimEndSeconds: endSeconds }
+                : item
+            )));
+          }}
+          onSaveClipToLibrary={onSaveBgmClipToLibrary}
+          onLoadSavedClip={onLoadSavedBgmClip}
+          onDeleteSavedClip={onDeleteSavedBgmClip}
+          onChangeMixSettings={setBgmMixSettings}
+          onClose={() => setBgmModalOpen(false)}
+        />
       )}
 
       {settingsOpen && (

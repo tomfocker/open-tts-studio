@@ -73,7 +73,8 @@ import type {
   ProvisionCategory,
   ProvisionEnvironment,
   ProvisionJob,
-  ProvisionJobRequest
+  ProvisionJobRequest,
+  SavedBgmClip
 } from "./types";
 
 declare global {
@@ -1401,5 +1402,51 @@ export function cancelModelProvision(jobId: string): Promise<ProvisionJob> {
 export function retryModelProvision(jobId: string): Promise<ProvisionJob> {
   return provisionJson(`/v1/model-provisioning/jobs/${encodeURIComponent(jobId)}/retry`, {
     method: "POST"
+  });
+}
+
+export function toBgmAudioUrl(clipId: string): string {
+  return `${getApiBase()}/v1/bgm/${encodeURIComponent(clipId)}/audio`;
+}
+
+export async function fetchSavedBgmClips(): Promise<SavedBgmClip[]> {
+  const payload = await provisionJson<{ clips: SavedBgmClip[] }>("/v1/bgm");
+  return Array.isArray(payload?.clips) ? payload.clips : [];
+}
+
+export async function saveBgmClip(payload: {
+  blob: Blob;
+  name: string;
+  sourceName?: string;
+  durationSeconds?: number;
+  sourceTrimStartSeconds?: number;
+  sourceTrimEndSeconds?: number;
+}): Promise<SavedBgmClip> {
+  const form = new FormData();
+  const safeFileName = `${payload.name.replace(/[<>:"/\\|?*]/g, "_").slice(0, 48) || "bgm-clip"}.wav`;
+  form.set("file", payload.blob, safeFileName);
+  form.set("name", payload.name.trim());
+  if (payload.sourceName) form.set("source_name", payload.sourceName);
+  if (payload.durationSeconds !== undefined) form.set("duration_seconds", String(payload.durationSeconds));
+  if (payload.sourceTrimStartSeconds !== undefined) {
+    form.set("source_trim_start_seconds", String(payload.sourceTrimStartSeconds));
+  }
+  if (payload.sourceTrimEndSeconds !== undefined) {
+    form.set("source_trim_end_seconds", String(payload.sourceTrimEndSeconds));
+  }
+  return provisionJson<SavedBgmClip>("/v1/bgm", { method: "POST", body: form }, 60_000);
+}
+
+export function renameSavedBgmClip(clipId: string, name: string): Promise<SavedBgmClip> {
+  return provisionJson<SavedBgmClip>(`/v1/bgm/${encodeURIComponent(clipId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: name.trim() })
+  });
+}
+
+export function deleteSavedBgmClip(clipId: string): Promise<{ deleted: boolean; id: string }> {
+  return provisionJson<{ deleted: boolean; id: string }>(`/v1/bgm/${encodeURIComponent(clipId)}`, {
+    method: "DELETE"
   });
 }

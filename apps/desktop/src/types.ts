@@ -1420,3 +1420,16 @@ export type ProvisionJob = {
   completed_at?: string | null;
   retry_of?: string | null;
 };
+
+export type SavedBgmClip = {
+  id: string;
+  name: string;
+  source_name: string;
+  file_path: string;
+  audio_url: string;
+  duration_seconds: number;
+  file_size_bytes: number;
+  source_trim_start_seconds?: number | null;
+  source_trim_end_seconds?: number | null;
+  created_at: string;
+};

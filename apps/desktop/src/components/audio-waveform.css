@@ -1,0 +1,240 @@
+/* ============================================================================
+   AudioWaveform — 统一高精度波形选区、缩放与缩略导航样式
+   ============================================================================ */
+
+.audioWaveformEditor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  height: auto !important;
+  margin-bottom: 10px;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+  cursor: default !important;
+}
+
+.audioWaveformToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 4px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--line, rgba(109, 130, 149, 0.2));
+  background: var(--surface-well, rgba(226, 234, 244, 0.55));
+}
+
+:root[data-theme="dark"] .audioWaveformToolbar {
+  background: rgba(16, 22, 34, 0.72);
+  border-color: rgba(148, 163, 184, 0.16);
+}
+
+.audioWaveformZoomGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.audioWaveformToolBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid var(--line, rgba(109, 130, 149, 0.22));
+  background: var(--panel-strong, rgba(255, 255, 255, 0.85));
+  color: var(--text, #1f2d3d);
+  font-size: 11px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+
+.audioWaveformToolBtn.iconOnly {
+  width: 24px;
+  padding: 0;
+}
+
+.audioWaveformToolBtn:hover:not(:disabled) {
+  border-color: var(--accent-border, rgba(79, 124, 255, 0.45));
+  background: var(--accent-soft, rgba(79, 124, 255, 0.12));
+  color: var(--accent-dark, #2558d9);
+}
+
+.audioWaveformToolBtn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+:root[data-theme="dark"] .audioWaveformToolBtn {
+  background: rgba(28, 37, 54, 0.85);
+  border-color: rgba(148, 163, 184, 0.2);
+  color: #e2e8f0;
+}
+
+:root[data-theme="dark"] .audioWaveformToolBtn:hover:not(:disabled) {
+  background: rgba(79, 124, 255, 0.2);
+  border-color: rgba(129, 161, 255, 0.45);
+  color: #dbeafe;
+}
+
+.audioWaveformToolbar .audioWaveformZoomSlider {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  width: 82px;
+  height: 4px !important;
+  margin: 0 3px;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  background: color-mix(in srgb, var(--line, #94a3b8) 70%, transparent) !important;
+  box-shadow: none !important;
+  accent-color: var(--accent, #4f7cff);
+  cursor: pointer;
+}
+
+.audioWaveformToolbar .audioWaveformZoomSlider::-webkit-slider-thumb {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  width: 13px !important;
+  height: 13px !important;
+  border-radius: 999px !important;
+  border: 2px solid #ffffff !important;
+  background: var(--accent, #4f7cff) !important;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.28) !important;
+  cursor: pointer;
+}
+
+.audioWaveformZoomBadge {
+  min-width: 38px;
+  text-align: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-dark, #2558d9);
+  background: var(--accent-soft, rgba(79, 124, 255, 0.12));
+}
+
+:root[data-theme="dark"] .audioWaveformZoomBadge {
+  color: #bfdbfe;
+  background: rgba(79, 124, 255, 0.2);
+}
+
+.audioWaveformToolbarRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.audioWaveformHint {
+  font-size: 11px;
+  color: var(--text-muted, #64748b);
+  white-space: nowrap;
+}
+
+.audioWaveformEditor .audioWaveform {
+  height: 122px;
+  margin: 0;
+  touch-action: none;
+  user-select: none;
+}
+
+.audioWaveformEditor.compact .audioWaveform {
+  height: 108px;
+}
+
+.audioWaveform.cursor-crosshair {
+  cursor: crosshair;
+}
+
+.audioWaveform.cursor-ew-resize {
+  cursor: ew-resize;
+}
+
+.audioWaveform.cursor-grab {
+  cursor: grab;
+}
+
+.audioWaveform.cursor-grabbing {
+  cursor: grabbing;
+}
+
+/* 底部缩略总览导航条（放大时显示） */
+.audioWaveformMinimap {
+  position: relative;
+  width: 100%;
+  height: 22px;
+  border-radius: 7px;
+  border: 1px solid var(--line, rgba(109, 130, 149, 0.22));
+  background: var(--surface-well, rgba(226, 234, 244, 0.65));
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+:root[data-theme="dark"] .audioWaveformMinimap {
+  background: rgba(14, 20, 32, 0.8);
+  border-color: rgba(148, 163, 184, 0.18);
+}
+
+.audioWaveformMinimap canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.audioWaveformMinimapSelection {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent, #4f7cff) 34%, transparent);
+  pointer-events: none;
+}
+
+.audioWaveformMinimapViewport {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  min-width: 18px;
+  border-radius: 5px;
+  border: 1.5px solid var(--accent, #4f7cff);
+  background: color-mix(in srgb, var(--accent, #4f7cff) 16%, rgba(255, 255, 255, 0.35));
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.16);
+  cursor: grab;
+}
+
+.audioWaveformMinimapViewport:active {
+  cursor: grabbing;
+  background: color-mix(in srgb, var(--accent, #4f7cff) 24%, rgba(255, 255, 255, 0.4));
+}
+
+:root[data-theme="dark"] .audioWaveformMinimapViewport {
+  background: color-mix(in srgb, var(--accent, #4f7cff) 24%, rgba(15, 23, 42, 0.45));
+}
+
+@media (max-width: 640px) {
+  .audioWaveformHint {
+    display: none;
+  }
+
+  .audioWaveformZoomSlider {
+    width: 64px;
+  }
+}
