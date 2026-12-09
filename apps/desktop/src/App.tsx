@@ -26,6 +26,7 @@ import {
   Info,
   Pause,
   Palette,
+  Pencil,
   Play,
   Plus,
   RefreshCw,
@@ -332,6 +333,17 @@ import {
   workerDetailText,
   workerReleaseText
 } from "./utils/app-helpers";
+
+function formatReadableReferenceFileName(path?: string | null): string | null {
+  if (!path) return null;
+  const base = getFileBaseName(path).trim();
+  if (!base) return null;
+  const stem = base.replace(/\.[^.]+$/, "");
+  if (/^[0-9a-f]{20,}$/i.test(stem) || /^[0-9a-f-]{32,}$/i.test(stem)) {
+    return null;
+  }
+  return base;
+}
 
 export function App() {
   const [theme, setTheme] = useState<AppTheme>(readAppTheme);
@@ -4115,10 +4127,10 @@ export function App() {
     }
   }
 
-  function openSettings() {
+  function openSettings(initialSection: SettingsSection = "common") {
     setSettingsDraft(createSettingsDraft(appSettings));
     settingsNavigationTargetRef.current = null;
-    setSettingsSection("common");
+    setSettingsSection(initialSection);
     void loadStorageInfo();
     void loadAppSettings();
     void loadGlobalLlmSettings();
@@ -6599,7 +6611,7 @@ export function App() {
             <small>
               {projectProgress
                 ? `${batchProjectStatusLabel(editingBatchProject?.status ?? "draft")} · ${projectProgress.completed}/${projectProgress.total} 完成${projectProgress.failed ? ` · ${projectProgress.failed} 失败` : ""}`
-                : "导入文本后按片段串行生成，确保显存和音色保持稳定。"}
+                : "按片段串行生成，避免显存争抢。"}
             </small>
           </div>
           <div className="batchWorkspaceHeaderActions">
@@ -6667,7 +6679,7 @@ export function App() {
               <div className="batchWorkspaceSectionTitle">
                 <FileText size={16} strokeWidth={1.9} />
                 <span>文本片段</span>
-                <small>每段单独生成，可安全停止并从断点继续</small>
+                <small>分段生成，支持断点续传</small>
               </div>
               <div className="batchProjectImportRow">
                 <button type="button" className="pathPickButton" disabled={projectLocked} onClick={() => batchFileInputRef.current?.click()}>
@@ -6684,7 +6696,7 @@ export function App() {
               {batchProjectSegments.length === 0 ? (
                 <div className="batchProjectEmpty">
                   <FileText size={20} strokeWidth={1.8} />
-                  <strong>导入文本或字幕开始项目</strong>
+                  <strong>暂无片段</strong>
                   <span>TXT 按行/段落分段，SRT/VTT 会自动去除时间轴。</span>
                 </div>
               ) : (
@@ -6722,8 +6734,7 @@ export function App() {
             {batchProjects.length === 0 ? (
               <div className="batchProjectEmpty compact">
                 <Library size={19} strokeWidth={1.8} />
-                <strong>尚无已保存的批量项目</strong>
-                <span>保存草稿后，可在此追踪进度并从断点继续。</span>
+                <strong>暂无批量项目</strong>
               </div>
             ) : (
               <div className="batchProjectList batchWorkspaceProjectList">
@@ -6849,7 +6860,7 @@ export function App() {
             <span className="assetCenterHeadingIcon"><Library size={21} strokeWidth={1.9} /></span>
             <div>
               <h1>成果中心</h1>
-              <p>集中试听与管理已生成的音频、字幕与媒体文件 · 清理任务记录不影响这里的文件</p>
+              <p>清理任务记录不会影响此处文件</p>
             </div>
           </div>
           <div className="assetCenterHeaderActions">
@@ -6963,7 +6974,7 @@ export function App() {
               {audioLibraryLoading && taskCenterResults.length === 0 ? (
                 <div className="assetCenterLoading" aria-label="正在读取成果"><span /><span /><span /></div>
               ) : visibleTaskCenterResults.length === 0 ? (
-                <div className="assetCenterEmpty"><Library size={26} strokeWidth={1.7} /><strong>{taskCenterResults.length === 0 ? "还没有可管理的成果" : "没有符合筛选条件的成果"}</strong><span>{taskCenterResults.length === 0 ? "语音生成、转写、增强或取样完成后，文件会自动汇集到这里。" : "尝试更换类型、来源或关键词。"}</span></div>
+                <div className="assetCenterEmpty"><Library size={26} strokeWidth={1.7} /><strong>{taskCenterResults.length === 0 ? "暂无成果" : "无匹配结果"}</strong><span>{taskCenterResults.length === 0 ? "生成、转写或取样后的文件会保存在此" : "可调整筛选条件或关键词"}</span></div>
               ) : visibleTaskCenterResultGroups.map((group) => {
                 const collapsed = collapsedResultDateGroups.has(group.key);
                 return (
@@ -7046,7 +7057,7 @@ export function App() {
                           <span>{assetCenterPlayingId === selected.id ? "暂停试听" : "软件内试听"}</span>
                         </button>
                         <span className="assetInspectorAudioHint">
-                          {selected.duration_seconds ? formatDuration(selected.duration_seconds) : selected.size_bytes ? formatAssetSize(selected.size_bytes) : "支持直接拖拽进度试听"}
+                          {selected.duration_seconds ? formatDuration(selected.duration_seconds) : selected.size_bytes ? formatAssetSize(selected.size_bytes) : ""}
                         </span>
                       </div>
                       <audio
@@ -7076,7 +7087,7 @@ export function App() {
                   ) : selectedIsVideo && selected.url && selected.exists ? (
                     <video key={selected.id} controls preload="metadata" src={resolveTaskResultUrl(selected.url)} />
                   ) : (
-                    <div className="assetInspectorPreviewEmpty">{taskResultIcon(selected.kind)}<span>{selected.exists ? "可预览下方文本内容，或直接复制、导出文件。" : "原始文件已不存在。"}</span></div>
+                    <div className="assetInspectorPreviewEmpty">{taskResultIcon(selected.kind)}<span>{selected.exists ? "文本结果见下方" : "原始文件已不存在"}</span></div>
                   )}
                 </div>
                 {selected.text && <p className="assetInspectorText">{selected.text}</p>}
@@ -7106,7 +7117,7 @@ export function App() {
                   {(!selected.summary_only && (selected.asset || selected.bilibili_history_id || ["transcript", "subtitle", "alignment"].includes(selected.kind))) && <button type="button" className="secondaryAction assetInspectorDelete" disabled={taskCenterAction !== null} onClick={() => void onDeleteTaskResult(selected)}><Trash2 size={16} strokeWidth={1.9} /><span>{selected.asset ? "删除文件" : "移除记录"}</span></button>}
                 </div>
               </>
-            ) : <div className="assetInspectorEmpty"><Library size={28} strokeWidth={1.7} /><strong>选择一项成果</strong><span>在左侧列表中选择文件，即可查看预览、来源和管理操作。</span></div>}
+            ) : <div className="assetInspectorEmpty"><Library size={28} strokeWidth={1.7} /><strong>未选择文件</strong></div>}
           </aside>
         </div>
       </section>
@@ -7279,7 +7290,7 @@ export function App() {
                 <Sun className="themeToggleSun" size={17} strokeWidth={1.9} />
               </span>
             </button>
-            <button className="toolButton" type="button" title="设置" aria-label="设置" onClick={openSettings}>
+            <button className="toolButton" type="button" title="设置" aria-label="设置" onClick={() => openSettings()}>
               <Settings size={17} strokeWidth={1.9} />
             </button>
             <button className="toolButton monitorToolButton" type="button" title="系统监控" aria-label="系统监控" onClick={() => setMonitorPanelOpen(true)}>
@@ -7451,8 +7462,8 @@ export function App() {
             ) : (
               <div className="voiceEmptyState compactVoiceEmpty">
                 <Mic2 size={20} strokeWidth={1.9} />
-                <strong>还没有可用音色</strong>
-                <span>从“导入”添加本地参考音频或 B 站取样。</span>
+                <strong>暂无音色</strong>
+                <span>点击上方「导入」添加音频</span>
               </div>
             )}
             <div className="leftVoiceFooter">
@@ -7943,7 +7954,7 @@ export function App() {
                     event.currentTarget.blur();
                   }
                 }}
-                placeholder="输入配音文案（点击此处自动展开大编辑区，Ctrl+Enter 直接生成）"
+                placeholder="输入配音文案（Ctrl+Enter 生成）"
                 aria-label="目标文本"
                 aria-keyshortcuts="Control+Enter"
               />
@@ -8007,7 +8018,6 @@ export function App() {
               ) : (
                 <>
                   <strong>暂无音频</strong>
-                  <span>生成完成后会出现在这里</span>
                 </>
               )}
             </div>
@@ -8044,21 +8054,31 @@ export function App() {
                   void loadDoubaoState();
                 }} requestConfirmation={requestConfirmation} />
               ) : activeWorkspace === "transcription" ? (
-                <TranscriptionWorkspace onClose={() => selectWorkspace("creation")} />
+                <TranscriptionWorkspace
+                  onClose={() => selectWorkspace("creation")}
+                  onOpenToolSettings={() => openSettings("tools")}
+                />
               ) : activeWorkspace === "sampler" ? (
                 <MediaSamplerWorkspace
                   onClose={() => selectWorkspace("creation")}
+                  onOpenToolSettings={() => openSettings("tools")}
                   existingVoices={visibleManagedVoices
                     .filter((voice) => !voice.modelBinding)
                     .map((voice) => ({ id: voice.id, name: voice.name, referenceCount: voice.references.length }))}
                   onCreateVoiceFromSample={onMediaSamplerCreateVoice}
                 />
               ) : activeWorkspace === "enhancement" ? (
-                <EnhancementWorkspace onClose={() => selectWorkspace("creation")} />
+                <EnhancementWorkspace
+                  onClose={() => selectWorkspace("creation")}
+                  onOpenToolSettings={() => openSettings("tools")}
+                />
               ) : activeWorkspace === "assets" ? (
                 renderAssetCenterWorkspace()
               ) : (
-                <SeparationWorkspace onClose={() => selectWorkspace("creation")} />
+                <SeparationWorkspace
+                  onClose={() => selectWorkspace("creation")}
+                  onOpenToolSettings={() => openSettings("tools")}
+                />
               )}
             </section>
           )}
@@ -8085,7 +8105,6 @@ export function App() {
             <header className="monitorDrawerHeader">
               <div>
                 <strong>运行与系统监控</strong>
-                <span>模型、硬件资源和当前任务状态</span>
               </div>
           <button type="button" className="modalClose" title="关闭系统监控" aria-label="关闭系统监控" onClick={() => setMonitorPanelOpen(false)}>
                 <X size={18} strokeWidth={2} />
@@ -8114,7 +8133,6 @@ export function App() {
             <header className="settingsHeader">
               <div>
                 <strong>保存到角色音色库</strong>
-                <span>选择新建角色，或作为参考片段加入已有角色</span>
               </div>
           <button type="button" className="modalClose" title="取消保存" aria-label="取消保存" disabled={voiceSaving} onClick={closeVoiceLibrarySaveDialog}>
                 <X size={18} strokeWidth={2} />
@@ -8195,7 +8213,6 @@ export function App() {
                       onChange={(event) => setResultVoiceSaveName(event.target.value)}
                     />
                   </label>
-                  <p className="resultVoiceSaveNotice">将以这条生成音频创建一个新的角色，之后仍可继续添加更多参考片段。</p>
                 </section>
               )}
 
@@ -8230,9 +8247,9 @@ export function App() {
         <div className="settingsOverlay voiceManagerOverlay" role="dialog" aria-modal="true" aria-label="角色音色库">
           <section className="settingsDialog voiceManagerDialog">
             <header className="settingsHeader voiceManagerHeader">
-              <div>
+              <div className="voiceManagerHeaderTitle">
                 <strong>角色音色库</strong>
-                <span>管理角色、头像和参考片段</span>
+                <span className="voiceCountBadge">{visibleManagedVoices.length}</span>
               </div>
               <button type="button" className="modalClose" title="关闭角色音色库" aria-label="关闭角色音色库" onClick={closeVoiceManager}>
                 <X size={18} strokeWidth={2} />
@@ -8243,18 +8260,11 @@ export function App() {
                 <div className="voiceManagerEmpty">
                   <Library size={24} strokeWidth={1.7} />
                   <strong>还没有已保存的角色</strong>
-                  <span>可以从左侧导入参考音频、B 站取样，或把生成结果加入音色库。</span>
+                  <span>可从左侧导入参考音频、B 站取样，或将生成结果加入音色库。</span>
                 </div>
               ) : (
                 <div className="voiceManagerLayout">
                   <aside className="voiceManagerList" aria-label="角色列表">
-                    <div className="voiceManagerListHeader">
-                      <div>
-                        <strong>角色档案</strong>
-                        <small>选择一个角色开始管理</small>
-                      </div>
-                      <span>{visibleManagedVoices.length}</span>
-                    </div>
                     <div className="voiceManagerSearch">
                       <Search size={15} strokeWidth={1.9} />
                       <input value={voiceManagerQuery} onChange={(event) => setVoiceManagerQuery(event.target.value)} placeholder="搜索角色或片段" aria-label="搜索角色或片段" />
@@ -8272,12 +8282,12 @@ export function App() {
                     </div>
                     <div className="voiceManagerQuickFilters" role="group" aria-label="角色筛选">
                       <button type="button" className={voiceManagerFilter === "all" ? "active" : ""} aria-pressed={voiceManagerFilter === "all"} onClick={() => setVoiceManagerFilter("all")}>
-                        <Library size={14} strokeWidth={1.9} />
+                        <Library size={13} strokeWidth={1.9} />
                         <span>全部</span>
                         <em>{visibleManagedVoices.length}</em>
                       </button>
                       <button type="button" className={voiceManagerFilter === "favorites" ? "active" : ""} aria-pressed={voiceManagerFilter === "favorites"} onClick={() => setVoiceManagerFilter("favorites")}>
-                        <Star size={14} strokeWidth={1.9} />
+                        <Star size={13} strokeWidth={1.9} />
                         <span>收藏</span>
                         <em>{visibleFavoriteVoiceCount}</em>
                       </button>
@@ -8294,34 +8304,108 @@ export function App() {
                           <span className="voiceAvatar hasImage" style={{ "--avatar-bg": voice.background, ...voiceAvatarStyle(voice, voiceAvatars) } as CSSProperties} aria-hidden="true" />
                           <span className="voiceManagerListCopy">
                             <strong>{voice.name}</strong>
-                            <small>{voice.modelBinding ? "模型专属权重" : `${voice.references.length} 个参考片段`}</small>
+                            <small>{voice.modelBinding ? "专属权重" : `${voice.references.length} 片段`}</small>
                           </span>
                           {voice.id === managedVoice?.id && <CheckCircle2 className="voiceManagerListCheck" size={15} strokeWidth={2.1} />}
                         </button>
                       ))}
-                      {filteredManagedVoices.length === 0 && <div className="voiceManagerListNoResults"><Search size={18} strokeWidth={1.7} /><span>{voiceManagerFilter === "favorites" ? "还没有收藏的角色" : "没有匹配的角色"}</span><small>{voiceManagerFilter === "favorites" ? "在角色详情中点击“收藏”，下次可快速找到它。" : "试试角色名或参考片段名称。"}</small></div>}
-                    </div>
-                    <div className="voiceManagerListFooter">
-                      <span>头像与角色卡片会同步更新</span>
+                      {filteredManagedVoices.length === 0 && (
+                        <div className="voiceManagerListNoResults">
+                          <Search size={18} strokeWidth={1.7} />
+                          <span>{voiceManagerFilter === "favorites" ? "还没有收藏的角色" : "没有匹配的角色"}</span>
+                        </div>
+                      )}
                     </div>
                   </aside>
 
-                  {managedVoice && (
+                  {managedVoice && (() => {
+                    const roleNameDirty = voiceManagerDraft.name.trim() !== managedVoice.name && voiceManagerDraft.name.trim().length > 0;
+                    const toggleAvatarPicker = () => {
+                      setAvatarPickerOpen((open) => {
+                        if (!open && managedVoice) {
+                          const saved = voiceAvatars[managedVoice.id];
+                          setAvatarPickerPackId(saved?.kind === "pack" ? (saved.packId ?? "studio") : "studio");
+                        }
+                        return !open;
+                      });
+                    };
+                    const inspectorFileName = formatReadableReferenceFileName(managedReference?.referenceAudio);
+                    return (
                     <section className="voiceManagerDetail">
                       <div className="voiceManagerRoleHeading">
                         <div className="voiceManagerRoleIdentity">
-                          <span className="voiceAvatar voiceAvatarRole hasImage" style={{ "--avatar-bg": managedVoice.background, ...voiceAvatarStyle(managedVoice, voiceAvatars) } as CSSProperties} aria-hidden="true" />
-                          <div className="voiceManagerRoleIdentityLine">
-                            <span className="voiceManagerOverline">当前角色</span>
-                            <strong>{managedVoice.name}</strong>
-                            <span className="voiceManagerRoleMeta">· {managedVoice.modelBinding ? "模型专属权重" : `${managedVoice.references.length} 个参考片段`}</span>
+                          <button
+                            type="button"
+                            className={avatarPickerOpen ? "voiceAvatarTrigger active" : "voiceAvatarTrigger"}
+                            title={avatarPickerOpen ? "收起头像选择" : "点击更换角色头像"}
+                            aria-label={avatarPickerOpen ? "收起头像选择" : "更换角色头像"}
+                            aria-expanded={avatarPickerOpen}
+                            onClick={toggleAvatarPicker}
+                          >
+                            <span className="voiceAvatar voiceAvatarRole hasImage" style={{ "--avatar-bg": managedVoice.background, ...voiceAvatarStyle(managedVoice, voiceAvatars) } as CSSProperties} aria-hidden="true" />
+                            <span className="voiceAvatarTriggerBadge" aria-hidden="true">
+                              <Palette size={11} strokeWidth={2.2} />
+                            </span>
+                          </button>
+
+                          <div className="voiceManagerRoleNameBlock">
+                            <div className="voiceRoleNameRow">
+                              <div className={roleNameDirty ? "voiceRoleNameInputWrap dirty" : "voiceRoleNameInputWrap"}>
+                                <input
+                                  type="text"
+                                  className="voiceRoleNameInput"
+                                  value={voiceManagerDraft.name}
+                                  disabled={voiceManagerAction !== null}
+                                  placeholder="输入角色名称"
+                                  aria-label="角色名称"
+                                  title="点击直接修改角色名称，按 Enter 保存"
+                                  onChange={(event) => setVoiceManagerDraft((draft) => ({ ...draft, name: event.target.value }))}
+                                  onKeyDown={(event) => {
+                                    if (event.key === "Enter" && voiceManagerDraft.name.trim() && voiceManagerDirty) {
+                                      event.preventDefault();
+                                      void onSaveVoiceManagerDetails();
+                                    } else if (event.key === "Escape") {
+                                      event.preventDefault();
+                                      setVoiceManagerDraft((draft) => ({ ...draft, name: managedVoice.name }));
+                                      event.currentTarget.blur();
+                                    }
+                                  }}
+                                />
+                                <Pencil className="voiceRoleNamePencil" size={13} strokeWidth={2} aria-hidden="true" />
+                              </div>
+                              {roleNameDirty && (
+                                <button
+                                  type="button"
+                                  className="primaryAction voiceRoleRenameConfirm"
+                                  disabled={voiceManagerAction !== null}
+                                  onClick={() => void onSaveVoiceManagerDetails()}
+                                >
+                                  {voiceManagerAction === "save" ? <Loader2 className="spin" size={13} /> : <CheckCircle2 size={13} strokeWidth={2.2} />}
+                                  <span>保存改名</span>
+                                </button>
+                              )}
+                            </div>
+                            <div className="voiceRoleSubMeta">
+                              <span className={managedVoice.activeReferenceId ? "voiceRoleStatusPill ready" : "voiceRoleStatusPill"}>
+                                <i aria-hidden="true" />
+                                {managedVoice.modelBinding ? "模型专属权重" : managedVoice.activeReferenceId ? "就绪" : "待添加片段"}
+                              </span>
+                              {!managedVoice.modelBinding && (
+                                <span className="voiceManagerRoleMeta">{managedVoice.references.length} 个参考片段</span>
+                              )}
+                              <button
+                                type="button"
+                                className="voiceInlineAvatarLink"
+                                onClick={toggleAvatarPicker}
+                              >
+                                <Palette size={12} strokeWidth={2} />
+                                <span>{avatarPickerOpen ? "收起头像" : "更换头像"}</span>
+                              </button>
+                            </div>
                           </div>
                         </div>
+
                         <div className="voiceManagerRoleActions">
-                          <span className={managedVoice.activeReferenceId ? "voiceManagerActiveState" : "voiceManagerActiveState muted"}>
-                            <span className="voiceManagerActiveDot" />
-                            {managedVoice.activeReferenceId ? "已连接生成" : "等待参考片段"}
-                          </span>
                           <button
                             className="secondaryAction voiceUseNowButton"
                             type="button"
@@ -8330,52 +8414,33 @@ export function App() {
                             title="选用此角色并返回创作台"
                           >
                             <CheckCircle2 size={15} strokeWidth={1.9} />
-                            <span>选用此角色</span>
+                            <span>选用</span>
                           </button>
-                          <button className={voiceFavoriteIds.includes(managedVoice.id) ? "pathPickButton voiceFavoriteButton active" : "pathPickButton voiceFavoriteButton"} type="button" aria-pressed={voiceFavoriteIds.includes(managedVoice.id)} onClick={() => toggleVoiceFavorite(managedVoice.id)}>
+                          <button
+                            className={voiceFavoriteIds.includes(managedVoice.id) ? "pathPickButton voiceFavoriteButton active" : "pathPickButton voiceFavoriteButton"}
+                            type="button"
+                            aria-pressed={voiceFavoriteIds.includes(managedVoice.id)}
+                            title={voiceFavoriteIds.includes(managedVoice.id) ? "取消收藏" : "收藏角色"}
+                            onClick={() => toggleVoiceFavorite(managedVoice.id)}
+                          >
                             <Star size={15} strokeWidth={1.9} fill={voiceFavoriteIds.includes(managedVoice.id) ? "currentColor" : "none"} />
                             <span>{voiceFavoriteIds.includes(managedVoice.id) ? "已收藏" : "收藏"}</span>
                           </button>
                           {!managedVoice.modelBinding && (
-                            <button className="pathPickButton" type="button" disabled={voiceManagerAction !== null} onClick={() => void onAddVoiceReference()}>
+                            <button className="pathPickButton" type="button" disabled={voiceManagerAction !== null} onClick={() => void onAddVoiceReference()} title="为该角色追加一条参考片段">
                               {voiceManagerAction === "add-reference" ? <Loader2 className="spin" size={15} /> : <Plus size={15} strokeWidth={1.9} />}
-                              <span>添加参考片段</span>
+                              <span>添加片段</span>
                             </button>
                           )}
                         </div>
                       </div>
 
-                      <section className="voiceAvatarEditor" aria-label="角色头像">
-                        <div className="voiceAvatarEditorHeader">
-                          <div className="voiceAvatarEditorIdentity">
-                            <span className="voiceAvatar voiceAvatarLarge hasImage" style={{ "--avatar-bg": managedVoice.background, ...voiceAvatarStyle(managedVoice, voiceAvatars) } as CSSProperties} aria-hidden="true" />
-                            <div>
-                              <strong>角色头像</strong>
-                              <span>用头像快速区分不同音色角色</span>
-                            </div>
-                          </div>
-                          <button
-                            className="secondaryAction voiceAvatarPickerToggle"
-                            type="button"
-                            onClick={() => {
-                              setAvatarPickerOpen((open) => {
-                                if (!open && managedVoice) {
-                                  const saved = voiceAvatars[managedVoice.id];
-                                  setAvatarPickerPackId(saved?.kind === "pack" ? (saved.packId ?? "classic") : "studio");
-                                }
-                                return !open;
-                              });
-                            }}
-                          >
-                            <Palette size={15} strokeWidth={1.9} />
-                            <span>{avatarPickerOpen ? "收起头像" : "更换头像"}</span>
-                          </button>
-                        </div>
-                        {avatarPickerOpen && (() => {
-                          const activeAvatarPack = resolveVoiceAvatarPack(avatarPickerPackId);
-                          const currentAvatar = voiceAvatarFor(managedVoice, voiceAvatars);
-                          return (
-                            <div className="voiceAvatarPicker">
+                      {avatarPickerOpen && (() => {
+                        const activeAvatarPack = resolveVoiceAvatarPack(avatarPickerPackId);
+                        const currentAvatar = voiceAvatarFor(managedVoice, voiceAvatars);
+                        return (
+                          <section className="voiceAvatarPickerDrawer" aria-label="选择角色头像">
+                            <div className="voiceAvatarPickerTop">
                               <div className="voiceAvatarPackTabs" role="tablist" aria-label="内置头像包">
                                 {VOICE_AVATAR_PACKS.map((pack) => {
                                   const active = pack.id === activeAvatarPack.id;
@@ -8395,52 +8460,48 @@ export function App() {
                                   );
                                 })}
                               </div>
-                              <div
-                                className={activeAvatarPack.id === "studio" ? "voiceAvatarPickerGrid studioPack" : "voiceAvatarPickerGrid"}
-                                role="list"
-                                aria-label={activeAvatarPack.label}
-                              >
-                                {Array.from({ length: activeAvatarPack.count }, (_, index) => {
-                                  const currentPackId = currentAvatar.kind === "pack" ? (currentAvatar.packId ?? "classic") : null;
-                                  const selected = currentPackId === activeAvatarPack.id && currentAvatar.kind === "pack" && currentAvatar.index === index;
-                                  const optionLabel = activeAvatarPack.names?.[index] ?? `${activeAvatarPack.label} ${index + 1}`;
-                                  return (
-                                    <button
-                                      key={`${activeAvatarPack.id}-${index}`}
-                                      className={selected ? "voiceAvatarOption selected" : "voiceAvatarOption"}
-                                      type="button"
-                                      title={optionLabel}
-                                      aria-label={optionLabel}
-                                      aria-pressed={selected}
-                                      onClick={() => selectVoiceAvatar(index, activeAvatarPack.id)}
-                                      style={voiceAvatarPackStyle(activeAvatarPack.id, index)}
-                                    >
-                                      {selected && <CheckCircle2 size={16} strokeWidth={2.4} />}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                              <div className="voiceAvatarPickerActions">
-                                <button className="secondaryAction" type="button" onClick={() => avatarFileInputRef.current?.click()}>
-                                  <Upload size={15} strokeWidth={1.9} />
-                                  <span>上传自定义头像</span>
+                              <div className="voiceAvatarPickerTopActions">
+                                <button className="secondaryAction voiceAvatarUploadBtn" type="button" onClick={() => avatarFileInputRef.current?.click()}>
+                                  <Upload size={14} strokeWidth={1.9} />
+                                  <span>自定义图片</span>
                                 </button>
                                 <input ref={avatarFileInputRef} type="file" accept="image/*" aria-label="上传自定义头像" hidden onChange={onCustomAvatarSelected} />
-                                <span>{activeAvatarPack.description}；也支持上传正方形自定义图片。</span>
                               </div>
                             </div>
-                          );
-                        })()}
-                      </section>
+                            <div
+                              className={activeAvatarPack.id === "studio" ? "voiceAvatarPickerGrid studioPack" : "voiceAvatarPickerGrid"}
+                              role="list"
+                              aria-label={activeAvatarPack.label}
+                            >
+                              {Array.from({ length: activeAvatarPack.count }, (_, index) => {
+                                const currentPackId = currentAvatar.kind === "pack" ? (currentAvatar.packId ?? "classic") : null;
+                                const selected = currentPackId === activeAvatarPack.id && currentAvatar.kind === "pack" && currentAvatar.index === index;
+                                const optionLabel = activeAvatarPack.names?.[index] ?? `${activeAvatarPack.label} ${index + 1}`;
+                                return (
+                                  <button
+                                    key={`${activeAvatarPack.id}-${index}`}
+                                    className={selected ? "voiceAvatarOption selected" : "voiceAvatarOption"}
+                                    type="button"
+                                    title={optionLabel}
+                                    aria-label={optionLabel}
+                                    aria-pressed={selected}
+                                    onClick={() => selectVoiceAvatar(index, activeAvatarPack.id)}
+                                    style={voiceAvatarPackStyle(activeAvatarPack.id, index)}
+                                  >
+                                    {selected && <CheckCircle2 size={16} strokeWidth={2.4} />}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </section>
+                        );
+                      })()}
 
                       <div className="voiceManagerWorkspaceGrid">
                         {managedVoice.references.length > 0 ? (
                           <section className="voiceReferenceSection" aria-label="参考片段">
                             <div className="voiceReferenceHeading">
-                              <div>
-                                <strong>参考片段</strong>
-                                <span>先试听，再把最稳定的一条设为当前生成参考。</span>
-                              </div>
+                              <strong>参考片段</strong>
                               <small>{managedVoice.references.length} / 24</small>
                             </div>
                             <div className="voiceReferenceList">
@@ -8448,6 +8509,7 @@ export function App() {
                                 const isSelected = reference.id === managedReference?.id;
                                 const isActive = reference.id === managedVoice.activeReferenceId;
                                 const isPreviewing = reference.id === voiceManagerPreviewId;
+                                const readableFileName = formatReadableReferenceFileName(reference.referenceAudio);
                                 return (
                                   <article
                                     key={reference.id}
@@ -8481,16 +8543,14 @@ export function App() {
                                         >
                                           {isPreviewing && voiceManagerPreviewPlaying ? <Pause size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" />}
                                         </button>
-                                        <div>
+                                        <div className="voiceReferenceCardTitle">
                                           <strong>{reference.name}</strong>
-                                          <span className="voiceReferenceFile" title={reference.referenceAudio}>{getFileBaseName(reference.referenceAudio ?? "未指定音频")}</span>
+                                          {readableFileName && (
+                                            <span className="voiceReferenceFile" title={reference.referenceAudio}>{readableFileName}</span>
+                                          )}
                                         </div>
                                       </div>
-                                      {isActive && <span className="voiceReferenceBadge">当前生成参考</span>}
-                                    </div>
-                                    <div className="voiceReferenceCardMeta">
-                                      <span>{reference.referenceAudioManaged ? "音频已托管" : "外部参考路径"}</span>
-                                      <span>{isSelected ? "已选中编辑" : "点击查看详情"}</span>
+                                      {isActive && <span className="voiceReferenceBadge">当前</span>}
                                     </div>
                                     <div className="voiceReferenceWaveformWrap">
                                       {isSelected ? (
@@ -8503,38 +8563,40 @@ export function App() {
                                           ariaLabel="试听参考片段波形"
                                         />
                                       ) : (
-                                        <div className="voiceReferenceWaveformPlaceholder"><Waves size={14} strokeWidth={1.8} /><span>选中后载入真实波形</span></div>
+                                        <div className="voiceReferenceWaveformPlaceholder"><Waves size={13} strokeWidth={1.8} /><span>点击选中查看波形</span></div>
                                       )}
                                     </div>
-                                    <div className="voiceReferenceCardActions">
-                                      {!isActive && (
-                                        <button
-                                          className="secondaryAction voiceReferenceCardAction"
-                                          type="button"
-                                          disabled={voiceManagerAction !== null}
-                                          onClick={(event) => {
-                                            event.stopPropagation();
-                                            void onActivateManagedReference(reference.id);
-                                          }}
-                                        >
-                                          <span>设为当前</span>
-                                        </button>
-                                      )}
-                                      {managedVoice.references.length > 1 && (
-                                        <button
-                                          className="voiceReferenceDelete"
-                                          type="button"
-                                          title={`删除参考片段 ${reference.name}`}
-                                          disabled={voiceManagerAction !== null}
-                                          onClick={(event) => {
-                                            event.stopPropagation();
-                                            void onDeleteManagedReference(reference.id);
-                                          }}
-                                        >
-                                          <Trash2 size={14} strokeWidth={1.9} />
-                                        </button>
-                                      )}
-                                    </div>
+                                    {(!isActive || managedVoice.references.length > 1) && (
+                                      <div className="voiceReferenceCardActions">
+                                        {!isActive && (
+                                          <button
+                                            className="secondaryAction voiceReferenceCardAction"
+                                            type="button"
+                                            disabled={voiceManagerAction !== null}
+                                            onClick={(event) => {
+                                              event.stopPropagation();
+                                              void onActivateManagedReference(reference.id);
+                                            }}
+                                          >
+                                            <span>设为当前</span>
+                                          </button>
+                                        )}
+                                        {managedVoice.references.length > 1 && (
+                                          <button
+                                            className="voiceReferenceDelete"
+                                            type="button"
+                                            title={`删除参考片段 ${reference.name}`}
+                                            disabled={voiceManagerAction !== null}
+                                            onClick={(event) => {
+                                              event.stopPropagation();
+                                              void onDeleteManagedReference(reference.id);
+                                            }}
+                                          >
+                                            <Trash2 size={14} strokeWidth={1.9} />
+                                          </button>
+                                        )}
+                                      </div>
+                                    )}
                                   </article>
                                 );
                               })}
@@ -8543,42 +8605,43 @@ export function App() {
                         ) : (
                           <section className="voiceReferenceSection voiceReferenceEmptySection">
                             <div className="voiceReferenceEmptyIcon"><Waves size={20} strokeWidth={1.7} /></div>
-                            <strong>这个角色还没有参考片段</strong>
-                            <span>导入一条清晰、时长合适的语音后，就能在这里试听和管理。</span>
+                            <strong>暂无参考片段</strong>
+                            <span>点击上方“添加片段”导入音频后即可试听。</span>
                           </section>
                         )}
 
                         <aside className="voiceManagerInspector" aria-label="片段详情">
                           <div className="voiceInspectorHeading">
-                            <div>
-                              <span className="voiceManagerOverline">片段详情</span>
-                              <strong>{managedReference?.name ?? "角色设置"}</strong>
-                              <span>{managedReference ? getFileBaseName(managedReference.referenceAudio ?? "本地音色") : "此角色由模型权重驱动"}</span>
+                            <div className="voiceInspectorTitle">
+                              <strong>{managedReference?.name ?? "模型权重角色"}</strong>
+                              {inspectorFileName && <span title={managedReference?.referenceAudio}>{inspectorFileName}</span>}
                             </div>
-                            {managedReference && managedVoice.activeReferenceId === managedReference.id && <span className="voiceInspectorActiveBadge"><CheckCircle2 size={13} strokeWidth={2} />当前生成</span>}
+                            {managedReference && managedVoice.activeReferenceId === managedReference.id && (
+                              <span className="voiceInspectorActiveBadge"><CheckCircle2 size={13} strokeWidth={2} />当前生成</span>
+                            )}
                           </div>
 
                           {managedReference ? (
                             <>
                               <div className="voiceInspectorPlayer">
                                 <button className="voiceInspectorPlay" type="button" disabled={voiceManagerAction !== null || voiceManagerPreviewLoading} onClick={() => void toggleVoiceManagerPreview(managedReference)} title={voiceManagerPreviewPlaying ? "暂停试听" : "播放试听"}>
-                                  {voiceManagerPreviewLoading ? <Loader2 className="spin" size={17} /> : voiceManagerPreviewPlaying ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}
+                                  {voiceManagerPreviewLoading ? <Loader2 className="spin" size={16} /> : voiceManagerPreviewPlaying ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
                                 </button>
                                 <div>
-                                  <strong>{voiceManagerPreviewPlaying ? "正在试听" : "点击试听这条片段"}</strong>
+                                  <strong>{voiceManagerPreviewPlaying ? "正在试听" : "试听当前片段"}</strong>
                                   <span>
                                     {voiceManagerPreviewId === managedReference.id && voiceManagerPreviewDuration > 0
                                       ? `${formatDuration(voiceManagerPreviewTime)} / ${formatDuration(voiceManagerPreviewDuration)}`
                                       : managedReferenceQuality?.duration_seconds
-                                        ? `时长 ${formatDuration(managedReferenceQuality.duration_seconds)}`
-                                        : "点击播放试听"}
+                                        ? formatDuration(managedReferenceQuality.duration_seconds)
+                                        : "点击播放"}
                                   </span>
                                 </div>
                               </div>
                               <div className={`voiceInspectorQualityCard status-${managedReferenceQuality?.status ?? "unknown"}`}>
                                 <div className="voiceInspectorQualityHeader">
                                   <strong>
-                                    <Gauge size={14} strokeWidth={2} />片段质量体检
+                                    <Gauge size={14} strokeWidth={2} />质量体检
                                   </strong>
                                   <span className={`voiceInspectorQualityBadge status-${managedReferenceQuality?.status ?? "unknown"}`}>
                                     {managedReferenceQualityLoading
@@ -8591,7 +8654,7 @@ export function App() {
                                 {managedReferenceQuality && managedReferenceQuality.exists && (
                                   <div className="voiceInspectorQualityStats">
                                     {managedReferenceQuality.duration_seconds !== null && managedReferenceQuality.duration_seconds !== undefined && (
-                                      <span>时长 {managedReferenceQuality.duration_seconds.toFixed(1)}s</span>
+                                      <span>{managedReferenceQuality.duration_seconds.toFixed(1)}s</span>
                                     )}
                                     {managedReferenceQuality.sample_rate ? (
                                       <span>{(managedReferenceQuality.sample_rate / 1000).toFixed(1).replace(/\.0$/, "")} kHz</span>
@@ -8614,7 +8677,7 @@ export function App() {
                               </div>
                               <div className="voiceInspectorActionRow">
                                 <button className="pathPickButton" type="button" disabled={voiceManagerAction !== null || recognizingVoiceIds.includes(managedReferenceRecognitionKey)} onClick={() => void onReplaceVoiceReference()}>
-                                  {voiceManagerAction === "replace-audio" ? <Loader2 className="spin" size={15} /> : <Upload size={15} strokeWidth={1.9} />}
+                                  {voiceManagerAction === "replace-audio" ? <Loader2 className="spin" size={14} /> : <Upload size={14} strokeWidth={1.9} />}
                                   <span>替换片段</span>
                                 </button>
                                 <button
@@ -8624,7 +8687,7 @@ export function App() {
                                   disabled={voiceManagerAction !== null || !managedReference.referenceAudioManaged || recognizingVoiceIds.includes(managedReferenceRecognitionKey)}
                                   onClick={() => void onTrimManagedVoiceReference()}
                                 >
-                                  {voiceManagerAction === "trim-reference" ? <Loader2 className="spin" size={15} /> : <Waves size={15} strokeWidth={1.9} />}
+                                  {voiceManagerAction === "trim-reference" ? <Loader2 className="spin" size={14} /> : <Waves size={14} strokeWidth={1.9} />}
                                   <span>裁切片段</span>
                                 </button>
                               </div>
@@ -8635,7 +8698,7 @@ export function App() {
                                   disabled={voiceManagerAction !== null || !managedReference.referenceAudio}
                                   onClick={() => setVoiceCleanPanelOpen((open) => !open)}
                                 >
-                                  {voiceManagerAction === "clean-vocal" ? <Loader2 className="spin" size={15} /> : <Sparkles size={15} strokeWidth={1.9} />}
+                                  {voiceManagerAction === "clean-vocal" ? <Loader2 className="spin" size={14} /> : <Sparkles size={14} strokeWidth={1.9} />}
                                   <span>{voiceManagerAction === "clean-vocal" ? "正在净化" : "提取干净人声"}</span>
                                 </button>
                                 <button
@@ -8645,7 +8708,7 @@ export function App() {
                                   disabled={voiceManagerAction !== null || !managedReference.referenceAudio || !window.desktopFiles?.revealInFolder}
                                   onClick={() => void onRevealManagedReferenceFolder()}
                                 >
-                                  <FolderOpen size={15} strokeWidth={1.9} />
+                                  <FolderOpen size={14} strokeWidth={1.9} />
                                   <span>打开位置</span>
                                 </button>
                               </div>
@@ -8690,6 +8753,16 @@ export function App() {
                                     />
                                     <span>同时裁剪首尾静音空白</span>
                                   </label>
+                                  {!voiceCleanCapabilities?.separation_ready && (
+                                    <button
+                                      type="button"
+                                      className="voiceInlineRecognizeBtn"
+                                      onClick={() => openSettings("tools")}
+                                    >
+                                      <Download size={12} strokeWidth={2} />
+                                      <span>前往语音工具安装分轨模型（解锁去 BGM）</span>
+                                    </button>
+                                  )}
                                   <button
                                     className="primaryAction voiceInspectorCleanRun"
                                     type="button"
@@ -8701,23 +8774,19 @@ export function App() {
                                   </button>
                                 </div>
                               )}
-                              <button
-                                className="voiceRepairButton"
-                                type="button"
-                                title="将当前托管参考音频转换为单声道 PCM 16-bit WAV，不会改动原始生成文件"
-                                disabled={voiceManagerAction !== null || !managedReference.referenceAudioManaged || !managedReference.referenceAudio}
-                                onClick={() => void onRepairManagedVoiceAudio()}
-                              >
-                                {voiceManagerAction === "repair-audio" ? <Loader2 className="spin" size={15} /> : <Gauge size={15} strokeWidth={1.9} />}
-                                <span>{voiceManagerAction === "repair-audio" ? "正在修复" : "修复音频格式"}</span>
-                              </button>
                               <div className="voiceInspectorDivider" />
                               <label className="settingsField">
                                 <span>片段名称</span>
                                 <input disabled={voiceManagerAction !== null} value={voiceManagerDraft.referenceName} onChange={(event) => setVoiceManagerDraft((draft) => ({ ...draft, referenceName: event.target.value }))} />
                               </label>
                               <label className="settingsField voiceManagerPromptField">
-                                <span>参考音频原文</span>
+                                <div className="voicePromptLabelRow">
+                                  <span>参考原文</span>
+                                  <button className="voiceInlineRecognizeBtn" type="button" disabled={voiceManagerAction !== null || !managedReference.referenceAudio || recognizingVoiceIds.includes(managedReferenceRecognitionKey)} onClick={() => void onRecognizeManagedVoiceReference()}>
+                                    {voiceManagerAction === "recognize" || recognizingVoiceIds.includes(managedReferenceRecognitionKey) ? <Loader2 className="spin" size={12} /> : <Wand2 size={12} strokeWidth={2} />}
+                                    <span>{recognizingVoiceIds.includes(managedReferenceRecognitionKey) ? "识别中…" : "自动识别"}</span>
+                                  </button>
+                                </div>
                                 <textarea
                                   value={voiceManagerDraft.referenceText}
                                   placeholder="填写这条参考音频实际说的内容"
@@ -8725,31 +8794,31 @@ export function App() {
                                   onChange={(event) => setVoiceManagerDraft((draft) => ({ ...draft, referenceText: event.target.value }))}
                                 />
                               </label>
-                              <button className="pathPickButton" type="button" disabled={voiceManagerAction !== null || !managedReference.referenceAudio || recognizingVoiceIds.includes(managedReferenceRecognitionKey)} onClick={() => void onRecognizeManagedVoiceReference()}>
-                                {voiceManagerAction === "recognize" || recognizingVoiceIds.includes(managedReferenceRecognitionKey) ? <Loader2 className="spin" size={15} /> : <Wand2 size={15} strokeWidth={1.9} />}
-                                <span>{recognizingVoiceIds.includes(managedReferenceRecognitionKey) ? "正在自动识别" : "识别片段文本"}</span>
+                              <button
+                                className="voiceRepairButton"
+                                type="button"
+                                title="将当前托管参考音频转换为单声道 PCM 16-bit WAV，不会改动原始生成文件"
+                                disabled={voiceManagerAction !== null || !managedReference.referenceAudioManaged || !managedReference.referenceAudio}
+                                onClick={() => void onRepairManagedVoiceAudio()}
+                              >
+                                {voiceManagerAction === "repair-audio" ? <Loader2 className="spin" size={14} /> : <Gauge size={14} strokeWidth={1.9} />}
+                                <span>{voiceManagerAction === "repair-audio" ? "正在修复" : "修复音频格式"}</span>
                               </button>
                             </>
                           ) : (
-                            <div className="voiceInspectorModelCard"><Cpu size={18} strokeWidth={1.7} /><div><strong>模型专属权重</strong><span>此角色不使用普通参考片段。</span></div></div>
+                            <div className="voiceInspectorModelCard"><Cpu size={18} strokeWidth={1.7} /><div><strong>模型专属权重</strong><span>此角色由模型权重直接驱动。</span></div></div>
                           )}
 
-                          <div className="voiceInspectorRoleField">
-                            <label className="settingsField">
-                              <span>角色名称</span>
-                              <input disabled={voiceManagerAction !== null} value={voiceManagerDraft.name} onChange={(event) => setVoiceManagerDraft((draft) => ({ ...draft, name: event.target.value }))} />
-                            </label>
-                          </div>
                           <div className="voiceManagerMetadata">
-                            <span>角色来源：{voiceSourceLabel(managedVoice.sourceType)}</span>
-                            {managedReference && <span>片段来源：{voiceSourceLabel(managedReference.sourceType)}</span>}
-                            {managedVoice.modelBinding && <span>限定模型：{modelIdentifierLabel(managedVoice.modelBinding.modelId)}</span>}
-                            <span>授权：{voiceAuthorizationLabel(managedVoice.authorizationStatus)}</span>
+                            <span>{voiceSourceLabel(managedVoice.sourceType)}</span>
+                            {managedVoice.modelBinding && <span>{modelIdentifierLabel(managedVoice.modelBinding.modelId)}</span>}
+                            <span>{voiceAuthorizationLabel(managedVoice.authorizationStatus)}</span>
                           </div>
                         </aside>
                       </div>
                     </section>
-                  )}
+                    );
+                  })()}
                 </div>
               )}
 
@@ -8812,7 +8881,6 @@ export function App() {
             <header className="settingsHeader">
               <div>
                 <strong>参考音频裁切</strong>
-                <span>先试听并保留有效片段，再写入本软件的音色库</span>
               </div>
               <button type="button" className="modalClose" title="取消导入" aria-label="取消导入" disabled={referenceAudioEditorSaving} onClick={closeReferenceAudioEditor}>
                 <X size={18} strokeWidth={2} />
@@ -8841,7 +8909,7 @@ export function App() {
                   {referenceAudioPreviewPlaying ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
                 </button>
                 <div className="referenceAudioPlayerInfo">
-                  <strong>{referenceAudioPreviewPlaying ? "正在试听" : "点击试听参考音频"}</strong>
+                  <strong>{referenceAudioPreviewPlaying ? "正在试听" : "试听参考音频"}</strong>
                   <span>{formatDuration(referenceAudioPreviewTime)} / {formatDuration(referenceAudioEditor.durationSeconds)}</span>
                 </div>
                 <audio
@@ -8966,7 +9034,7 @@ export function App() {
                 />
                 <span>
                   <strong>保存后识别参考文字（ASR）</strong>
-                  <small>会按当前 ASR 设置在本机识别选中片段；识别结果仍可在音色库中校对和修改。</small>
+                  <small>按当前本地 ASR 识别选中片段，后续可在音色库校对。</small>
                 </span>
               </label>
 
@@ -9003,7 +9071,7 @@ export function App() {
             <header className="settingsHeader">
               <div>
                 <strong>音频资产库</strong>
-                <span>本地与云端成品 · 受监控输出目录 · 任务可追溯</span>
+                <span>受监控输出目录</span>
               </div>
               <button type="button" className="modalClose" title="关闭" aria-label="关闭音频资产库" onClick={() => setAudioLibraryOpen(false)}>
                 <X size={18} strokeWidth={2} />
@@ -9050,8 +9118,8 @@ export function App() {
               ) : visibleAudioAssets.length === 0 ? (
                 <div className="audioLibraryEmpty">
                   <Library size={22} strokeWidth={1.7} />
-                  <strong>{audioAssets.length === 0 ? "受监控目录中暂无音频" : "没有匹配的音频资产"}</strong>
-                  <span>{audioAssets.length === 0 ? "本地和云端完成一次生成后，音频会自动出现在这里。" : "尝试调整搜索词或来源筛选。"}</span>
+                  <strong>{audioAssets.length === 0 ? "暂无音频" : "无匹配音频"}</strong>
+                  {audioAssets.length > 0 && <span>可调整搜索词或来源筛选</span>}
                 </div>
               ) : (
                 <div className="audioLibraryLayout">
@@ -9156,7 +9224,7 @@ export function App() {
             <header className="taskQueueHeader">
               <div>
                 <strong>任务中心</strong>
-                <span>{taskCenterTasks.length > 0 ? `共 ${taskCenterTasks.length} 条执行记录 · 清理任务记录不会删除成果中心的音频文件` : "追踪后台进度与报错日志 · 清理任务记录不会删除成果中心的音频文件"}</span>
+                <span>{taskCenterTasks.length > 0 ? `共 ${taskCenterTasks.length} 条记录 · 清理记录不影响已生成文件` : "清理记录不影响已生成文件"}</span>
               </div>
               <button type="button" className="modalClose" title="关闭任务中心" aria-label="关闭任务中心" onClick={closeTaskCenter}><X size={18} strokeWidth={2} /></button>
             </header>
@@ -9187,7 +9255,7 @@ export function App() {
               </select>
                <button type="button" className="pathPickButton" aria-label={taskCenterRefreshing ? "正在刷新任务" : "刷新任务"} disabled={taskCenterAction !== null || taskCenterRefreshing} onClick={() => void refreshTaskCenter()}><RefreshCw className={taskCenterRefreshing ? "spin" : undefined} size={15} strokeWidth={1.9} /><span>{taskCenterRefreshing ? "刷新中" : "刷新"}</span></button>
             </div>
-            <div className="taskCenterFilterMeta"><span>显示 {visibleTaskCenterTasks.length} / {taskCenterTasks.length} 项任务</span>{taskCenterFiltersActive ? <button className="taskQueueLink taskCenterClearFilters" type="button" onClick={() => { setTaskCenterTaskSearch(""); setTaskCenterStatusFilter("all"); setTaskCenterTaskSourceFilter("all"); }}>清除筛选</button> : <span>失败任务会保留最近事件和日志入口，方便定位问题。</span>}</div>
+            <div className="taskCenterFilterMeta"><span>显示 {visibleTaskCenterTasks.length} / {taskCenterTasks.length} 项任务</span>{taskCenterFiltersActive && <button className="taskQueueLink taskCenterClearFilters" type="button" onClick={() => { setTaskCenterTaskSearch(""); setTaskCenterStatusFilter("all"); setTaskCenterTaskSourceFilter("all"); }}>清除筛选</button>}</div>
             <div className="taskQueueBody">
               {taskHistoryClearConfirmOpen && (
                 <div className="taskHistoryClearConfirm taskCenterInlineConfirm" role="alertdialog" aria-label="确认清理生成历史">
@@ -9198,9 +9266,9 @@ export function App() {
               )}
               {(taskCenterError || taskCenterMessage) && <div role={taskCenterError ? "alert" : "status"} aria-live={taskCenterError ? "assertive" : "polite"} className={taskCenterError ? "settingsFeedback error" : "settingsFeedback"}>{taskCenterError ? <AlertCircle size={15} strokeWidth={1.9} /> : <CheckCircle2 size={15} strokeWidth={1.9} />}<span>{taskCenterError ?? taskCenterMessage}</span></div>}
               {taskSummariesLoading && taskCenterTasks.length === 0 ? (
-                <div className="taskQueueEmpty"><Loader2 className="spin" size={25} strokeWidth={1.8} /><strong>正在读取任务记录</strong><span>正在同步任务状态和最近事件，请稍候。</span></div>
+                <div className="taskQueueEmpty"><Loader2 className="spin" size={25} strokeWidth={1.8} /><strong>正在读取任务记录</strong></div>
               ) : visibleTaskCenterTasks.length === 0 ? (
-                <div className="taskQueueEmpty"><CheckCircle2 size={25} strokeWidth={1.8} /><strong>{taskCenterTasks.length === 0 ? (taskCenterError ? "任务记录读取失败" : "还没有任务记录") : "没有符合条件的任务"}</strong><span>{taskCenterTasks.length === 0 ? (taskCenterError ? "原有记录没有被清除，请点击“刷新”重试。" : "生成、转写、增强、分轨和媒体采样完成后，任务会自动出现在这里。") : "尝试切换状态、功能或搜索关键词。"}</span>{taskCenterFiltersActive && <button className="taskQueueLink" type="button" onClick={() => { setTaskCenterTaskSearch(""); setTaskCenterStatusFilter("all"); setTaskCenterTaskSourceFilter("all"); }}>清除筛选</button>}</div>
+                <div className="taskQueueEmpty"><CheckCircle2 size={25} strokeWidth={1.8} /><strong>{taskCenterTasks.length === 0 ? (taskCenterError ? "任务记录读取失败" : "暂无任务记录") : "无匹配任务"}</strong>{taskCenterTasks.length === 0 && taskCenterError ? <span>原有记录未受影响，请点击刷新重试。</span> : taskCenterTasks.length > 0 ? <span>可调整筛选条件或关键词</span> : null}{taskCenterFiltersActive && <button className="taskQueueLink" type="button" onClick={() => { setTaskCenterTaskSearch(""); setTaskCenterStatusFilter("all"); setTaskCenterTaskSourceFilter("all"); }}>清除筛选</button>}</div>
               ) : (
                 visibleTaskCenterTasks.map((task) => {
                   const latestEvent = task.events[task.events.length - 1];
@@ -9319,7 +9387,7 @@ export function App() {
                 </div>
               </div>
               {!pendingSwitchIsCloud && pendingSwitchTargetUsable && !(pendingSwitchTargetLoaded && pendingSwitchLoadedModels.length === 0) && (
-                <p className="modelSwitchNote">预热期间无法再次切换；完成后即可秒进推理。之后切回其他本地模型时也会按相同规则确认。</p>
+                <p className="modelSwitchNote">预热期间无法再次切换，完成后即可直接生成。</p>
               )}
             </div>
             <footer className="settingsFooter">
@@ -9537,7 +9605,7 @@ export function App() {
                         <div className="samplerClipEditorHeading">
                           <div>
                             <strong>音频波形选区</strong>
-                            <span>拖动两端绿线调整范围；拖动选区可整体平移，点击波形即可定位试听</span>
+                            <span>拖动两端调范围，拖动选区平移，点击定位试听</span>
                           </div>
                           <span className="samplerClipSelectionLength">
                             {samplerVideoDuration > 0 ? `选中 ${formatSamplerClipSeconds(samplerSelectionEndSeconds - samplerSelectionStartSeconds)} 秒` : "读取时长中"}
@@ -9712,7 +9780,23 @@ export function App() {
           onStopModelRuntime={onStopModelRuntime}
           onToggleModelInstance={onToggleModelInstance}
           onProvisionCompleted={() => {
-            void Promise.all([loadModelInstances(), loadSystemStatus(), loadAppSettings()]);
+            void Promise.all([
+              loadModelInstances(),
+              loadSystemStatus(),
+              loadAppSettings(),
+              fetchVocalCleanCapabilities()
+                .then((caps) => {
+                  setVoiceCleanCapabilities(caps);
+                  setVoiceCleanMode((current) => {
+                    if (current === "separate_and_denoise" || current === "separate_vocals") {
+                      return caps.separation_ready ? current : caps.recommended_mode;
+                    }
+                    return caps.recommended_mode;
+                  });
+                })
+                .catch(() => undefined)
+            ]);
+            window.dispatchEvent(new Event("opentts:tools-changed"));
           }}
           openModelDirectory={openModelDirectory}
           appUpdate={appUpdate}

@@ -1058,7 +1058,7 @@ export function getSpeechJobProgress(job: SpeechJob, elapsedSeconds = 0): Genera
     starting_adapter: {
       phaseIndex: isCloudJob ? 2 : 1,
       phaseTitle: isCloudJob ? "豆包云端正在合成" : "加载模型到显存",
-      estimate: isCloudJob ? "正在等待云端返回音频" : "首次冷启动需加载权重，预热后可秒进推理"
+      estimate: isCloudJob ? "正在等待云端返回音频" : "首次启动需加载权重，驻留后无需重复加载"
     },
     synthesizing: { phaseIndex: 2, phaseTitle: "推理生成语音", estimate: "模型已在显存就绪，正在直接生成波形" },
     finalizing: { phaseIndex: 3, phaseTitle: "整理音频与结果", estimate: isCloudJob ? "即将保存云端音频" : "即将返回本地 WAV 文件" },
@@ -1243,7 +1243,7 @@ export function capabilityHint(model: ModelInfo | undefined, mode: CloneMode) {
     return "VoxCPM2 会优先克隆参考音频的说话人特征；控制文字只能调表达，不能可靠地把男声改成女声。";
   }
   if (model.id === "voxcpm2" && mode === "极致克隆") {
-    return "极致克隆使用参考音频及其原文进行无缝续写，音色设计文字会自动关闭。可在音色库中一键识别并校对参考原文。";
+    return "极致克隆使用参考音频与逐字原文续写，不启用风格指令。可在音色库中识别并校对参考原文。";
   }
   if (model.id === "breeze_tts2" && mode === "文本生成") {
     return "Breeze TTS 2 纯文本模式（tts_plain），无需参考音色，支持正文内联 [笑]、[叹气]、(laugh) 等副语言标签，CFG 固定 1.0。";
@@ -1258,7 +1258,7 @@ export function capabilityHint(model: ModelInfo | undefined, mode: CloneMode) {
     return "Breeze TTS 2 极致克隆（Voice Clone），需同时提供参考音频与准确逐字原文，CFG 固定 1.0。";
   }
   if (model.id === "doubao-web") {
-    return "从豆包预设音色中选择一个声音后，直接在主工作台生成；账号、阅读预制与缓存仍在豆包管理中心维护。";
+    return "选择豆包预设音色后可直接生成；账号、电子书与缓存在云端 TTS 工作台维护。";
   }
   if (mode === "文本生成") {
     return "当前模型只使用目标文本，不需要参考音色。";

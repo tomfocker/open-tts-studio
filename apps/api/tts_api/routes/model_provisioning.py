@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException
 from tts_api.config import get_settings
 from tts_api.model_provisioner import (
     ProvisionCatalogItem,
+    ProvisionCategory,
     ProvisionEnvironment,
     ProvisionError,
     ProvisionJobInfo,
@@ -27,8 +28,8 @@ def get_provision_environment() -> ProvisionEnvironment:
 
 
 @router.get("/catalog", response_model=list[ProvisionCatalogItem])
-def get_provision_catalog() -> list[ProvisionCatalogItem]:
-    return list_provision_catalog(get_settings())
+def get_provision_catalog(category: ProvisionCategory | None = None) -> list[ProvisionCatalogItem]:
+    return list_provision_catalog(get_settings(), category=category)
 
 
 @router.get("/jobs", response_model=list[ProvisionJobInfo])

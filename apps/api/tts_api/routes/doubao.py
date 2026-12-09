@@ -125,10 +125,18 @@ def start_qr_login() -> dict:
         data = get_qr_login_manager().start()
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code == 403:
-            raise HTTPException(status_code=503, detail="豆包拦截了扫码登录请求，请手动添加 Cookie") from exc
+            raise HTTPException(
+                status_code=503,
+                detail="豆包拦截了扫码登录请求，建议改用「网页窗口登录」或手动添加 Cookie",
+            ) from exc
         if exc.response.status_code == 429:
             raise HTTPException(status_code=429, detail="请求过于频繁，请稍后再试") from exc
-        raise HTTPException(status_code=502, detail="豆包扫码登录服务请求失败") from exc
+        raise HTTPException(
+            status_code=502,
+            detail=f"豆包扫码登录服务请求失败（HTTP {exc.response.status_code}）",
+        ) from exc
+    except httpx.RequestError as exc:
+        raise HTTPException(status_code=502, detail=f"连接豆包扫码登录服务失败：{exc}") from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return _success(data, "二维码获取成功")
@@ -139,6 +147,20 @@ def start_qr_login() -> dict:
 def check_qr_login(request: QrStatusRequest) -> dict:
     try:
         data = get_qr_login_manager().check(request.sessionId)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 403:
+            raise HTTPException(
+                status_code=503,
+                detail="豆包拦截了扫码状态轮询，建议改用「网页窗口登录」或稍后重试",
+            ) from exc
+        if exc.response.status_code == 429:
+            raise HTTPException(status_code=429, detail="扫码状态检查过于频繁，请稍后再试") from exc
+        raise HTTPException(
+            status_code=502,
+            detail=f"豆包扫码状态检查失败（HTTP {exc.response.status_code}）",
+        ) from exc
+    except httpx.RequestError as exc:
+        raise HTTPException(status_code=502, detail=f"连接豆包扫码状态服务失败：{exc}") from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return _success(data, data["message"])

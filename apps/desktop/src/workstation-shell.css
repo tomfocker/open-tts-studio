@@ -2039,3 +2039,650 @@ body {
     grid-template-columns: 1fr !important;
   }
 }
+
+
+/* ============================================================================
+   10. 角色音色库管理弹窗 · 极简精修 × 置顶内联改名 × 单头像双包抽屉
+   ============================================================================ */
+.settingsDialog.voiceManagerDialog {
+  border: 1px solid var(--ws-rack-border) !important;
+  border-radius: 18px !important;
+  background: var(--ws-rack-bg) !important;
+  box-shadow: 0 28px 64px -20px rgba(15, 23, 42, 0.34), var(--ws-rack-shadow) !important;
+  width: min(1240px, calc(100vw - 32px)) !important;
+  max-height: min(860px, calc(100dvh - 32px)) !important;
+  overflow: hidden !important;
+}
+
+.settingsDialog.voiceManagerDialog > .voiceManagerHeader {
+  padding: 11px 18px !important;
+  min-height: 52px;
+  border-bottom: 1px solid var(--line);
+  background: var(--ws-topbar-bg);
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+}
+
+.settingsDialog.voiceManagerDialog > .voiceManagerHeader .voiceManagerHeaderTitle {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  width: auto !important;
+}
+
+.settingsDialog.voiceManagerDialog > .voiceManagerHeader .voiceManagerHeaderTitle strong {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  color: var(--text);
+  line-height: 1.2;
+}
+
+.settingsDialog.voiceManagerDialog > .voiceManagerHeader .voiceManagerHeaderTitle .voiceCountBadge {
+  display: inline-grid !important;
+  place-items: center !important;
+  width: auto !important;
+  min-width: 22px !important;
+  height: 20px !important;
+  padding: 0 7px !important;
+  margin: 0 !important;
+  flex: 0 0 auto !important;
+}
+
+.settingsDialog.voiceManagerDialog > .voiceManagerHeader .modalClose {
+  width: 34px !important;
+  height: 34px !important;
+  min-width: 34px !important;
+  min-height: 34px !important;
+  border-radius: 9px !important;
+  border: 1px solid var(--ws-key-border) !important;
+  background: var(--ws-key-bg) !important;
+  box-shadow: var(--ws-key-shadow) !important;
+}
+
+.settingsDialog.voiceManagerDialog .voiceManagerLayout {
+  height: min(710px, calc(100dvh - 148px)) !important;
+  grid-template-columns: 248px minmax(0, 1fr) !important;
+}
+
+/* 左侧角色列表：删掉废话眉标与底注后 3 行贴满 */
+.settingsDialog.voiceManagerDialog .voiceManagerList {
+  padding: 12px 12px 12px 14px !important;
+  grid-template-rows: auto auto minmax(0, 1fr) !important;
+  gap: 9px !important;
+  border-right: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface-well) 52%, transparent);
+}
+
+.settingsDialog.voiceManagerDialog .voiceManagerSearch {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--ws-well-border);
+  background: var(--panel-strong);
+  box-shadow: var(--ws-well-shadow);
+}
+
+:root[data-theme="dark"] .settingsDialog.voiceManagerDialog .voiceManagerSearch {
+  background: var(--ws-well-bg);
+}
+
+.settingsDialog.voiceManagerDialog .voiceManagerQuickFilters {
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--ws-well-border);
+  background: var(--ws-well-bg);
+  box-shadow: var(--ws-well-shadow);
+  gap: 3px;
+}
+
+.settingsDialog.voiceManagerDialog .voiceManagerQuickFilters button {
+  height: 30px;
+  border-radius: 7.5px;
+  font-size: 12px;
+}
+
+.settingsDialog.voiceManagerDialog .voiceManagerListItem {
+  padding: 8px 10px !important;
+  border-radius: 11px !important;
+  gap: 10px !important;
+}
+
+.settingsDialog.voiceManagerDialog .voiceManagerListItem .voiceAvatar.hasImage {
+  width: 38px !important;
+  height: 38px !important;
+  flex-shrink: 0;
+  border-radius: 10px !important;
+}
+
+.settingsDialog.voiceManagerDialog .voiceManagerListCopy {
+  gap: 1px !important;
+}
+
+.settingsDialog.voiceManagerDialog .voiceManagerListCopy strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.settingsDialog.voiceManagerDialog .voiceManagerListCopy small {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* 右侧详情区：紧凑留白，释放下方工作区 */
+.settingsDialog.voiceManagerDialog .voiceManagerDetail {
+  padding: 14px 18px 16px !important;
+  gap: 12px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow-y: auto !important;
+}
+
+/* 顶部角色身份 + 置顶内联改名 + 单行操作键 */
+.settingsDialog.voiceManagerDialog .voiceManagerRoleHeading {
+  flex-shrink: 0;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  flex-wrap: wrap;
+  gap: 10px 14px !important;
+  padding: 10px 14px !important;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface-card);
+  box-shadow: var(--inner);
+}
+
+.settingsDialog.voiceManagerDialog .voiceManagerRoleIdentity {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* 唯一可点击实体头像徽章 */
+.voiceAvatarTrigger {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  padding: 3px;
+  flex: 0 0 auto;
+  border-radius: 15px;
+  border: 1px solid var(--line);
+  background: linear-gradient(155deg, var(--panel-strong) 0%, color-mix(in srgb, var(--accent-soft) 55%, var(--surface-well)) 100%);
+  box-shadow: var(--ws-key-shadow);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 180ms var(--vs-spring), border-color 150ms ease, box-shadow 160ms ease;
+}
+
+.voiceAvatarTrigger:hover,
+.voiceAvatarTrigger.active {
+  transform: translateY(-1px) scale(1.03);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent), var(--ws-key-shadow);
+}
+
+.voiceAvatarTrigger .voiceAvatar.voiceAvatarRole {
+  width: 48px !important;
+  height: 48px !important;
+  border-radius: 11px !important;
+  background-color: transparent !important;
+}
+
+.voiceAvatarTriggerBadge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 21px;
+  height: 21px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--panel-strong);
+  background: var(--accent);
+  color: #ffffff !important;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.25);
+  transition: transform 160ms var(--vs-spring);
+}
+
+.voiceAvatarTriggerBadge svg {
+  color: #ffffff !important;
+  stroke: #ffffff !important;
+}
+
+.voiceAvatarTrigger:hover .voiceAvatarTriggerBadge {
+  transform: scale(1.1);
+}
+
+/* 置顶内联角色改名区 */
+.voiceManagerRoleNameBlock {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.voiceRoleNameRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.voiceRoleNameInputWrap {
+  position: relative;
+  flex: 0 1 224px;
+  width: 224px;
+  min-width: 148px;
+  display: flex;
+  align-items: center;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  background: color-mix(in srgb, var(--surface-well) 58%, transparent);
+  transition: border-color 150ms ease, background 150ms ease, box-shadow 150ms ease;
+}
+
+.voiceRoleNameInputWrap:hover {
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--surface-well) 85%, transparent);
+}
+
+.voiceRoleNameInputWrap:focus-within,
+.voiceRoleNameInputWrap.dirty {
+  border-color: var(--accent-border);
+  background: var(--panel-strong);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+:root[data-theme="dark"] .voiceRoleNameInputWrap:focus-within,
+:root[data-theme="dark"] .voiceRoleNameInputWrap.dirty {
+  background: var(--ws-well-bg);
+}
+
+.voiceRoleNameInput {
+  width: 100%;
+  min-width: 0;
+  height: 33px;
+  padding: 0 28px 0 10px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-overflow: ellipsis;
+}
+
+.voiceRoleNamePencil {
+  position: absolute;
+  right: 9px;
+  color: var(--text-muted);
+  opacity: 0.72;
+  pointer-events: none;
+  transition: opacity 140ms ease, color 140ms ease;
+}
+
+.voiceRoleNameInputWrap:hover .voiceRoleNamePencil,
+.voiceRoleNameInputWrap:focus-within .voiceRoleNamePencil {
+  opacity: 1;
+  color: var(--accent-dark);
+}
+
+.settingsDialog.voiceManagerDialog .voiceRoleRenameConfirm,
+.voiceRoleRenameConfirm {
+  flex: 0 0 auto;
+  height: 31px !important;
+  padding: 0 11px !important;
+  border-radius: 8px !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  color: #ffffff !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.voiceRoleRenameConfirm span,
+.voiceRoleRenameConfirm svg {
+  color: #ffffff !important;
+}
+
+.voiceRoleSubMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-left: 8px;
+}
+
+.voiceRoleStatusPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.voiceRoleStatusPill i {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 999px;
+  background: var(--text-muted);
+}
+
+.voiceRoleStatusPill.ready {
+  color: var(--accent-dark);
+}
+
+.voiceRoleStatusPill.ready i {
+  background: #18b878;
+  box-shadow: 0 0 6px rgba(24, 184, 120, 0.5);
+}
+
+.voiceInlineAvatarLink {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+}
+
+.voiceInlineAvatarLink:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+/* 右侧操作键：紧凑水平单排，彻底告别三层叠高 */
+.settingsDialog.voiceManagerDialog .voiceManagerRoleActions {
+  flex: 0 0 auto;
+  display: inline-flex !important;
+  align-items: center !important;
+  flex-wrap: nowrap !important;
+  gap: 7px !important;
+}
+
+.settingsDialog.voiceManagerDialog .voiceManagerRoleActions button {
+  height: 34px !important;
+  min-height: 34px !important;
+  padding: 0 11px !important;
+  border-radius: 9px !important;
+  font-size: 12px !important;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.settingsDialog.voiceManagerDialog .voiceManagerRoleActions .voiceUseNowButton {
+  border-color: var(--accent-border) !important;
+  background: var(--accent-soft) !important;
+  color: var(--accent-dark) !important;
+  font-weight: 700;
+}
+
+/* 按需展开的双包头像选择抽屉（不再重复渲染第二个头像卡） */
+.voiceAvatarPickerDrawer {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 13px;
+  border: 1px solid var(--accent-border);
+  background: color-mix(in srgb, var(--accent-soft) 36%, var(--surface-card));
+  box-shadow: var(--inner);
+  animation: vsPopoverIn 160ms var(--vs-smooth);
+}
+
+:root[data-theme="dark"] .voiceAvatarPickerDrawer {
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface-card));
+}
+
+.voiceAvatarPickerTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.voiceAvatarPickerTop .voiceAvatarPackTabs {
+  margin: 0;
+}
+
+.voiceAvatarUploadBtn {
+  height: 30px !important;
+  padding: 0 11px !important;
+  font-size: 11.5px !important;
+  border-radius: 8px !important;
+}
+
+/* 下方双栏：参考片段 + 片段详情 */
+.settingsDialog.voiceManagerDialog .voiceManagerWorkspaceGrid {
+  flex: 1 1 auto;
+  min-height: 0;
+  grid-template-columns: minmax(250px, 0.92fr) minmax(300px, 1.08fr) !important;
+  gap: 14px !important;
+}
+
+.settingsDialog.voiceManagerDialog .voiceReferenceSection,
+.settingsDialog.voiceManagerDialog .voiceManagerInspector {
+  padding: 13px 14px !important;
+  border-radius: 14px !important;
+  border: 1px solid var(--line) !important;
+  background: var(--surface-card) !important;
+  box-shadow: var(--inner) !important;
+  gap: 10px !important;
+}
+
+.settingsDialog.voiceManagerDialog .voiceReferenceHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.settingsDialog.voiceManagerDialog .voiceReferenceHeading strong {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.settingsDialog.voiceManagerDialog .voiceReferenceHeading small,
+:root[data-theme="dark"] .settingsDialog.voiceManagerDialog .voiceReferenceHeading small {
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--ws-well-border) !important;
+  background: var(--ws-well-bg) !important;
+  color: var(--muted) !important;
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* 统一片段名称与参考原文输入槽材质，消除浏览器默认硬黑边 */
+.settingsDialog.voiceManagerDialog .settingsField input:not([type="checkbox"]),
+.settingsDialog.voiceManagerDialog .settingsField textarea,
+.settingsDialog.voiceManagerDialog .settingsField select {
+  border: 1px solid var(--ws-well-border) !important;
+  border-radius: 10px !important;
+  background: var(--panel-strong) !important;
+  box-shadow: var(--ws-well-shadow) !important;
+  color: var(--text) !important;
+  font-family: inherit;
+  font-size: 13px !important;
+  outline: none;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.settingsDialog.voiceManagerDialog .settingsField textarea {
+  padding: 9px 11px !important;
+  min-height: 74px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+:root[data-theme="dark"] .settingsDialog.voiceManagerDialog .settingsField input:not([type="checkbox"]),
+:root[data-theme="dark"] .settingsDialog.voiceManagerDialog .settingsField textarea,
+:root[data-theme="dark"] .settingsDialog.voiceManagerDialog .settingsField select {
+  background: var(--ws-well-bg) !important;
+}
+
+.settingsDialog.voiceManagerDialog .settingsField input:not([type="checkbox"]):focus,
+.settingsDialog.voiceManagerDialog .settingsField textarea:focus,
+.settingsDialog.voiceManagerDialog .settingsField select:focus {
+  border-color: var(--accent-border) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent), var(--ws-well-shadow) !important;
+}
+
+.settingsDialog.voiceManagerDialog .voiceReferenceCard {
+  padding: 10px 11px !important;
+  border-radius: 11px !important;
+  gap: 8px !important;
+}
+
+.voiceReferenceCardTitle {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.voiceReferenceCardTitle strong {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.voiceInspectorTitle {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.voiceInspectorTitle strong {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.voiceInspectorTitle span {
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settingsDialog.voiceManagerDialog .voiceInspectorPlayer {
+  padding: 8px 11px !important;
+  border-radius: 11px !important;
+  gap: 10px !important;
+}
+
+.settingsDialog.voiceManagerDialog .voiceInspectorPlay {
+  width: 34px !important;
+  height: 34px !important;
+}
+
+.voicePromptLabelRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.voiceInlineRecognizeBtn {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: filter 140ms ease, transform 140ms var(--vs-spring);
+}
+
+.voiceInlineRecognizeBtn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(0.98);
+}
+
+.voiceInlineRecognizeBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.settingsDialog.voiceManagerDialog .voiceManagerMetadata {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--text-muted);
+  gap: 6px 12px;
+}
+
+/* 底部操作栏紧凑利落 */
+.settingsDialog.voiceManagerDialog .voiceManagerFooter {
+  padding: 10px 18px 12px !important;
+  gap: 8px !important;
+  border-top: 1px solid var(--line);
+  background: var(--ws-topbar-bg);
+}
+
+.settingsDialog.voiceManagerDialog .voiceManagerFooter .settingsAction,
+.settingsDialog.voiceManagerDialog .voiceManagerFooter .voiceManagerDelete,
+.settingsDialog.voiceManagerDialog .voiceManagerFooter .primaryAction {
+  min-width: auto !important;
+  height: 35px !important;
+  padding: 0 13px !important;
+  font-size: 12.5px !important;
+}
+
+@media (max-width: 1120px) {
+  .settingsDialog.voiceManagerDialog .voiceManagerLayout {
+    grid-template-columns: 214px minmax(0, 1fr) !important;
+  }
+
+  .settingsDialog.voiceManagerDialog .voiceManagerWorkspaceGrid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+@media (max-width: 960px) {
+  .settingsDialog.voiceManagerDialog .voiceManagerLayout {
+    grid-template-columns: 196px minmax(0, 1fr) !important;
+    height: calc(100dvh - 134px) !important;
+  }
+
+  .settingsDialog.voiceManagerDialog .voiceManagerRoleHeading {
+    padding: 9px 11px !important;
+  }
+
+  .settingsDialog.voiceManagerDialog .voiceManagerFooter {
+    flex-wrap: wrap;
+    padding: 8px 12px 10px !important;
+  }
+}

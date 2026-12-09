@@ -20,7 +20,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 
 from tts_api.audio import probe_audio_metadata
-from tts_api.config import Settings
+from tts_api.config import Settings, resolve_deepfilternet3_native
 from tts_api.enhancement import AudioEnhancementError, _model_dir_for_backend
 from tts_api.runtime_memory import local_gpu_generation_lock, release_conflicting_runtimes
 from tts_api.schemas import (
@@ -55,10 +55,8 @@ def clean_preview_dir(settings: Settings) -> Path:
 
 
 def _has_native_deepfilter_binary(settings: Settings) -> tuple[bool, Path | None, Path | None]:
-    executable_name = "deep-filter.exe" if os.name == "nt" else "deep-filter"
-    executable = settings.deepfilternet3_root / executable_name
-    archive = settings.deepfilternet3_root / "DeepFilterNet3_onnx.tar.gz"
-    if executable.is_file() and archive.is_file():
+    executable, archive, _is_bundled = resolve_deepfilternet3_native(settings)
+    if executable is not None and archive is not None:
         return True, executable, archive
     return False, None, None
 

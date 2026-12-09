@@ -93,6 +93,14 @@ declare global {
     desktopExternal?: {
       openLegadoImport: (targetUrl: string) => Promise<string>;
     };
+    desktopDoubao?: {
+      openWebLogin: (options?: { cookieName?: string }) => Promise<
+        | { status: "confirmed"; id: string; name: string; cookieNames: string[] }
+        | { status: "cancelled" }
+        | { status: "timeout" }
+        | { status: "error"; message: string }
+      >;
+    };
     desktopUpdater?: {
       getState: () => Promise<AppUpdateState>;
       check: () => Promise<AppUpdateState>;

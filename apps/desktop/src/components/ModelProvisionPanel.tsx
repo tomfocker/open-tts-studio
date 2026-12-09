@@ -24,6 +24,7 @@ import {
 } from "../api";
 import type {
   ProvisionCatalogItem,
+  ProvisionCategory,
   ProvisionDevice,
   ProvisionEnvironment,
   ProvisionJob,
@@ -32,7 +33,17 @@ import type {
 import "./model-provision-panel.css";
 
 type ModelProvisionPanelProps = {
+  categories?: ProvisionCategory[];
+  title?: string;
+  subtitle?: string;
   onProvisionCompleted?: () => void;
+};
+
+const CATEGORY_LABELS: Record<ProvisionCategory, string> = {
+  tts: "本地 TTS",
+  asr: "语音转写",
+  enhancement: "语音降噪",
+  separation: "人声分轨"
 };
 
 const STAGE_LABELS: Record<string, string> = {
@@ -53,13 +64,16 @@ const STAGE_LABELS: Record<string, string> = {
 };
 
 function layoutBadge(item: ProvisionCatalogItem): { label: string; tone: string } {
-  if (item.current_layout_mode === "managed" && item.instance_status === "ready") {
+  if (item.bundled && (item.ready || item.instance_status === "ready")) {
+    return { label: "随软件自带 · 开箱即用", tone: "bundled" };
+  }
+  if (item.current_layout_mode === "managed" && (item.ready || item.instance_status === "ready")) {
     return { label: "已就绪（自管）", tone: "ready" };
   }
-  if (item.current_layout_mode === "legacy_lazy_pack" && item.instance_status === "ready") {
+  if (item.current_layout_mode === "legacy_lazy_pack" && (item.ready || item.instance_status === "ready")) {
     return { label: "已就绪（旧懒人包）", tone: "legacy" };
   }
-  if (item.instance_status === "ready") {
+  if (item.ready || item.instance_status === "ready") {
     return { label: "已就绪", tone: "ready" };
   }
   if (!item.installable) {
@@ -68,10 +82,24 @@ function layoutBadge(item: ProvisionCatalogItem): { label: string; tone: string 
   return { label: "未安装", tone: "missing" };
 }
 
-export function ModelProvisionPanel({ onProvisionCompleted }: ModelProvisionPanelProps) {
+function formatEstimatedDisk(gb: number): string {
+  if (gb < 0.1) {
+    return `${Math.max(1, Math.round(gb * 1024))} MB`;
+  }
+  return `${gb} GB`;
+}
+
+export function ModelProvisionPanel({
+  categories,
+  title,
+  subtitle,
+  onProvisionCompleted
+}: ModelProvisionPanelProps) {
+  const isToolsMode = Boolean(categories && categories.length > 0 && !categories.includes("tts"));
   const [env, setEnv] = useState<ProvisionEnvironment | null>(null);
   const [catalog, setCatalog] = useState<ProvisionCatalogItem[]>([]);
   const [jobs, setJobs] = useState<ProvisionJob[]>([]);
+  const [activeCategoryFilter, setActiveCategoryFilter] = useState<"all" | ProvisionCategory>("all");
   const [mirror, setMirror] = useState<ProvisionMirror>("auto");
   const [device, setDevice] = useState<ProvisionDevice>("auto");
   const [runSmokeTest, setRunSmokeTest] = useState(true);
@@ -80,21 +108,35 @@ export function ModelProvisionPanel({ onProvisionCompleted }: ModelProvisionPane
   const [error, setError] = useState<string | null>(null);
   const notifiedCompletedRef = useRef<Set<string>>(new Set());
 
+  const categoriesKey = categories?.join(",") ?? "";
+
   const loadAll = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
     try {
+      const allowedSet = categoriesKey ? new Set(categoriesKey.split(",")) : null;
+      const singleCategory = allowedSet && allowedSet.size === 1
+        ? (Array.from(allowedSet)[0] as ProvisionCategory)
+        : undefined;
       const [nextEnv, nextCatalog, nextJobs] = await Promise.all([
         fetchProvisionEnvironment(),
-        fetchProvisionCatalog(),
+        fetchProvisionCatalog(singleCategory),
         fetchProvisionJobs()
       ]);
+      const filteredCatalog = allowedSet
+        ? nextCatalog.filter((item) => allowedSet.has(item.category ?? "tts"))
+        : nextCatalog;
+      const catalogIds = new Set(filteredCatalog.map((item) => item.model_id));
+      const filteredJobs = allowedSet
+        ? nextJobs.filter((job) => catalogIds.has(job.model_id))
+        : nextJobs;
+
       setEnv(nextEnv);
-      setCatalog(nextCatalog);
-      setJobs(nextJobs);
+      setCatalog(filteredCatalog);
+      setJobs(filteredJobs);
       if (!quiet) setError(null);
 
       let newlyCompleted = false;
-      for (const job of nextJobs) {
+      for (const job of filteredJobs) {
         if (job.status === "completed" && !notifiedCompletedRef.current.has(job.id)) {
           notifiedCompletedRef.current.add(job.id);
           if (quiet) newlyCompleted = true;
@@ -105,12 +147,26 @@ export function ModelProvisionPanel({ onProvisionCompleted }: ModelProvisionPane
       }
     } catch (reason) {
       if (!quiet) {
-        setError(reason instanceof Error ? reason.message : "读取一键安装环境失败。");
+        setError(reason instanceof Error ? reason.message : "读取模型安装环境失败。");
       }
     } finally {
       if (!quiet) setLoading(false);
     }
-  }, [onProvisionCompleted]);
+  }, [categoriesKey, onProvisionCompleted]);
+
+  const visibleCatalog = useMemo(() => {
+    if (activeCategoryFilter === "all") return catalog;
+    return catalog.filter((item) => (item.category ?? "tts") === activeCategoryFilter);
+  }, [activeCategoryFilter, catalog]);
+
+  const availableCategories = useMemo(() => {
+    const found: ProvisionCategory[] = [];
+    for (const item of catalog) {
+      const cat = item.category ?? "tts";
+      if (!found.includes(cat)) found.push(cat);
+    }
+    return found;
+  }, [catalog]);
 
   useEffect(() => {
     void loadAll(false);
@@ -190,10 +246,14 @@ export function ModelProvisionPanel({ onProvisionCompleted }: ModelProvisionPane
         <div>
           <strong className="provisionPanelTitle">
             <Sparkles size={16} strokeWidth={1.9} />
-            <span>一键下载与环境适配</span>
+            <span>{title ?? (isToolsMode ? "语音工具一键安装" : "模型下载与环境配置")}</span>
           </strong>
           <p className="provisionPanelSubtitle">
-            在新工作环境无需手工找懒人包：自动建隔离 .venv、匹配 CUDA PyTorch、从国内镜像下载权重并做合成验证。旧版懒人包会自动避让不覆盖。
+            {subtitle ?? (
+              isToolsMode
+                ? "DeepFilterNet3 随软件自带开箱即用；其余转写、降噪与分轨工具可按需一键下载安装。"
+                : "自动创建隔离 .venv、匹配 CUDA 与下载权重；已有旧版懒人包会自动避让不覆盖。"
+            )}
           </p>
         </div>
         <button type="button" className="pathPickButton" onClick={() => void loadAll(false)} disabled={loading}>
@@ -215,7 +275,7 @@ export function ModelProvisionPanel({ onProvisionCompleted }: ModelProvisionPane
           <div className="provisionEnvPill">
             <ShieldCheck size={14} strokeWidth={1.9} />
             <span>
-              加速档位：{env.recommended_torch_index.toUpperCase()} · {env.uv_available ? "uv 就绪（高速）" : "Python venv 回退"}
+              加速档位：{env.recommended_torch_index.toUpperCase()} · {env.uv_available ? "uv 就绪" : "Python venv 回退"}
             </span>
           </div>
           <div className="provisionEnvPill">
@@ -263,9 +323,38 @@ export function ModelProvisionPanel({ onProvisionCompleted }: ModelProvisionPane
             onChange={(event) => setRunSmokeTest(event.target.checked)}
             disabled={hasActiveJob}
           />
-          <span>安装后自动执行首次合成冒烟验证</span>
+          <span>{isToolsMode ? "安装后自动执行可用性自检" : "安装后自动运行首次合成验证"}</span>
         </label>
       </div>
+
+      {availableCategories.length > 1 && (
+        <div className="provisionCategoryTabs" role="tablist" aria-label="工具分类筛选">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeCategoryFilter === "all"}
+            className={activeCategoryFilter === "all" ? "provisionCategoryTab active" : "provisionCategoryTab"}
+            onClick={() => setActiveCategoryFilter("all")}
+          >
+            全部 ({catalog.length})
+          </button>
+          {availableCategories.map((cat) => {
+            const count = catalog.filter((item) => (item.category ?? "tts") === cat).length;
+            return (
+              <button
+                key={cat}
+                type="button"
+                role="tab"
+                aria-selected={activeCategoryFilter === cat}
+                className={activeCategoryFilter === cat ? "provisionCategoryTab active" : "provisionCategoryTab"}
+                onClick={() => setActiveCategoryFilter(cat)}
+              >
+                {CATEGORY_LABELS[cat]} ({count})
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {error && (
         <div className="provisionErrorBanner">
@@ -275,29 +364,42 @@ export function ModelProvisionPanel({ onProvisionCompleted }: ModelProvisionPane
       )}
 
       <div className="provisionCatalogList">
-        {catalog.map((item) => {
+        {visibleCatalog.map((item) => {
           const badge = layoutBadge(item);
           const job = latestJobByModel.get(item.model_id) ?? null;
           const jobRunning = job?.status === "queued" || job?.status === "running";
           const actionBusy = busyAction !== null;
+          const isReady = Boolean(item.ready || item.instance_status === "ready");
+          const targetDirDisplay = item.target_dir || item.default_target_dir;
           return (
-            <div key={item.model_id} className={`provisionCard ${item.installable ? "installable" : "planned"}`}>
+            <div key={item.model_id} className={`provisionCard ${item.installable ? "installable" : "planned"}${item.bundled ? " bundled" : ""}`}>
               <div className="provisionCardHeader">
                 <div>
-                  <strong>{item.display_name}</strong>
+                  <div className="provisionCardTitleRow">
+                    <strong>{item.display_name}</strong>
+                    {availableCategories.length > 1 && item.category && (
+                      <span className="provisionCategoryChip">{CATEGORY_LABELS[item.category]}</span>
+                    )}
+                  </div>
                   <span className="provisionCardMeta">
-                    预计磁盘 {item.estimated_disk_gb} GB · 建议显存 {item.recommended_vram_gb} GB
-                    {item.python_version ? ` · Python ${item.python_version}` : ""}
+                    预计体积 {formatEstimatedDisk(item.estimated_disk_gb)}
+                    {item.recommended_vram_gb > 0 ? ` · 建议显存 ${item.recommended_vram_gb} GB` : " · 零显存 / CPU 直跑"}
+                    {item.python_version ? ` · Python ${item.python_version}` : " · 免 Python 运行时"}
                     {item.requires_cuda ? " · 仅 NVIDIA CUDA" : ""}
                   </span>
                 </div>
                 <span className={`provisionBadge ${badge.tone}`}>{badge.label}</span>
               </div>
               <p className="provisionCardDesc">{item.description}</p>
-              {item.default_target_dir && item.installable && (
+              {targetDirDisplay && item.installable && (
                 <div className="provisionTargetPath">
-                  <span>目标目录：{item.default_target_dir}</span>
+                  <span>{item.bundled ? "内置目录：" : "目标目录："}{targetDirDisplay}</span>
                   {item.legacy_pack_protected && <em>已自动避让旧版懒人包</em>}
+                </div>
+              )}
+              {!isReady && item.missing_items && item.missing_items.length > 0 && (
+                <div className="provisionMissingList">
+                  缺少：{item.missing_items.join("、")}
                 </div>
               )}
               {item.note && <small className="provisionCardNote">{item.note}</small>}
@@ -339,12 +441,18 @@ export function ModelProvisionPanel({ onProvisionCompleted }: ModelProvisionPane
                 {item.installable && !jobRunning && (
                   <button
                     type="button"
-                    className="primaryAction settingsAction"
+                    className={item.bundled || isReady ? "pathPickButton settingsAction" : "primaryAction settingsAction"}
                     disabled={actionBusy}
                     onClick={() => void handleInstall(item)}
                   >
                     {busyAction === `install-${item.model_id}` ? <Loader2 className="spin" size={15} /> : <Download size={15} strokeWidth={1.9} />}
-                    <span>{item.current_layout_mode === "managed" ? "重新校验 / 补全安装" : "一键下载并适配"}</span>
+                    <span>
+                      {item.bundled
+                        ? "独立安装到 models"
+                        : isReady || item.current_layout_mode === "managed"
+                          ? "校验 / 补全"
+                          : "下载并安装"}
+                    </span>
                   </button>
                 )}
                 {jobRunning && job && (

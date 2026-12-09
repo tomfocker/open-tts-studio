@@ -276,3 +276,78 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+
+/* 音频工具分类筛选与随软件自带徽章 */
+.provisionCategoryTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.provisionCategoryTab {
+  height: 29px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line, rgba(128, 148, 168, 0.24));
+  background: var(--surface-control, rgba(255, 255, 255, 0.04));
+  color: var(--muted, inherit);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+
+.provisionCategoryTab:hover {
+  border-color: var(--accent-border, rgba(61, 130, 214, 0.4));
+  color: var(--text, inherit);
+}
+
+.provisionCategoryTab.active {
+  border-color: var(--accent-border, rgba(61, 130, 214, 0.45));
+  background: var(--accent-soft, rgba(61, 130, 214, 0.14));
+  color: var(--accent-dark, #255ea8);
+  font-weight: 700;
+}
+
+.provisionCardTitleRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.provisionCategoryChip {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: rgba(120, 145, 170, 0.14);
+  color: var(--muted, inherit);
+}
+
+.provisionBadge.bundled {
+  background: rgba(24, 184, 120, 0.16);
+  color: #169c66;
+  font-weight: 700;
+}
+
+:root[data-theme="dark"] .provisionBadge.bundled {
+  color: #5ee2aa;
+}
+
+.provisionCard.bundled {
+  border-color: rgba(24, 184, 120, 0.30);
+}
+
+.provisionMissingList {
+  font-size: 11.5px;
+  color: #c87b28;
+  background: rgba(214, 138, 54, 0.10);
+  padding: 5px 9px;
+  border-radius: 8px;
+}
+
+:root[data-theme="dark"] .provisionMissingList {
+  color: #f3ba75;
+}

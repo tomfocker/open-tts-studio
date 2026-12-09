@@ -1,10 +1,12 @@
 const path = require("node:path");
+const http = require("node:http");
+const https = require("node:https");
 const fs = require("node:fs/promises");
 const fsSync = require("node:fs");
 const { randomUUID } = require("node:crypto");
 const { fileURLToPath } = require("node:url");
 const desktopPackage = require("../package.json");
-const { app, BrowserWindow, clipboard, dialog, ipcMain, net, protocol, safeStorage, screen, shell } = require("electron");
+const { app, BrowserWindow, clipboard, dialog, ipcMain, net, protocol, safeStorage, screen, session, shell } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const {
   DEFAULT_WINDOWS_STORAGE_ROOT,
@@ -48,6 +50,7 @@ const { LOCAL_MEDIA_SCHEME, createLocalMediaRegistry, parseByteRange } = require
 const { createUpdateService } = require("./updater-runtime.cjs");
 const { createRealtimeSettingsStore } = require("./realtime-settings-runtime.cjs");
 const { createLlmSettingsStore } = require("./llm-settings-runtime.cjs");
+const { openDoubaoWebLoginWindow } = require("./doubao-web-login.cjs");
 
 protocol.registerSchemesAsPrivileged([{
   scheme: LOCAL_MEDIA_SCHEME,
@@ -456,6 +459,114 @@ ipcMain.handle("file:open-path", (_event, targetPath) => openLocalPath(targetPat
 ipcMain.handle("file:reveal-in-folder", (_event, targetPath) => revealLocalItem(targetPath, shell));
 
 ipcMain.handle("external:open-legado-import", (_event, targetUrl) => openLegadoImportUrl(targetUrl, shell));
+
+function requestLocalApiJson(apiBase, pathname, options = {}) {
+  return new Promise((resolve, reject) => {
+    const targetUrl = new URL(pathname, apiBase);
+    const transport = targetUrl.protocol === "https:" ? https : http;
+    const payload = options.body === undefined ? null : JSON.stringify(options.body);
+    const apiAccessKey = typeof process.env.OPEN_TTS_API_ACCESS_KEY === "string"
+      ? process.env.OPEN_TTS_API_ACCESS_KEY.trim()
+      : "";
+    const headers = {
+      Accept: "application/json",
+      ...(payload !== null ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) } : {}),
+      ...(apiAccessKey ? { "X-OpenTTS-Key": apiAccessKey } : {}),
+      ...(options.headers || {})
+    };
+    const req = transport.request(targetUrl, {
+      method: options.method || "GET",
+      headers,
+      timeout: options.timeoutMs || 15000
+    }, (res) => {
+      const chunks = [];
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("end", () => {
+        const text = Buffer.concat(chunks).toString("utf8");
+        let data = null;
+        if (text) {
+          try {
+            data = JSON.parse(text);
+          } catch {
+            data = null;
+          }
+        }
+        const statusCode = res.statusCode || 0;
+        resolve({ ok: statusCode >= 200 && statusCode < 300, status: statusCode, data });
+      });
+    });
+    req.on("timeout", () => {
+      req.destroy(new Error("本地后端响应超时"));
+    });
+    req.on("error", reject);
+    if (payload !== null) {
+      req.write(payload);
+    }
+    req.end();
+  });
+}
+
+ipcMain.handle("doubao:open-web-login", async (_event, options = {}) => {
+  const cookieName = typeof options?.cookieName === "string" && options.cookieName.trim()
+    ? options.cookieName.trim().slice(0, 100)
+    : "豆包网页账号";
+  const loginResult = await openDoubaoWebLoginWindow({
+    BrowserWindow,
+    session,
+    parentWindow: mainWindow
+  });
+  if (loginResult.status !== "confirmed") {
+    return loginResult;
+  }
+  const apiBase = desktopSettings.apiBase;
+  try {
+    const listResp = await requestLocalApiJson(apiBase, "/v1/doubao/cookies");
+    const existingList = listResp.ok && Array.isArray(listResp.data?.data) ? listResp.data.data : [];
+    const existing = existingList.find((item) => item && item.name === cookieName);
+
+    let saveResp;
+    if (existing?.id) {
+      saveResp = await requestLocalApiJson(apiBase, `/v1/doubao/cookies/${encodeURIComponent(existing.id)}`, {
+        method: "PUT",
+        body: {
+          name: cookieName,
+          value: loginResult.cookie,
+          description: "通过桌面网页窗口登录更新"
+        }
+      });
+    } else {
+      saveResp = await requestLocalApiJson(apiBase, "/v1/doubao/cookies", {
+        method: "POST",
+        body: {
+          name: cookieName,
+          value: loginResult.cookie,
+          description: "通过桌面网页窗口登录添加"
+        }
+      });
+    }
+    const saveJson = saveResp.data;
+    if (!saveResp.ok || saveJson?.success === false) {
+      const detail = saveJson?.detail || saveJson?.message || `保存 Cookie 失败（HTTP ${saveResp.status}）`;
+      return { status: "error", message: detail };
+    }
+    if (existing?.id && existing?.status?.isDisabled) {
+      await requestLocalApiJson(apiBase, `/v1/doubao/cookies/${encodeURIComponent(existing.id)}/toggle`, {
+        method: "POST"
+      }).catch(() => undefined);
+    }
+    return {
+      status: "confirmed",
+      id: saveJson?.data?.id ?? existing?.id ?? "",
+      name: saveJson?.data?.name ?? cookieName,
+      cookieNames: loginResult.cookieNames
+    };
+  } catch (error) {
+    return {
+      status: "error",
+      message: error instanceof Error ? error.message : "保存网页登录 Cookie 失败"
+    };
+  }
+});
 
 ipcMain.handle("file:select-reference-audio", async () => {
   const selectedPath = await selectReferenceAudio(dialog);

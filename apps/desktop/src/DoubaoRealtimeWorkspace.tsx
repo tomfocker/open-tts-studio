@@ -94,8 +94,8 @@ export function DoubaoRealtimeWorkspace({ onOpenLlmSettings }: DoubaoRealtimeWor
   const llmStateDetail = llmReady
     ? llmSettings.baseUrl
     : !llmSettings.enabled
-      ? "全局 LLM 当前已关闭，启用并保存后即可开始对话"
-      : "填写接口地址和模型名并保存后即可开始对话";
+      ? "全局 LLM 已关闭，请在设置中启用"
+      : "请先配置接口地址和模型名";
 
   const loadLlmSettings = useCallback(async () => {
     try {
@@ -143,7 +143,7 @@ export function DoubaoRealtimeWorkspace({ onOpenLlmSettings }: DoubaoRealtimeWor
       return;
     }
     setStatus(llmReady
-      ? "云端实时对话已就绪：输入文字后会自动朗读回复。"
+      ? "已就绪"
       : `豆包音色已就绪；请先${llmSettings.enabled ? "配置" : "启用"}全局 LLM。`
     );
   }, [error, llmReady, llmSettings.enabled, settingsReady, voices.length, voicesReady]);
@@ -174,7 +174,7 @@ export function DoubaoRealtimeWorkspace({ onOpenLlmSettings }: DoubaoRealtimeWor
     try {
       await audio.play();
       setPlayingId(message.id);
-      setStatus("正在播放豆包语音；随时可以暂停或继续输入下一句。");
+      setStatus("正在播放");
     } catch (cause) {
       setPlayingId(null);
       setStatus("语音已生成，但系统没有允许自动播放；点击回复旁的播放按钮即可。" + (cause instanceof Error ? `（${cause.message}）` : ""));
@@ -199,7 +199,7 @@ export function DoubaoRealtimeWorkspace({ onOpenLlmSettings }: DoubaoRealtimeWor
     setDraft("");
     setSending(true);
     setError(null);
-    setStatus("正在请求全局 LLM；完成后交给豆包整段合成，不会占用本地 GPU。 ");
+    setStatus("正在生成回复与语音（不占用本地 GPU）…");
     try {
       const result = await generateDoubaoRealtimeTurn(llmSettings, {
         messages: history,
@@ -234,7 +234,7 @@ export function DoubaoRealtimeWorkspace({ onOpenLlmSettings }: DoubaoRealtimeWor
         </div>
         <div className="doubaoRealtimeNotice">
           <CircleAlert size={16} />
-          <span>不加载 Whispera、Vox 或本地 ASR，不占显存。豆包网页端目前按整段返回 AAC，因此这里优先保证完整、连续的回复播放。</span>
+          <span>不加载本地语音模型，不占显存；豆包网页端按整段返回音频。</span>
         </div>
         <div className="doubaoRealtimeLlmState">
           <span>全局 LLM</span>
@@ -257,12 +257,12 @@ export function DoubaoRealtimeWorkspace({ onOpenLlmSettings }: DoubaoRealtimeWor
           <input type="range" min={-12} max={12} step={1} value={pitch} onChange={(event) => setPitch(Number(event.target.value))} disabled={sending} />
         </label>
         <button type="button" className="doubaoSecondaryButton" onClick={stopPlayback} disabled={!playingId}><Square size={15} fill="currentColor" /><span>停止播放</span></button>
-        <small className="doubaoRealtimeFootnote">这不是本地实时语音交互的替代：若需要麦克风、打断和逐块流式音频，仍使用“本地 TTS → 实时语音交互”。</small>
+        <small className="doubaoRealtimeFootnote">如需麦克风输入、打断与流式播放，请使用本地 TTS 的「实时」模式。</small>
       </aside>
 
       <section className="doubaoPanel doubaoRealtimeConversation">
         <header className="doubaoRealtimeHeader">
-          <div><span className={sending ? "doubaoRealtimeDot active" : "doubaoRealtimeDot"} /><strong>实时朗读会话</strong><small>每轮均使用当前全局 LLM 与当前豆包音色</small></div>
+          <div><span className={sending ? "doubaoRealtimeDot active" : "doubaoRealtimeDot"} /><strong>实时朗读会话</strong></div>
           <button type="button" className="doubaoIconButton" title="清空会话" aria-label="清空会话" onClick={() => { stopPlayback(); setMessages([]); setStatus("已清除本次会话上下文。"); }} disabled={!messages.length || sending}><Trash2 size={16} /></button>
         </header>
         <div className="doubaoRealtimeFeedback">
@@ -271,7 +271,7 @@ export function DoubaoRealtimeWorkspace({ onOpenLlmSettings }: DoubaoRealtimeWor
         </div>
         <div className="doubaoRealtimeMessages" role="log" aria-live="polite" aria-relevant="additions text" aria-atomic="false">
           {!messages.length && (
-            <div className="doubaoRealtimeEmpty"><Volume2 size={30} /><strong>输入一句话开始对话</strong><span>AI 的完整回复会由豆包自动朗读，并保留在本次会话中。</span></div>
+            <div className="doubaoRealtimeEmpty"><Volume2 size={30} /><strong>暂无对话</strong><span>输入消息后将自动朗读回复</span></div>
           )}
           {messages.map((message) => (
             <article key={message.id} className={`doubaoRealtimeMessage ${message.role}${message.pending ? " pending" : ""}`}>

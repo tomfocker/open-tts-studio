@@ -10,17 +10,19 @@ semantics used by ASR and TTS.
 from __future__ import annotations
 
 import json
+import os
 import queue
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
 from tts_api.audio import create_output_path, probe_audio_metadata
-from tts_api.config import Settings, get_settings
+from tts_api.config import Settings, get_settings, resolve_deepfilternet3_native
 from tts_api.runtime_memory import local_gpu_generation_lock, release_conflicting_runtimes
 from tts_api.schemas import (
     AudioEnhancementBackend,
@@ -35,6 +37,7 @@ from tts_api.schemas import (
 MAX_STORED_AUDIO_ENHANCEMENT_JOBS = 200
 _INPUT_ID_RE = re.compile(r"^[a-f0-9]{32}$")
 _DRIVE_PATH_RE = re.compile(r"[A-Za-z]:[\\/][^\s]+")
+_SUBPROCESS_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 _BACKEND_MODELS = {
     AudioEnhancementBackend.deepfilternet3: ("deepfilternet3", "DeepFilterNet3"),
     AudioEnhancementBackend.mossformer2_se_48k: ("mossformer2-se-48k", "MossFormer2_SE_48K"),
@@ -43,14 +46,27 @@ _BACKEND_MODELS = {
 
 def _model_dir_for_backend(backend: AudioEnhancementBackend, settings: Settings) -> Path:
     if backend == AudioEnhancementBackend.deepfilternet3:
+        native_exe, native_archive, _is_bundled = resolve_deepfilternet3_native(settings)
+        if native_exe is not None and native_archive is not None:
+            return native_exe.parent
         root = settings.deepfilternet3_root
         if not (root / "config.ini").is_file() or not (root / "checkpoints").is_dir():
-            raise AudioEnhancementError("DeepFilterNet3 模型包不完整；请选择包含 config.ini 与 checkpoints 的目录。")
+            raise AudioEnhancementError("DeepFilterNet3 模型包不完整；未找到原生 deep-filter 组件或 config.ini + checkpoints 目录。")
         return root
     root = settings.mossformer2_se_root
     if not (root / "last_best_checkpoint").is_file() or not (root / "last_best_checkpoint.pt").is_file():
         raise AudioEnhancementError("MossFormer2_SE_48K 模型包不完整；请选择包含 last_best_checkpoint.pt 的目录。")
     return root
+
+
+def _backends_require_python_runtime(backends: list[AudioEnhancementBackend], settings: Settings) -> bool:
+    for backend in backends:
+        if backend == AudioEnhancementBackend.deepfilternet3:
+            native_exe, native_archive, _is_bundled = resolve_deepfilternet3_native(settings)
+            if native_exe is not None and native_archive is not None:
+                continue
+        return True
+    return False
 
 
 class AudioEnhancementError(RuntimeError):
@@ -361,8 +377,9 @@ class AudioEnhancementRunner:
 
     def _run_work(self, job_id: str, work: AudioEnhancementWork) -> None:
         settings = self.settings
-        if not settings.audio_enhancement_python.is_file():
-            raise AudioEnhancementError("未找到语音增强 Python 运行时；请在设置中配置已安装 PyTorch、DeepFilterNet 与 ClearVoice 的 Python。")
+        needs_python = _backends_require_python_runtime(work.request.backends, settings)
+        if needs_python and not settings.audio_enhancement_python.is_file():
+            raise AudioEnhancementError("未找到语音增强 Python 运行时；MossFormer2_SE_48K 或 Python 版 DeepFilterNet3 需要配置已安装 PyTorch 与 ClearVoice 的 Python。")
         work_dir = settings.audio_enhancement_work_dir / job_id
         prepared_input = work_dir / "input-48k-mono.wav"
         work_dir.mkdir(parents=True, exist_ok=True)
@@ -374,13 +391,13 @@ class AudioEnhancementRunner:
                 raise AudioEnhancementError("媒体音轨时长为零，无法进行语音增强。")
 
             outputs: list[AudioEnhancementOutput] = []
-            with local_gpu_generation_lock:
-                try:
-                    release_conflicting_runtimes("audio_enhancement", settings)
-                except RuntimeError as exc:
-                    raise AudioEnhancementError(str(exc)) from exc
-                total = len(work.request.backends)
+            total = len(work.request.backends)
+
+            def run_all_backends() -> None:
                 for index, backend in enumerate(work.request.backends, start=1):
+                    current = self.store.get(job_id)
+                    if current is not None and current.status == AudioEnhancementJobStatus.cancelled:
+                        return
                     _model_id, display_name = _BACKEND_MODELS[backend]
                     model_dir = _model_dir_for_backend(backend, settings)
                     start_progress = 20 + int((index - 1) / total * 70)
@@ -403,6 +420,22 @@ class AudioEnhancementRunner:
                         duration_seconds=output_duration,
                     ))
                     self.store.update_outputs(job_id, outputs)
+
+            if needs_python:
+                with local_gpu_generation_lock:
+                    try:
+                        release_conflicting_runtimes("audio_enhancement", settings)
+                    except RuntimeError as exc:
+                        raise AudioEnhancementError(str(exc)) from exc
+                    run_all_backends()
+            else:
+                # Native DeepFilterNet3 executes purely on CPU without claiming GPU VRAM,
+                # so it does not evict a warmed local TTS engine.
+                run_all_backends()
+
+            current = self.store.get(job_id)
+            if current is not None and current.status == AudioEnhancementJobStatus.cancelled:
+                return
             warnings = ["增强结果用于对比；音色克隆前建议优先试听轻度预设，避免过度处理改变音色。"]
             self.store.mark_completed(job_id, outputs, warnings=warnings)
         finally:
@@ -436,6 +469,49 @@ class AudioEnhancementRunner:
         if completed.returncode != 0 or not destination.is_file():
             raise AudioEnhancementError("无法将媒体转换为本地增强所需的 48 kHz WAV。")
 
+    def _run_native_deepfilter(
+        self,
+        job_id: str,
+        executable: Path,
+        archive: Path,
+        source: Path,
+        destination: Path,
+        preset: str,
+    ) -> None:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="open-tts-deepfilter-") as temp_root:
+            out_dir = Path(temp_root)
+            command = [
+                str(executable),
+                "--model",
+                str(archive),
+                "--compensate-delay",
+                "--output-dir",
+                str(out_dir),
+            ]
+            if preset == "strong":
+                command.append("--pf")
+            elif preset == "light":
+                command.extend(("--atten-lim-db", "8"))
+            command.append(str(source))
+            process = subprocess.Popen(
+                command,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                creationflags=_SUBPROCESS_FLAGS,
+            )
+            with self._lock:
+                self._processes[job_id] = process
+            stdout, stderr = process.communicate()
+            generated = out_dir / source.name
+            if process.returncode != 0 or not generated.is_file() or generated.stat().st_size <= 44:
+                detail = _safe_error(stderr or stdout or "DeepFilterNet3 原生降噪进程退出异常。")
+                raise AudioEnhancementError(detail)
+            shutil.copyfile(generated, destination)
+
     def _run_backend(
         self,
         job_id: str,
@@ -445,6 +521,18 @@ class AudioEnhancementRunner:
         model_dir: Path,
         preset: str,
     ) -> None:
+        if backend == AudioEnhancementBackend.deepfilternet3:
+            executable_name = "deep-filter.exe" if os.name == "nt" else "deep-filter"
+            candidate_exe = model_dir / executable_name
+            candidate_archive = model_dir / "DeepFilterNet3_onnx.tar.gz"
+            if candidate_exe.is_file() and candidate_archive.is_file():
+                self._run_native_deepfilter(job_id, candidate_exe, candidate_archive, source, destination, preset)
+                return
+            native_exe, native_archive, _is_bundled = resolve_deepfilternet3_native(self.settings)
+            if native_exe is not None and native_archive is not None:
+                self._run_native_deepfilter(job_id, native_exe, native_archive, source, destination, preset)
+                return
+
         tool_path = Path(__file__).resolve().parents[1] / "tools" / "run_audio_enhancement.py"
         if not tool_path.is_file():
             raise AudioEnhancementError("语音增强运行脚本缺失，请修复本地安装。")
@@ -471,6 +559,7 @@ class AudioEnhancementRunner:
             text=True,
             encoding="utf-8",
             errors="replace",
+            creationflags=_SUBPROCESS_FLAGS,
         )
         with self._lock:
             self._processes[job_id] = process

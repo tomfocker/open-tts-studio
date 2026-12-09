@@ -915,6 +915,27 @@
   color: var(--text-muted);
 }
 
+.mediaSamplerInstallToolLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 31px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mediaSamplerInstallToolLink:hover {
+  filter: brightness(0.97);
+}
+
 .mediaSamplerPreviewCleanBtn {
   width: 100%;
   height: 32px !important;

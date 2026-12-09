@@ -842,10 +842,15 @@ export type AppSettings = {
   audio_enhancement_python: string;
   audio_enhancement_runtime_installed: boolean;
   audio_enhancement_device: "auto" | "cuda" | "cpu";
+  bundled_models_root?: string;
   deepfilternet3_root: string;
   deepfilternet3_model_installed: boolean;
+  deepfilternet3_native_ready?: boolean;
+  deepfilternet3_bundled?: boolean;
+  deepfilternet3_ready?: boolean;
   mossformer2_se_root: string;
   mossformer2_se_model_installed: boolean;
+  mossformer2_ready?: boolean;
   audio_enhancement_ready: boolean;
   audio_separation_python: string;
   audio_separation_runtime_installed: boolean;
@@ -1153,6 +1158,7 @@ export type DoubaoQrSession = {
   qrCodeUrl: string;
   qrCodeImg: string;
   expiresIn: number;
+  copywriting?: string | null;
 };
 
 export type DoubaoQrStatus = {
@@ -1353,10 +1359,18 @@ export type ProvisionEnvironment = {
   warnings: string[];
 };
 
+export type ProvisionCategory = "tts" | "asr" | "enhancement" | "separation";
+
 export type ProvisionCatalogItem = {
   model_id: string;
   display_name: string;
   description: string;
+  category?: ProvisionCategory;
+  bundled?: boolean;
+  installed?: boolean;
+  ready?: boolean;
+  missing_items?: string[];
+  target_dir?: string | null;
   installable: boolean;
   phase: string;
   strategy: string;

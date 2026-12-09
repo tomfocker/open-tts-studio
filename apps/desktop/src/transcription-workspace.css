@@ -335,16 +335,47 @@
   color: var(--text-muted);
 }
 
-.transcriptionBackendField > small.transcriptionBackendUnavailable {
-  padding: 7px 9px;
+.transcriptionBackendUnavailableBox {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 10px;
   border-radius: 9px;
   border: 1px solid rgba(217, 155, 58, 0.34);
   background: rgba(217, 155, 58, 0.10);
+}
+
+.transcriptionBackendUnavailableBox .transcriptionBackendUnavailable {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  font-size: 11px;
+  line-height: 1.45;
   color: #a86214;
 }
 
-:root[data-theme="dark"] .transcriptionBackendField > small.transcriptionBackendUnavailable {
+:root[data-theme="dark"] .transcriptionBackendUnavailableBox .transcriptionBackendUnavailable {
   color: #f6d8a8;
+}
+
+.transcriptionInstallLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.transcriptionInstallLink:hover {
+  filter: brightness(0.97);
 }
 
 /* 主按钮（全站统一 38px 柔雾渐变） */

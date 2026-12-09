@@ -1323,12 +1323,12 @@ body {
 }
 
 .voiceAvatarPickerGrid.studioPack {
-  grid-template-columns: repeat(6, minmax(46px, 1fr));
-  gap: 9px;
+  grid-template-columns: repeat(8, minmax(38px, 1fr));
+  gap: 8px;
 }
 
 .voiceAvatarPickerGrid.studioPack .voiceAvatarOption {
-  border-radius: 16px;
+  border-radius: 14px;
 }
 
 /* 清扫同类穿帮：快速预设标签与底部正则化/降噪开关统一柔雾轻质感 */

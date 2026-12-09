@@ -15,9 +15,16 @@ from tts_api.jobs import get_job_runner
 from tts_api.projects import get_project_runner
 from tts_api.transcription import get_transcription_runner
 from tts_api.enhancement import get_audio_enhancement_runner
-from tts_api.model_provisioner import get_provision_runner
+from tts_api.model_provisioner import get_provision_runner, register_settings_reloaded_callback
 from tts_api.separation import get_audio_separation_runner
 from tts_api.routes import alignments, audio_assets, doubao, doubao_books, doubao_legacy, doubao_realtime, enhancements, health, jobs, legado, llm, mcp, model_directories, model_instances, model_packages, model_provisioning, models, outputs, projects, realtime, runtime, separations, settings as settings_routes, speech, system, tasks, transcriptions, voices
+
+
+def _reload_audio_tool_runners(updated_settings) -> None:
+    get_transcription_runner(updated_settings)
+    get_audio_enhancement_runner(updated_settings)
+    get_audio_separation_runner(updated_settings)
+    get_alignment_runner(updated_settings).settings = updated_settings
 
 
 def create_app() -> FastAPI:
@@ -31,6 +38,7 @@ def create_app() -> FastAPI:
         get_transcription_runner()
         get_audio_enhancement_runner()
         get_audio_separation_runner()
+        register_settings_reloaded_callback(_reload_audio_tool_runners)
         get_provision_runner()
         yield
         shutdown_indextts2_workers()

@@ -9,6 +9,7 @@ import {
   Database,
   FileText,
   Gauge,
+  Globe,
   HardDrive,
   KeyRound,
   Library,
@@ -358,6 +359,9 @@ export function DoubaoWorkspace({ onClose, onOpenLlmSettings, initialTab = "synt
   const [qrSession, setQrSession] = useState<DoubaoQrSession | null>(null);
   const [qrStatus, setQrStatus] = useState<DoubaoQrStatus | null>(null);
   const [qrCookieName, setQrCookieName] = useState("豆包扫码账号");
+  const [qrRemainingSeconds, setQrRemainingSeconds] = useState(0);
+  const qrPollInFlightRef = useRef(false);
+  const canUseWebLogin = typeof window !== "undefined" && Boolean(window.desktopDoubao?.openWebLogin);
 
   const initialServer = useMemo(initialReaderServer, []);
   const [serverIp, setServerIp] = useState(initialServer.ip);
@@ -624,17 +628,45 @@ export function DoubaoWorkspace({ onClose, onOpenLlmSettings, initialTab = "synt
 
   useEffect(() => {
     if (!qrSession || ["confirmed", "expired", "error"].includes(qrStatus?.status || "")) return;
+    let cancelled = false;
+    qrPollInFlightRef.current = false;
     const poll = async () => {
+      if (cancelled || qrPollInFlightRef.current) return;
+      qrPollInFlightRef.current = true;
       try {
         const nextStatus = await pollDoubaoQrLogin(qrSession.sessionId);
-        setQrStatus(nextStatus);
+        if (!cancelled) setQrStatus(nextStatus);
       } catch (cause) {
-        const message = cause instanceof Error ? cause.message : "扫码状态检查失败";
-        setQrStatus({ status: "error", message });
-        setError(message);
+        if (!cancelled) {
+          const message = cause instanceof Error ? cause.message : "扫码状态检查失败";
+          setQrStatus({ status: "error", message });
+          setError(message);
+        }
+      } finally {
+        qrPollInFlightRef.current = false;
       }
     };
     const timer = window.setInterval(() => void poll(), 1_500);
+    return () => {
+      cancelled = true;
+      qrPollInFlightRef.current = false;
+      window.clearInterval(timer);
+    };
+  }, [qrSession, qrStatus?.status]);
+
+  useEffect(() => {
+    if (!qrSession || ["confirmed", "expired", "error"].includes(qrStatus?.status || "")) return;
+    const timer = window.setInterval(() => {
+      setQrRemainingSeconds((current) => {
+        if (current <= 1) {
+          setQrStatus((prev) => (prev && ["confirmed", "expired", "error"].includes(prev.status)
+            ? prev
+            : { status: "expired", message: "二维码已过期，请刷新二维码" }));
+          return 0;
+        }
+        return current - 1;
+      });
+    }, 1_000);
     return () => window.clearInterval(timer);
   }, [qrSession, qrStatus?.status]);
 
@@ -782,9 +814,10 @@ export function DoubaoWorkspace({ onClose, onOpenLlmSettings, initialTab = "synt
   }
 
   async function onStartQrLogin() {
-    const result = await runAction("qr-start", startDoubaoQrLogin, "二维码已生成，请使用豆包 App 扫描");
+    const result = await runAction("qr-start", startDoubaoQrLogin, "二维码已生成，请使用豆包或抖音 App 扫描");
     if (result) {
       setQrSession(result);
+      setQrRemainingSeconds(Math.max(1, Number(result.expiresIn || 180)));
       setQrStatus({ status: "pending", message: "等待扫描二维码" });
     }
   }
@@ -799,9 +832,38 @@ export function DoubaoWorkspace({ onClose, onOpenLlmSettings, initialTab = "synt
     if (result) {
       setQrSession(null);
       setQrStatus(null);
+      setQrRemainingSeconds(0);
       await loadCookieState();
       setStatus(await fetchDoubaoStatus());
     }
+  }
+
+  async function onOpenDoubaoWebLogin() {
+    const bridge = window.desktopDoubao?.openWebLogin;
+    if (!bridge) return;
+    const targetName = qrCookieName.trim() || "豆包网页账号";
+    const result = await runAction("doubao-web-login", async () => {
+      const response = await bridge({ cookieName: targetName });
+      if (response.status === "error") {
+        throw new Error(response.message || "网页窗口登录失败");
+      }
+      return response;
+    });
+    if (!result) return;
+    if (result.status === "cancelled") {
+      setMessage("已取消网页窗口登录");
+      return;
+    }
+    if (result.status === "timeout") {
+      setError("网页窗口登录超时，请重试");
+      return;
+    }
+    setQrSession(null);
+    setQrStatus(null);
+    setQrRemainingSeconds(0);
+    await loadCookieState();
+    setStatus(await fetchDoubaoStatus());
+    setMessage(`网页登录成功，账号「${result.name || targetName}」已加密保存`);
   }
 
   async function onSaveCookie() {
@@ -1181,7 +1243,7 @@ export function DoubaoWorkspace({ onClose, onOpenLlmSettings, initialTab = "synt
         tab: "synthesis" as const,
         icon: <Wand2 size={variant === "landing" ? 26 : 19} />,
         title: "语音合成",
-        description: "输入文本，选择音色生成自然语音",
+        description: "文本转语音，支持多音色与语速音调",
         meta: voices.length ? `${voices.length} 个预设音色` : "音色读取中",
         accent: ""
       },
@@ -1189,7 +1251,7 @@ export function DoubaoWorkspace({ onClose, onOpenLlmSettings, initialTab = "synt
         tab: "realtime" as const,
         icon: <Volume2 size={variant === "landing" ? 26 : 19} />,
         title: "实时对话",
-        description: "连接 LLM，连续语音交流",
+        description: "接入全局 LLM，文字对话自动朗读",
         meta: "全局 LLM 由设置中心维护",
         accent: "realtime"
       },
@@ -1197,7 +1259,7 @@ export function DoubaoWorkspace({ onClose, onOpenLlmSettings, initialTab = "synt
         tab: "reader" as const,
         icon: <BookOpen size={variant === "landing" ? 26 : 19} />,
         title: "批量电子书",
-        description: "导入书籍，预制章节音频",
+        description: "导入 TXT / EPUB 或连接书架批量预制",
         meta: cachedBooks.length ? `${cachedBooks.length} 本缓存书` : "暂无缓存书",
         accent: "reader"
       }
@@ -1235,7 +1297,7 @@ export function DoubaoWorkspace({ onClose, onOpenLlmSettings, initialTab = "synt
           <span className="doubaoBrandIcon"><Cloud size={21} strokeWidth={1.9} /></span>
           <div>
             <strong>豆包 TTS</strong>
-            <span>云端语音工作台 · WebSocket 适配</span>
+            <span>云端语音工作台</span>
           </div>
         </div>
 
@@ -1271,7 +1333,6 @@ export function DoubaoWorkspace({ onClose, onOpenLlmSettings, initialTab = "synt
           <div className="doubaoLandingIntro">
             <span className="doubaoLandingEyebrow">CLOUD TTS WORKSPACE</span>
             <h1 id="doubao-landing-title">选择工作方式</h1>
-            <p>从一个入口开始你的云端语音工作流</p>
           </div>
           {renderModeCards("landing")}
           <div className="doubaoLandingStatus" aria-label="云端状态概览">
@@ -1309,7 +1370,7 @@ export function DoubaoWorkspace({ onClose, onOpenLlmSettings, initialTab = "synt
           <div className="doubaoSynthesisLayout">
             <section className="doubaoPanel doubaoComposer">
               <div className="doubaoSectionHeading">
-                <div><Sparkles size={18} /><span><strong>文本转语音</strong><small>使用豆包网页端内部 WebSocket，不需要火山引擎密钥</small></span></div>
+                <div><Sparkles size={18} /><span><strong>文本转语音</strong><small>豆包网页端通道，无需火山引擎密钥</small></span></div>
                 <span className="doubaoProviderBadge">doubao-web</span>
               </div>
               <label className="doubaoField doubaoTextField">
@@ -1379,7 +1440,7 @@ export function DoubaoWorkspace({ onClose, onOpenLlmSettings, initialTab = "synt
                   <div className="doubaoAudioPreviewHeading">
                     <span>
                       <strong>{speechResult ? selectedVoice?.name || "豆包音色" : "音频预览"}</strong>
-                      <small>{speechResult ? `${audioFormat.toUpperCase()} · ${speechResult.sample_rate} Hz · 可直接试听` : "生成完成后无需打开文件即可播放"}</small>
+                      <small>{speechResult ? `${audioFormat.toUpperCase()} · ${speechResult.sample_rate} Hz` : "暂无音频"}</small>
                     </span>
                     <output>{formatPlaybackTime(speechPlaybackTime)} / {formatPlaybackTime(speechDuration)}</output>
                   </div>
@@ -1444,7 +1505,7 @@ export function DoubaoWorkspace({ onClose, onOpenLlmSettings, initialTab = "synt
                       <button type="button" className="doubaoSpeechHistoryDelete" title="删除历史与音频" aria-label="删除历史与音频" onClick={() => { void confirmDestructive("删除合成历史？", "将删除这条合成历史和对应音频文件。此操作无法撤销。").then((confirmed) => { if (confirmed) void onDeleteSpeechHistory(item); }); }}><Trash2 size={13} /></button>
                     </article>
                   ))}
-                  {!speechHistory.length && <div className="doubaoEmptyState small"><Volume2 size={20} /><span>生成后的音频会出现在这里</span></div>}
+                  {!speechHistory.length && <div className="doubaoEmptyState small"><Volume2 size={20} /><span>暂无记录</span></div>}
                 </div>
               </section>
             </section>
@@ -1491,8 +1552,17 @@ export function DoubaoWorkspace({ onClose, onOpenLlmSettings, initialTab = "synt
                   <>
                     <div className="doubaoQrImage"><img src={qrSession.qrCodeImg} alt="豆包登录二维码" /></div>
                     <div className="doubaoQrSteps">
-                      <span className={`doubaoQrState ${qrStatus?.status || "pending"}`}><Wifi size={16} />{qrStatus?.message || "等待扫描"}</span>
-                      <ol><li>打开豆包 App 扫描二维码</li><li>在手机端确认登录</li><li>确认后将账号加密保存</li></ol>
+                      <div className="doubaoQrStateRow">
+                        <span className={`doubaoQrState ${qrStatus?.status || "pending"}`}><Wifi size={16} />{qrStatus?.message || "等待扫描"}</span>
+                        {!["confirmed", "expired", "error"].includes(qrStatus?.status || "") && qrRemainingSeconds > 0 && (
+                          <span className="doubaoQrCountdown">剩余 {formatPlaybackTime(qrRemainingSeconds)}</span>
+                        )}
+                      </div>
+                      <ol>
+                        <li>{qrSession.copywriting || "打开豆包或抖音 App 扫描二维码"}</li>
+                        <li>在手机端确认登录</li>
+                        <li>确认后将账号加密保存</li>
+                      </ol>
                       {qrStatus?.status === "confirmed" && (
                         <label className="doubaoField"><span>账号名称</span><input value={qrCookieName} maxLength={100} onChange={(event) => setQrCookieName(event.target.value)} /></label>
                       )}
@@ -1502,9 +1572,16 @@ export function DoubaoWorkspace({ onClose, onOpenLlmSettings, initialTab = "synt
                             {pendingAction === "qr-confirm" ? <Loader2 className="spin" size={16} /> : <ShieldCheck size={16} />}<span>保存账号</span>
                           </button>
                         ) : (
-                          <button type="button" className="doubaoSecondaryButton" disabled={actionBusy} onClick={() => void onStartQrLogin()}>{pendingAction === "qr-start" ? <Loader2 className="spin" size={15} /> : <RefreshCw size={15} />}<span>刷新二维码</span></button>
+                          <>
+                            <button type="button" className="doubaoSecondaryButton" disabled={actionBusy} onClick={() => void onStartQrLogin()}>{pendingAction === "qr-start" ? <Loader2 className="spin" size={15} /> : <RefreshCw size={15} />}<span>刷新二维码</span></button>
+                            {canUseWebLogin && (
+                              <button type="button" className="doubaoSecondaryButton" disabled={actionBusy} onClick={() => void onOpenDoubaoWebLogin()}>
+                                {pendingAction === "doubao-web-login" ? <Loader2 className="spin" size={15} /> : <Globe size={15} />}<span>网页窗口登录</span>
+                              </button>
+                            )}
+                          </>
                         )}
-                        <button type="button" className="doubaoGhostButton" disabled={actionBusy} onClick={() => { setQrSession(null); setQrStatus(null); }}>取消</button>
+                        <button type="button" className="doubaoGhostButton" disabled={actionBusy} onClick={() => { setQrSession(null); setQrStatus(null); setQrRemainingSeconds(0); }}>取消</button>
                       </div>
                     </div>
                   </>
@@ -1512,10 +1589,17 @@ export function DoubaoWorkspace({ onClose, onOpenLlmSettings, initialTab = "synt
                   <div className="doubaoQrEmpty">
                     <span><KeyRound size={29} /></span>
                     <strong>免手工复制 Cookie</strong>
-                    <p>扫码确认后，后端直接接收登录凭据并加密落盘，页面不会显示 Cookie 明文。</p>
-                    <button type="button" className="doubaoPrimaryButton" disabled={actionBusy} onClick={() => void onStartQrLogin()}>
-                      {pendingAction === "qr-start" ? <Loader2 className="spin" size={17} /> : <LogIn size={17} />}<span>生成登录二维码</span>
-                    </button>
+                    <p>{canUseWebLogin ? "扫码或网页登录后加密保存，不显示明文。" : "扫码后凭据由后端加密保存，不显示明文。"}</p>
+                    <div className="doubaoButtonRow center">
+                      <button type="button" className="doubaoPrimaryButton" disabled={actionBusy} onClick={() => void onStartQrLogin()}>
+                        {pendingAction === "qr-start" ? <Loader2 className="spin" size={17} /> : <LogIn size={17} />}<span>生成登录二维码</span>
+                      </button>
+                      {canUseWebLogin && (
+                        <button type="button" className="doubaoSecondaryButton" disabled={actionBusy} onClick={() => void onOpenDoubaoWebLogin()}>
+                          {pendingAction === "doubao-web-login" ? <Loader2 className="spin" size={16} /> : <Globe size={16} />}<span>网页窗口登录</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
@@ -1622,7 +1706,7 @@ export function DoubaoWorkspace({ onClose, onOpenLlmSettings, initialTab = "synt
               <button type="button" className="doubaoPrimaryButton" disabled={pendingAction === "ebook-import"} onClick={() => ebookFileInputRef.current?.click()}>
                 {pendingAction === "ebook-import" ? <Loader2 className="spin" size={16} /> : <Upload size={16} />}<span>导入 TXT / EPUB</span>
               </button>
-              <p className="doubaoImportHint">支持自动识别常见章节标题；导入后可预览、勾选章节，并复用现有任务队列批量生成。</p>
+              <p className="doubaoImportHint">自动识别常见章节标题，支持筛选后批量预制。</p>
               <div className="doubaoReaderDivider"><span>或连接 Legado 书架</span></div>
               <div className="doubaoSectionHeading compact"><div><Wifi size={18} /><span><strong>阅读 Web 服务</strong><small>从已有书架读取章节</small></span></div></div>
               <div className="doubaoServerForm">
@@ -1639,13 +1723,13 @@ export function DoubaoWorkspace({ onClose, onOpenLlmSettings, initialTab = "synt
                     <span><strong>{bookName(book)}</strong><small>{String(book.author || "作者未知")} · {book.totalChapters ?? "?"} 章</small></span>
                   </button>
                 ))}
-                {!books.length && <div className="doubaoEmptyState small"><BookOpen size={23} /><span>导入电子书或连接阅读后显示书籍</span></div>}
+                {!books.length && <div className="doubaoEmptyState small"><BookOpen size={23} /><span>暂无书籍</span></div>}
               </div>
             </aside>
 
             <section className="doubaoPanel doubaoChapterWorkspace">
               <div className="doubaoSectionHeading">
-                <div><BookOpen size={18} /><span><strong>{bookName(selectedBook)}</strong><small>{selectedBook ? `${chapters.length} 章 · ${selectedBookIsLocal ? "本地电子书" : "Legado 书架"} · ID ${bookId || "生成中"}` : "导入一本电子书或从左侧选择书籍"}</small></span></div>
+                <div><BookOpen size={18} /><span><strong>{bookName(selectedBook)}</strong>{selectedBook && <small>{chapters.length} 章 · {selectedBookIsLocal ? "本地电子书" : "Legado 书架"} · ID {bookId || "生成中"}</small>}</span></div>
                 {selectedBook && !selectedBookIsLocal && (
                   <div className="doubaoButtonRow">
                     <button type="button" className="doubaoSecondaryButton" disabled={pendingAction === "cache-book"} onClick={() => void onCacheSelectedBook()}>
@@ -1700,7 +1784,7 @@ export function DoubaoWorkspace({ onClose, onOpenLlmSettings, initialTab = "synt
                     </button>
                   </div>
                 </>
-              ) : <div className="doubaoEmptyState fill"><BookOpen size={30} /><strong>导入一本电子书开始</strong><span>TXT / EPUB 可直接分章节、预览并批量预制音频</span></div>}
+              ) : <div className="doubaoEmptyState fill"><BookOpen size={30} /><strong>未选择书籍</strong><span>从左侧导入 TXT / EPUB 或连接阅读书架</span></div>}
             </section>
 
             <aside className="doubaoReaderRight">
@@ -1744,7 +1828,7 @@ export function DoubaoWorkspace({ onClose, onOpenLlmSettings, initialTab = "synt
               </section>
               <section className="doubaoPanel doubaoPreviewCard">
                 <div className="doubaoSectionHeading compact"><div><FileText size={18} /><span><strong>章节预览</strong><small>{chapterPreview?.title || "尚未选择"}</small></span></div></div>
-                <div className="doubaoPreviewContent">{chapterPreview?.content || "点击章节右侧的“预览正文”查看内容。"}</div>
+                <div className="doubaoPreviewContent">{chapterPreview?.content || "未选择章节"}</div>
               </section>
             </aside>
           </div>
@@ -1808,12 +1892,12 @@ export function DoubaoWorkspace({ onClose, onOpenLlmSettings, initialTab = "synt
                     </article>
                   );
                 })}
-                {!tasks.length && <div className="doubaoEmptyState fill"><Gauge size={27} /><strong>暂无预制任务</strong><span>从“阅读预制”选择章节后创建任务</span></div>}
+                {!tasks.length && <div className="doubaoEmptyState fill"><Gauge size={27} /><strong>暂无预制任务</strong></div>}
               </div>
             </section>
 
             <section className="doubaoPanel doubaoCacheBooksPanel">
-              <div className="doubaoSectionHeading"><div><Database size={18} /><span><strong>书籍缓存</strong><small>正文缓存和预制音频统一管理</small></span></div><div className="doubaoButtonRow"><button type="button" className="doubaoSecondaryButton" onClick={() => { void confirmDestructive("清空全部书籍缓存？", "将清空所有正文缓存和预制音频。此操作无法撤销。", "全部清空").then((confirmed) => { if (confirmed) void onTaskAction("cache-clear-all", () => clearDoubaoBookCache("all"), "全部豆包缓存已清空"); }); }}><Trash2 size={15} /><span>清空全部</span></button></div></div>
+              <div className="doubaoSectionHeading"><div><Database size={18} /><span><strong>书籍缓存</strong></span></div><div className="doubaoButtonRow"><button type="button" className="doubaoSecondaryButton" onClick={() => { void confirmDestructive("清空全部书籍缓存？", "将清空所有正文缓存和预制音频。此操作无法撤销。", "全部清空").then((confirmed) => { if (confirmed) void onTaskAction("cache-clear-all", () => clearDoubaoBookCache("all"), "全部豆包缓存已清空"); }); }}><Trash2 size={15} /><span>清空全部</span></button></div></div>
               <div className="doubaoCachedBookGrid">
                 {cachedBooks.map((book, index) => {
                   const identifier = cachedBookIdentifier(book);
@@ -1829,7 +1913,7 @@ export function DoubaoWorkspace({ onClose, onOpenLlmSettings, initialTab = "synt
                     </article>
                   );
                 })}
-                {!cachedBooks.length && <div className="doubaoEmptyState"><Database size={26} /><strong>缓存为空</strong><span>缓存正文或完成预制后会显示在这里</span></div>}
+                {!cachedBooks.length && <div className="doubaoEmptyState"><Database size={26} /><strong>缓存为空</strong></div>}
               </div>
               {inspectedCachedBook && (
                 <section className="doubaoCacheInspector">
@@ -1855,7 +1939,7 @@ export function DoubaoWorkspace({ onClose, onOpenLlmSettings, initialTab = "synt
                       {!inspectedCachedChapters.length && <div className="doubaoEmptyState small"><Database size={20} /><span>没有可显示的章节</span></div>}
                     </div>
                     <article className="doubaoCacheChapterPreview standalone">
-                      {cacheChapterPreview ? <><header><div><strong>{cacheChapterPreview.title}</strong><small>{cacheChapterPreview.detail}</small></div><button type="button" className="doubaoIconButton" title="关闭预览" aria-label="关闭章节预览" onClick={() => setCacheChapterPreview(null)}><X size={14} /></button></header><pre>{cacheChapterPreview.content}</pre></> : <div className="doubaoEmptyState fill"><FileText size={24} /><strong>选择一个章节</strong><span>正文或预制索引会显示在这里</span></div>}
+                      {cacheChapterPreview ? <><header><div><strong>{cacheChapterPreview.title}</strong><small>{cacheChapterPreview.detail}</small></div><button type="button" className="doubaoIconButton" title="关闭预览" aria-label="关闭章节预览" onClick={() => setCacheChapterPreview(null)}><X size={14} /></button></header><pre>{cacheChapterPreview.content}</pre></> : <div className="doubaoEmptyState fill"><FileText size={24} /><strong>未选择章节</strong></div>}
                     </article>
                   </div>
                 </section>
@@ -1900,7 +1984,7 @@ export function DoubaoWorkspace({ onClose, onOpenLlmSettings, initialTab = "synt
                   {documentsLoading ? <div className="doubaoEmptyState small"><Loader2 className="spin" size={21} /><strong>正在读取维护文档</strong><span>只读取当前项目内的说明文件。</span></div> : documents.length ? documents.map((document) => <button type="button" key={document.id} className={selectedDocument?.id === document.id ? "active" : ""} aria-pressed={selectedDocument?.id === document.id} onClick={() => void onOpenDocument(document.id)}><FileText size={16} /><span><strong>{document.name}</strong><small>{document.path} · {formatBytes(document.size)}</small></span></button>) : <div className="doubaoEmptyState small"><Search size={21} /><strong>{documentQuery.trim() ? "没有匹配的维护文档" : "暂无本地维护文档"}</strong><span>{documentQuery.trim() ? "换一个关键词，或清除搜索条件后重试。" : "本版本没有可展示的项目说明文件。"}</span></div>}
                 </div>
                 <article className="doubaoDocContent">
-                  {selectedDocument ? <><header><strong>{selectedDocument.name}</strong><span>{selectedDocument.path}</span></header><pre>{selectedDocument.content}</pre></> : <div className="doubaoEmptyState fill"><FileText size={26} /><strong>选择文档阅读</strong><span>维护说明来自当前项目本地文件</span></div>}
+                  {selectedDocument ? <><header><strong>{selectedDocument.name}</strong><span>{selectedDocument.path}</span></header><pre>{selectedDocument.content}</pre></> : <div className="doubaoEmptyState fill"><FileText size={26} /><strong>选择文档阅读</strong></div>}
                 </article>
               </div>
             </section>

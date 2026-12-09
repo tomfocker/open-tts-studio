@@ -422,11 +422,40 @@ def test_provisioning_rest_and_mcp_endpoints(tmp_path: Path, monkeypatch):
         cat_resp = client.get("/v1/model-provisioning/catalog")
         assert cat_resp.status_code == 200
         by_id = {item["model_id"]: item for item in cat_resp.json()}
-        assert set(by_id) == {"voxcpm2", "indextts2", "breeze_tts2"}
+        assert {
+            "voxcpm2",
+            "indextts2",
+            "breeze_tts2",
+            "deepfilternet3",
+            "mossformer2_se_48k",
+            "sensevoice",
+            "qwen3_asr",
+            "qwen3_aligner",
+            "mdx_vocals",
+            "mdx23c_instvoc_hq",
+            "mdx_karaoke",
+        }.issubset(set(by_id))
         assert by_id["voxcpm2"]["installable"] is True
+        assert by_id["voxcpm2"]["category"] == "tts"
         assert by_id["indextts2"]["installable"] is True
         assert by_id["breeze_tts2"]["installable"] is True
         assert by_id["breeze_tts2"]["requires_cuda"] is True
+
+        tts_only = client.get("/v1/model-provisioning/catalog", params={"category": "tts"})
+        assert tts_only.status_code == 200
+        assert {item["model_id"] for item in tts_only.json()} == {"voxcpm2", "indextts2", "breeze_tts2"}
+
+        enh_only = client.get("/v1/model-provisioning/catalog", params={"category": "enhancement"})
+        assert enh_only.status_code == 200
+        assert {item["model_id"] for item in enh_only.json()} == {"deepfilternet3", "mossformer2_se_48k"}
+
+        sep_only = client.get("/v1/model-provisioning/catalog", params={"category": "separation"})
+        assert sep_only.status_code == 200
+        assert {item["model_id"] for item in sep_only.json()} == {"mdx_vocals", "mdx23c_instvoc_hq", "mdx_karaoke"}
+
+        asr_only = client.get("/v1/model-provisioning/catalog", params={"category": "asr"})
+        assert asr_only.status_code == 200
+        assert {item["model_id"] for item in asr_only.json()} == {"sensevoice", "qwen3_asr", "qwen3_aligner"}
 
         # REST create -> get -> cancel -> retry
         created = client.post(

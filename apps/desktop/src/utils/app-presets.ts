@@ -24,7 +24,19 @@ export const STUDIO_AVATAR_NAMES = [
   "丁香圆框 · 温柔学姐",
   "银霜侧分 · 清冷青年",
   "蜜糖渔夫 · 甜美生活",
-  "陶红围巾 · 沉稳熟男"
+  "陶红围巾 · 沉稳熟男",
+  "莓果双丸 · 绘本女童",
+  "晴空护目 · 动画男童",
+  "丝带麻花 · 校园少女",
+  "滑板耳机 · 热血少年",
+  "酒红耳环 · 知性御姐",
+  "金丝知性 · 质感大叔",
+  "翠玉盘发 · 温婉学者",
+  "醇咖络腮 · 浑厚大叔",
+  "珍珠银发 · 故事奶奶",
+  "格纹爷爷 · 说书爷爷",
+  "时尚潮奶 · 酷飒银发",
+  "靛蓝宗师 · 仙风老者"
 ] as const;
 
 export type VoiceAvatarPackMeta = {
@@ -44,11 +56,11 @@ export const VOICE_AVATAR_PACKS: readonly VoiceAvatarPackMeta[] = [
     id: "studio",
     label: "时尚潮玩",
     badge: "新",
-    description: "12 位 3D 时尚潮玩角色（透明精抠）",
+    description: "24 位全年龄段 3D 时尚潮玩角色（童声 / 少年 / 青年 / 职场 / 银发）",
     url: voiceAvatarPackStudio,
     columns: 4,
-    rows: 3,
-    count: 12,
+    rows: 6,
+    count: 24,
     names: STUDIO_AVATAR_NAMES
   },
   {
@@ -100,7 +112,19 @@ const STUDIO_AVATAR_AURAS = [
   "rgba(168, 85, 247, 0.24)",  // 09 丁香圆框
   "rgba(14, 165, 233, 0.24)",  // 10 银霜侧分
   "rgba(234, 179, 8, 0.24)",   // 11 蜜糖渔夫
-  "rgba(234, 88, 12, 0.24)"    // 12 陶红围巾
+  "rgba(234, 88, 12, 0.24)",   // 12 陶红围巾
+  "rgba(251, 113, 133, 0.26)", // 13 莓果双丸
+  "rgba(251, 146, 60, 0.26)",  // 14 晴空护目
+  "rgba(56, 189, 248, 0.24)",  // 15 丝带麻花
+  "rgba(52, 211, 153, 0.26)",  // 16 滑板耳机
+  "rgba(190, 18, 60, 0.24)",   // 17 酒红耳环
+  "rgba(217, 119, 6, 0.24)",   // 18 金丝知性
+  "rgba(16, 185, 129, 0.24)",  // 19 翠玉盘发
+  "rgba(180, 83, 9, 0.24)",    // 20 醇咖络腮
+  "rgba(236, 72, 153, 0.22)",  // 21 珍珠银发
+  "rgba(22, 163, 74, 0.22)",   // 22 格纹爷爷
+  "rgba(249, 115, 22, 0.26)",  // 23 时尚潮奶
+  "rgba(99, 102, 241, 0.24)"   // 24 靛蓝宗师
 ];
 
 export function voiceAvatarAuraFor(voice: VoicePreset | undefined, avatars: Record<string, VoiceAvatar>): string {

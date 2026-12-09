@@ -227,12 +227,10 @@ export function SettingsCenterModal(props: SettingsCenterModalProps) {
   const asrReady = settingsDraft.asr_backend === "qwen3"
     ? Boolean(appSettings?.qwen_asr_model_installed)
     : Boolean(appSettings?.sensevoice_ready);
-  const enhReady = Boolean(appSettings?.audio_enhancement_ready);
-  const enhPartial = Boolean(
-    !enhReady
-    && (appSettings?.deepfilternet3_model_installed || appSettings?.mossformer2_se_model_installed)
-    && appSettings?.audio_enhancement_runtime_installed
-  );
+  const dfReady = Boolean(appSettings?.deepfilternet3_ready ?? (appSettings?.deepfilternet3_native_ready || (appSettings?.deepfilternet3_model_installed && appSettings?.audio_enhancement_runtime_installed)));
+  const mfReady = Boolean(appSettings?.mossformer2_ready ?? (appSettings?.mossformer2_se_model_installed && appSettings?.audio_enhancement_runtime_installed));
+  const enhBothReady = dfReady && mfReady;
+  const enhAnyReady = dfReady || mfReady || Boolean(appSettings?.audio_enhancement_ready);
   const sepReady = Boolean(appSettings?.audio_separation_ready);
 
   const settingsOffline = !appSettings && !settingsHydrating;
@@ -240,11 +238,13 @@ export function SettingsCenterModal(props: SettingsCenterModalProps) {
     ? { cls: "loading", text: "正在检测…" }
     : settingsOffline
       ? { cls: "", text: "等待连接" }
-      : enhReady
+      : enhBothReady
         ? { cls: "ready", text: "双模型已就绪" }
-        : enhPartial
-          ? { cls: "ready", text: "部分模型就绪" }
-          : { cls: "warn", text: "未安装" };
+        : dfReady && appSettings?.deepfilternet3_bundled
+          ? { cls: "ready", text: "DeepFilterNet3 随包就绪" }
+          : enhAnyReady
+            ? { cls: "ready", text: "部分模型就绪" }
+            : { cls: "warn", text: "未安装" };
 
   const separationBadge = settingsHydrating
     ? { cls: "loading", text: "正在检测…" }
@@ -278,7 +278,6 @@ export function SettingsCenterModal(props: SettingsCenterModalProps) {
         <header className="scHeader">
           <div className="scHeaderCopy">
             <strong>设置中心</strong>
-            <span>统一存储目录、语音引擎、辅助工具与外观设置</span>
           </div>
           <button type="button" className="modalClose" title="关闭设置中心" aria-label="关闭设置中心" onClick={() => void closeSettings()}>
             <X size={18} strokeWidth={2} />
@@ -373,7 +372,7 @@ export function SettingsCenterModal(props: SettingsCenterModalProps) {
                     <span className="scCardIcon"><HardDrive size={16} strokeWidth={2} /></span>
                     <div>
                       <strong>统一存储目录</strong>
-                      <span>所有语音引擎、识别/降噪/去 BGM 运行时、音色库和配音成品都集中存放在这一个目录下；换盘也只需改这里</span>
+                      <span>模型、运行时、音色库与输出文件统一存放于此，换盘只需修改此目录</span>
                     </div>
                   </div>
                   <span className={`scBadge ${storageBadge.cls}`}>{storageBadge.text}</span>
@@ -381,7 +380,7 @@ export function SettingsCenterModal(props: SettingsCenterModalProps) {
 
                 <div className="scStorageRootBox">
                   <div className="scStoragePathMain">
-                    <small>当前集中管理目录（软件升级不覆盖）</small>
+                    <small>当前目录（升级不覆盖）</small>
                     <code>{currentStorageRoot || (settingsHydrating ? "正在同步目录…" : "D:\\open-tts")}</code>
                   </div>
                   <div className="scStorageActions">
@@ -539,7 +538,6 @@ export function SettingsCenterModal(props: SettingsCenterModalProps) {
                     <span className="scCardIcon"><Cpu size={16} strokeWidth={2} /></span>
                     <div>
                       <strong>语音生成与显存管理</strong>
-                      <span>决定打开软件时的默认引擎，以及闲置多久后自动归还显卡显存</span>
                     </div>
                   </div>
                 </div>
@@ -564,7 +562,7 @@ export function SettingsCenterModal(props: SettingsCenterModalProps) {
                 <div className="scSwitchRow">
                   <div>
                     <strong>打开软件时自动预热默认引擎</strong>
-                    <span>提前把默认引擎加载进显存，首次配音不必等待；会占用约 6–8 GB 显存</span>
+                    <span>启动时提前加载默认引擎，约占用 6–8 GB 显存</span>
                   </div>
                   <button
                     type="button"
@@ -621,7 +619,7 @@ export function SettingsCenterModal(props: SettingsCenterModalProps) {
                       ))}
                     </div>
                   </div>
-                  <small>停止配音超过该时长后，软件会自动卸载本地 TTS 引擎并释放显存，不影响游戏和其他软件。</small>
+                  <small>空闲超过该时长后自动卸载本地 TTS 引擎并释放显存。</small>
                 </div>
               </section>
 
@@ -631,7 +629,7 @@ export function SettingsCenterModal(props: SettingsCenterModalProps) {
                     <span className="scCardIcon"><Sparkles size={16} strokeWidth={2} /></span>
                     <div>
                       <strong>AI 文本助手（全局 LLM）</strong>
-                      <span>用于「AI 润色风格提示词」、配音文案改写与实时语音对话；支持本地 Ollama 或任意 OpenAI 兼容接口</span>
+                      <span>供提示词润色、文案改写与实时对话共用，兼容 Ollama 与 OpenAI 接口</span>
                     </div>
                   </div>
                   <span className={settingsLlmConfigured ? "scBadge ready" : "scBadge"}>
@@ -679,7 +677,6 @@ export function SettingsCenterModal(props: SettingsCenterModalProps) {
                     {globalLlmTesting ? <Loader2 className="spin" size={15} /> : <Wifi size={15} strokeWidth={1.9} />}
                     <span>{globalLlmTesting ? "测试中…" : "测试连接"}</span>
                   </button>
-                  <span className="scInlineHint">修改后点击底部「保存设置」即可一并生效</span>
                 </div>
 
                 {(globalLlmError || globalLlmMessage) && (
@@ -699,7 +696,7 @@ export function SettingsCenterModal(props: SettingsCenterModalProps) {
           {/* ==================== Tab 2: 语音引擎 ==================== */}
           {settingsSection === "engines" && (
             <>
-              <ModelProvisionPanel onProvisionCompleted={onProvisionCompleted} />
+              <ModelProvisionPanel categories={["tts"]} onProvisionCompleted={onProvisionCompleted} />
 
               <section className="scCard">
                 <div className="scCardHeader">
@@ -707,7 +704,7 @@ export function SettingsCenterModal(props: SettingsCenterModalProps) {
                     <span className="scCardIcon"><Settings size={16} strokeWidth={2} /></span>
                     <div>
                       <strong>已配置语音引擎</strong>
-                      <span>全部引擎统一存放在存储目录的 models 文件夹下自动管理，无需单独设置路径</span>
+                      <span>托管于 models 目录自动探测</span>
                     </div>
                   </div>
                   <span className="scBadge ready">{readyEngineCount}/{modelInstances.length} 就绪</span>
@@ -838,10 +835,15 @@ export function SettingsCenterModal(props: SettingsCenterModalProps) {
           {/* ==================== Tab 3: 语音工具 ==================== */}
           {settingsSection === "tools" && (
             <>
+              <ModelProvisionPanel
+                categories={["asr", "enhancement", "separation"]}
+                onProvisionCompleted={onProvisionCompleted}
+              />
+
               <div className="scIntroBanner">
                 <div className="scIntroBannerMain">
                   <Info size={15} />
-                  <span>语音识别、降噪与去 BGM 工具全部自动探测统一存储目录中的 models 文件夹，按需占用显存，无需单独配置路径。</span>
+                  <span>工具模型自动探测自 models 目录，按需占用显存。</span>
                 </div>
                 {currentModelStoreRoot && (
                   <button
@@ -870,7 +872,7 @@ export function SettingsCenterModal(props: SettingsCenterModalProps) {
                     <span className="scCardIcon"><Mic2 size={16} strokeWidth={2} /></span>
                     <div>
                       <strong>语音识别（ASR）</strong>
-                      <span>用于音色库自动提取参考音频台词，以及「转写文字」工作台的语音转文字</span>
+                      <span>用于参考音频台词识别与音视频转写</span>
                     </div>
                   </div>
                   <span className={`scBadge ${asrBadge.cls}`}>{asrBadge.text}</span>
@@ -928,7 +930,7 @@ export function SettingsCenterModal(props: SettingsCenterModalProps) {
                     <span className="scCardIcon"><Wand2 size={16} strokeWidth={2} /></span>
                     <div>
                       <strong>语音降噪与增强</strong>
-                      <span>用于「语音增强」工作台，以及 B 站采样 / 音色库中的「提取干净人声（降噪）」</span>
+                      <span>用于语音增强与采样人声降噪</span>
                     </div>
                   </div>
                   <span className={`scBadge ${enhancementBadge.cls}`}>{enhancementBadge.text}</span>
@@ -936,14 +938,15 @@ export function SettingsCenterModal(props: SettingsCenterModalProps) {
 
                 {appSettings && (
                   <div className="scStatusPills">
-                    <span className={appSettings.deepfilternet3_model_installed ? "scStatusPill ready" : "scStatusPill"}>
-                      <span className="scDot" />DeepFilterNet3（极速去底噪）
+                    <span className={dfReady ? "scStatusPill ready" : "scStatusPill"}>
+                      <span className="scDot" />
+                      DeepFilterNet3（{appSettings.deepfilternet3_bundled ? "随软件自带 · 开箱即用" : appSettings.deepfilternet3_native_ready ? "原生免 Python 就绪" : dfReady ? "已就绪" : "未安装"}）
                     </span>
-                    <span className={appSettings.mossformer2_se_model_installed ? "scStatusPill ready" : "scStatusPill"}>
-                      <span className="scDot" />MossFormer2_SE_48K（深度增强）
+                    <span className={mfReady ? "scStatusPill ready" : "scStatusPill"}>
+                      <span className="scDot" />MossFormer2_SE_48K（{mfReady ? "已就绪" : "可选安装"}）
                     </span>
                     <span className={appSettings.audio_enhancement_runtime_installed ? "scStatusPill ready" : "scStatusPill"}>
-                      <span className="scDot" />专用运行时 {appSettings.audio_enhancement_runtime_installed ? "已就绪" : "未安装"}
+                      <span className="scDot" />Python 运行时 {appSettings.audio_enhancement_runtime_installed ? "已就绪" : "仅 MossFormer2 需要"}
                     </span>
                   </div>
                 )}
@@ -978,7 +981,7 @@ export function SettingsCenterModal(props: SettingsCenterModalProps) {
                     <span className="scCardIcon"><Waves size={16} strokeWidth={2} /></span>
                     <div>
                       <strong>人声与伴奏分离（去 BGM）</strong>
-                      <span>用于「人声伴奏分轨」工作台，以及采样时把视频背景音乐剥离出来提取干净人声</span>
+                      <span>用于人声伴奏分轨与采样去 BGM</span>
                     </div>
                   </div>
                   <span className={`scBadge ${separationBadge.cls}`}>{separationBadge.text}</span>
@@ -1035,7 +1038,6 @@ export function SettingsCenterModal(props: SettingsCenterModalProps) {
                     <span className="scCardIcon"><Palette size={16} strokeWidth={2} /></span>
                     <div>
                       <strong>界面外观</strong>
-                      <span>切换日光/暗夜界面与全局强调色，所有工作台实时同步生效</span>
                     </div>
                   </div>
                 </div>
@@ -1138,7 +1140,7 @@ export function SettingsCenterModal(props: SettingsCenterModalProps) {
                     <span className="scCardIcon"><Save size={16} strokeWidth={2} /></span>
                     <div>
                       <strong>配置备份与换机迁移</strong>
-                      <span>导出常规偏好设置（不含 API Key、音色音频和历史产出，可安全备份）</span>
+                      <span>仅导出常规偏好，不含 API Key、音色与音频文件</span>
                     </div>
                   </div>
                 </div>

@@ -42,3 +42,34 @@ test("desktop voice avatar packs exist and have valid WebP headers", () => {
     assert.equal(header.subarray(8, 12).toString("ascii"), "WEBP");
   }
 });
+
+test("desktop package configures bundled DeepFilterNet3 model resource and runtime env", () => {
+  const desktopRoot = path.resolve(__dirname, "..");
+  const manifest = JSON.parse(fs.readFileSync(path.join(desktopRoot, "package.json"), "utf-8"));
+  const resource = manifest.build.extraResources.find((item) => item.to === "workspace/models/bundled");
+
+  assert.ok(resource, "bundled models extraResource mapping is missing");
+  assert.equal(resource.from, ".runtime/bundled-models");
+  assert.match(manifest.scripts["prepare:bundled-models"], /prepare-bundled-models\.cjs/);
+  assert.match(manifest.scripts["prepare:runtime"], /prepare-bundled-models\.cjs/);
+
+  const { buildBackendLaunchOptions, createDesktopPaths } = require("./desktop-runtime.cjs");
+  const devPaths = createDesktopPaths(__dirname, path.resolve("D:/code/tts"));
+  const devLaunch = buildBackendLaunchOptions(devPaths, 8765);
+  assert.equal(
+    devLaunch.env.OPEN_TTS_BUNDLED_MODELS_ROOT,
+    path.join(path.resolve("D:/code/tts"), "apps", "desktop", ".runtime", "bundled-models")
+  );
+
+  const packagedPaths = createDesktopPaths(__dirname, path.resolve("D:/OpenTTS/resources/workspace"), {
+    resourcesRoot: path.resolve("D:/OpenTTS/resources"),
+    storageRoot: path.resolve("D:/open-tts"),
+    dataRoot: path.resolve("D:/open-tts/data"),
+    modelStoreRoot: path.resolve("D:/open-tts/models")
+  });
+  const packagedLaunch = buildBackendLaunchOptions(packagedPaths, 8765);
+  assert.equal(
+    packagedLaunch.env.OPEN_TTS_BUNDLED_MODELS_ROOT,
+    path.join(path.resolve("D:/OpenTTS/resources/workspace"), "models", "bundled")
+  );
+});

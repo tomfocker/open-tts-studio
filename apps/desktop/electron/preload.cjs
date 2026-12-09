@@ -66,6 +66,10 @@ contextBridge.exposeInMainWorld("desktopExternal", {
   openLegadoImport: (targetUrl) => ipcRenderer.invoke("external:open-legado-import", targetUrl)
 });
 
+contextBridge.exposeInMainWorld("desktopDoubao", {
+  openWebLogin: (options) => ipcRenderer.invoke("doubao:open-web-login", options)
+});
+
 contextBridge.exposeInMainWorld("desktopUpdater", {
   getState: () => ipcRenderer.invoke("app-update:get-state"),
   check: () => ipcRenderer.invoke("app-update:check"),

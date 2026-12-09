@@ -329,7 +329,7 @@ export function VinylStageHero({
           : isDoubao
             ? "云端就绪"
             : isModelLoaded
-              ? "已热驻留 · 秒出声"
+              ? "已热驻留"
               : "按需加载";
 
   // Authentic LP Collector's Sleeve + Sliding Matte Black Vinyl Disc (zero pasted-on-record look, zero fake stick tonearm!)
@@ -586,7 +586,7 @@ export function VinylStageHero({
             <div className="vinylPillRow">
               <span className="vinylPillGrad">盲盒抽卡</span>
               <strong style={{ fontSize: 14, color: "var(--text)" }}>
-                {drawSession?.status === "cancelled" ? "已停止，已完成候选仍可试听" : "选择一条候选作为当前试听结果"}
+                {drawSession?.status === "cancelled" ? "已停止，已完成候选可试听" : "选择一条候选"}
               </strong>
             </div>
             <span className="vinylPillSoft">{drawCandidates.length} / {drawSession?.total ?? drawCandidates.length} 条可用</span>
@@ -639,7 +639,7 @@ export function VinylStageHero({
                   </div>
 
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 11.5, color: "var(--muted)" }}>
-                    <span>{candidate.result.sample_rate} Hz · 点击试听</span>
+                    <span>{candidate.result.sample_rate} Hz</span>
                     {selected && <CheckCircle2 size={15} strokeWidth={2.2} style={{ color: "var(--accent)" }} />}
                   </div>
                 </button>
@@ -668,27 +668,26 @@ export function VinylStageHero({
                         : isDoubao
                           ? currentVoiceName
                           : needsVoiceSelection
-                            ? "选择一位声音角色"
+                            ? "选择音色"
                             : cloneMode === "音色设计"
-                              ? "自由音色设计"
-                              : "纯文本直出配音"}
+                              ? "音色设计"
+                              : "文本生成"}
                   </span>
                 </h2>
-                {!compactStage && (
-                  <p className="vsHeroSub">
-                    {isWarmingModel
-                      ? (modelWarmupState?.message ?? `${modelDisplayName} 正在加载权重到显存，预热完成后即可秒进推理。`)
-                      : selectedVoice
-                        ? `${selectedVoice.subtitle || "本地参考音色"}${voiceSampleLabel ? ` · ${voiceSampleLabel}` : ""}${result ? ` · 最新成品 ${formatDuration(result.duration_seconds)}` : showSampleAudition ? " · 点击可试听角色样音" : ""}`
-                        : result
-                          ? `${resultModelName || modelDisplayName} · ${formatKhz(result.sample_rate)} · 时长 ${formatDuration(result.duration_seconds)} · 可直接试听或加入音色库`
-                          : needsVoiceSelection
-                            ? "从下方快速选角登台，或在左侧音色库选择与导入新角色。"
-                            : cloneMode === "音色设计"
-                              ? "用自然语言描述性别、年龄、音色与情绪，无需参考音频即可生成专属声音。"
-                              : "输入配音文案即可直接合成，无需选择参考音色。"}
-                  </p>
-                )}
+                {!compactStage && (() => {
+                  const heroSubText = isWarmingModel
+                    ? (modelWarmupState?.message ?? `${modelDisplayName} 正在加载权重到显存…`)
+                    : selectedVoice
+                      ? `${selectedVoice.subtitle || "本地参考音色"}${voiceSampleLabel ? ` · ${voiceSampleLabel}` : ""}${result ? ` · 最新成品 ${formatDuration(result.duration_seconds)}` : ""}`
+                      : result
+                        ? `${resultModelName || modelDisplayName} · ${formatKhz(result.sample_rate)} · ${formatDuration(result.duration_seconds)}`
+                        : needsVoiceSelection
+                          ? ""
+                          : cloneMode === "音色设计"
+                            ? "无需参考音频，用自然语言描述性别、年龄、音色与语气。"
+                            : "无需参考音色，直接输入文案合成。";
+                  return heroSubText ? <p className="vsHeroSub">{heroSubText}</p> : null;
+                })()}
               </div>
 
               {(showSampleAudition || (result && onTogglePlayback)) && (
@@ -737,7 +736,7 @@ export function VinylStageHero({
             {missingRequiredReferenceText && onRecognizeReference && !compactStage && (
               <div className="vsMissingRefHint" role="status">
                 <AlertCircle size={13} strokeWidth={2} />
-                <span>该角色尚未写入参考原文，当前模式需先识别一次才可生成</span>
+                <span>当前模式需先识别参考原文</span>
                 <button
                   type="button"
                   className="vsRefRecognizeBtn"
@@ -745,7 +744,7 @@ export function VinylStageHero({
                   onClick={onRecognizeReference}
                 >
                   {recognizingReference ? <Loader2 className="spin" size={12} /> : <Wand2 size={12} strokeWidth={2} />}
-                  <span>{recognizingReference ? "识别中…" : "一键识别"}</span>
+                  <span>{recognizingReference ? "识别中…" : "识别原文"}</span>
                 </button>
               </div>
             )}
@@ -755,8 +754,7 @@ export function VinylStageHero({
               <div className={compactStage ? "vsQuickCastBox compact" : "vsQuickCastBox"}>
                 {!compactStage && (
                   <div className="vsQuickCastHeader">
-                    <span>快速登台</span>
-                    <small>点击角色直接载入专辑封套</small>
+                    <span>常用音色</span>
                   </div>
                 )}
                 <div className="vsQuickCastGrid" role="group" aria-label="快捷选择音色角色">
@@ -878,14 +876,14 @@ export function VinylStageHero({
                   <span>配音文案</span>
                   <strong>
                     <CheckCircle2 size={13} strokeWidth={2} />
-                    <em>{inputLength > 0 ? `${inputLength} 字就绪` : "等待输入"}</em>
+                    <em>{inputLength > 0 ? `${inputLength} 字` : "未输入"}</em>
                   </strong>
                 </div>
                 <div className={canGenerate ? "vsSpecCell ready" : "vsSpecCell"}>
                   <span>运行状态</span>
                   <strong>
                     <AudioLines size={13} strokeWidth={2} />
-                    <em>{canGenerate ? "随时可合成" : "待完善条件"}</em>
+                    <em>{canGenerate ? "已就绪" : "待完善"}</em>
                   </strong>
                 </div>
               </div>

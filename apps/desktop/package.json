@@ -18,7 +18,8 @@
     "desktop": "npm run build && set OPEN_TTS_DESKTOP_FORCE_DIST=1&& electron electron/main.cjs",
     "electron": "electron electron/main.cjs",
     "test:electron": "node electron/run-tests.cjs",
-    "prepare:runtime": "node electron/prepare-python-runtime.cjs",
+    "prepare:bundled-models": "node electron/prepare-bundled-models.cjs",
+    "prepare:runtime": "node electron/prepare-python-runtime.cjs && node electron/prepare-bundled-models.cjs",
     "package:dir": "npm run prepare:runtime && npm run build && electron-builder --win dir --x64",
     "package:portable": "npm run prepare:runtime && npm run build && electron-builder --win portable --x64 --publish never",
     "verify:release": "node electron/release-assets.cjs",
@@ -80,6 +81,10 @@
       {
         "from": ".runtime/python",
         "to": "workspace/runtime/python"
+      },
+      {
+        "from": ".runtime/bundled-models",
+        "to": "workspace/models/bundled"
       },
       {
         "from": "../../model-registry",

@@ -42,6 +42,7 @@ import "./transcription-workspace.css";
 
 type TranscriptionWorkspaceProps = {
   onClose: () => void;
+  onOpenToolSettings?: () => void;
 };
 
 type ManagedDesktopInput = {
@@ -95,7 +96,7 @@ function isActive(job: TranscriptionJob | null): boolean {
   return Boolean(job && (job.status === "queued" || job.status === "running"));
 }
 
-export function TranscriptionWorkspace({ onClose }: TranscriptionWorkspaceProps) {
+export function TranscriptionWorkspace({ onClose, onOpenToolSettings }: TranscriptionWorkspaceProps) {
   const [media, setMedia] = useState<ManagedDesktopInput | null>(null);
   const [outputFormat, setOutputFormat] = useState<TranscriptionOutputFormat>("txt");
   const [backend, setBackend] = useState<TranscriptionBackend>("sensevoice");
@@ -148,7 +149,12 @@ export function TranscriptionWorkspace({ onClose }: TranscriptionWorkspaceProps)
     void refreshJobs();
     void refreshRuntimeReadiness();
     const timer = window.setInterval(() => void refreshJobs(true), 1800);
-    return () => window.clearInterval(timer);
+    const onToolsChanged = () => void refreshRuntimeReadiness();
+    window.addEventListener("opentts:tools-changed", onToolsChanged);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("opentts:tools-changed", onToolsChanged);
+    };
   }, []);
 
   useEffect(() => {
@@ -192,7 +198,7 @@ export function TranscriptionWorkspace({ onClose }: TranscriptionWorkspaceProps)
         const picked = await window.desktopFiles.selectTranscriptionMedia();
         if (picked) {
           setMedia(picked);
-          setMessage("媒体已在本地受控暂存，可开始转写。");
+          setMessage("媒体已载入，可开始转写。");
         }
       } catch (reason) {
         setError(reason instanceof Error ? reason.message : "无法导入本地媒体。");
@@ -354,7 +360,7 @@ export function TranscriptionWorkspace({ onClose }: TranscriptionWorkspaceProps)
 
         <div className="transcriptionBody">
           <section className="transcriptionSetup" aria-label="创建转写任务">
-            <div className="transcriptionSectionHeading"><div><Upload size={17} /><span><strong>选择媒体</strong><small>音频或视频仅在本机处理</small></span></div></div>
+            <div className="transcriptionSectionHeading"><div><Upload size={17} /><span><strong>输入媒体</strong></span></div></div>
             <button className="transcriptionPicker" type="button" disabled={actionBusy} onClick={() => void selectMedia()}>
               {pendingAction === "select" ? <Loader2 className="spin" size={20} /> : media ? <Film size={20} /> : <Upload size={20} />}
               <span>{media ? media.fileName : "选择本地音频或视频"}</span>
@@ -381,7 +387,19 @@ export function TranscriptionWorkspace({ onClose }: TranscriptionWorkspaceProps)
                 <option value="qwen3">Qwen3-ASR · 本地高精度</option>
               </select>
               {outputFormat === "srt" ? <small><ShieldCheck size={13} />SRT 固定使用 Qwen3-ASR + ForcedAligner，不估算时间。</small> : <small>TXT 不会启动强制对齐模型。</small>}
-              {selectedBackendReady === false && <small className="transcriptionBackendUnavailable"><AlertCircle size={13} />{backend === "qwen3" ? "Qwen3-ASR 的本地模型、运行时或引擎尚未就绪，请先在设置中检查模型目录。" : "SenseVoiceSmall 的本地模型或运行时尚未就绪，请先在设置中检查模型目录。"}</small>}
+              {selectedBackendReady === false && (
+                <div className="transcriptionBackendUnavailableBox">
+                  <small className="transcriptionBackendUnavailable">
+                    <AlertCircle size={13} />
+                    {backend === "qwen3" ? "Qwen3-ASR 本地模型或运行时尚未就绪。" : "SenseVoiceSmall 本地模型或运行时尚未就绪。"}
+                  </small>
+                  {onOpenToolSettings && (
+                    <button type="button" className="transcriptionInstallLink" onClick={onOpenToolSettings}>
+                      <Download size={13} />前往设置 → 语音工具一键安装
+                    </button>
+                  )}
+                </div>
+              )}
             </label>
 
             <button className="transcriptionPrimaryButton" type="button" disabled={!media || actionBusy || selectedBackendReady === false} onClick={() => void start()}>
@@ -392,7 +410,7 @@ export function TranscriptionWorkspace({ onClose }: TranscriptionWorkspaceProps)
 
           <section className="transcriptionResult" aria-live="polite">
             <div className="transcriptionSectionHeading">
-              <div><FileText size={17} /><span><strong>转写结果</strong><small>{selectedJob ? selectedJob.source_file_name : "选择媒体后创建任务"}</small></span></div>
+              <div><FileText size={17} /><span><strong>转写结果</strong>{selectedJob && <small>{selectedJob.source_file_name}</small>}</span></div>
               <button type="button" className="transcriptionIconButton" title="刷新任务" aria-label="刷新转写任务" disabled={actionBusy} onClick={() => void refreshJobs()}><RefreshCw size={16} /></button>
             </div>
 
@@ -455,7 +473,7 @@ export function TranscriptionWorkspace({ onClose }: TranscriptionWorkspaceProps)
                     {editedText !== null && selectedJob.segments.length > 0 && <small className="transcriptionExportHint">手工修改会写入 TXT；SRT 会保留原始分段与时间轴。</small>}
                   </>
                 ) : isActive(selectedJob) ? (
-                  <div className="transcriptionEmptyState"><Loader2 className="spin" size={28} /><strong>{selectedJob.status === "queued" ? "正在等待本地模型" : "正在识别媒体音轨"}</strong><span>不会上传到外部服务。</span></div>
+                  <div className="transcriptionEmptyState"><Loader2 className="spin" size={28} /><strong>{selectedJob.status === "queued" ? "正在等待本地模型" : "正在识别媒体音轨"}</strong><span>纯本地识别</span></div>
                 ) : (
                   <div className="transcriptionEmptyState"><AlertCircle size={27} /><strong>{selectedJob.status === "cancelled" ? "任务已取消" : "本次转写未完成"}</strong><span>可检查本地模型安装后重试。</span></div>
                 )}
@@ -464,14 +482,14 @@ export function TranscriptionWorkspace({ onClose }: TranscriptionWorkspaceProps)
                   {(selectedJob.status === "failed" || selectedJob.status === "cancelled") && <button type="button" disabled={actionBusy} onClick={() => void retry()}>{pendingAction === "retry" ? <Loader2 className="spin" size={15} /> : <RotateCw size={15} />}{selectedJob.backend === "qwen3" ? "按当前 Qwen 配置重试" : "按当前配置重试"}</button>}
                 </div>
               </>
-            ) : <div className="transcriptionEmptyState"><FileAudio size={30} /><strong>还没有转写任务</strong><span>选择真实音频或视频后即可在本机生成文本或字幕。</span></div>}
+            ) : <div className="transcriptionEmptyState"><FileAudio size={30} /><strong>暂无转写任务</strong><span>选择音频或视频开始本地识别</span></div>}
           </section>
 
           <aside className="transcriptionHistory" aria-label="最近转写任务">
             <div className="transcriptionSectionHeading"><div><Clock3 size={17} /><span><strong>最近任务</strong><small>{jobs.length} 条记录</small></span></div></div>
             <div className="transcriptionHistoryList">
               {jobs.map((job) => <button type="button" key={job.id} className={job.id === selectedJob?.id ? "active" : ""} aria-pressed={job.id === selectedJob?.id} disabled={actionBusy} onClick={() => setSelectedJobId(job.id)}><span className={`transcriptionHistoryDot ${job.status}`} /><span><strong title={job.source_file_name}>{job.source_file_name}</strong><small>{job.output_format.toUpperCase()} · {statusLabel(job.status)}</small></span></button>)}
-              {!jobs.length && <div className="transcriptionHistoryEmpty">最近完成、失败和取消的任务会保留在本机。</div>}
+              {!jobs.length && <div className="transcriptionHistoryEmpty">暂无记录</div>}
             </div>
           </aside>
         </div>

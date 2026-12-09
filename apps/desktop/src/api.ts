@@ -70,6 +70,7 @@ import type {
   LlmTextTransformOperation,
   LlmTextTransformResult,
   ProvisionCatalogItem,
+  ProvisionCategory,
   ProvisionEnvironment,
   ProvisionJob,
   ProvisionJobRequest
@@ -1374,8 +1375,9 @@ export function fetchProvisionEnvironment(): Promise<ProvisionEnvironment> {
   return provisionJson("/v1/model-provisioning/environment");
 }
 
-export function fetchProvisionCatalog(): Promise<ProvisionCatalogItem[]> {
-  return provisionJson("/v1/model-provisioning/catalog");
+export function fetchProvisionCatalog(category?: ProvisionCategory): Promise<ProvisionCatalogItem[]> {
+  const query = category ? `?category=${encodeURIComponent(category)}` : "";
+  return provisionJson(`/v1/model-provisioning/catalog${query}`);
 }
 
 export function fetchProvisionJobs(): Promise<ProvisionJob[]> {

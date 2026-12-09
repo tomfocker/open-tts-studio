@@ -29,7 +29,32 @@ DEFAULT_QWEN_CUDA_BACKEND_DIR = DEFAULT_CAPSWRITER_ROOT / ".open-tts-backends" /
 DEFAULT_DEEPFILTERNET3_ROOT = MODEL_STORE_ROOT / "DeepFilterNet3"
 DEFAULT_MOSSFORMER2_SE_ROOT = MODEL_STORE_ROOT / "MossFormer2-SE-48K"
 DEFAULT_AUDIO_SEPARATION_ROOT = MODEL_STORE_ROOT / "MDX_Net_Models"
+DEFAULT_BUNDLED_MODELS_ROOT = WORKSPACE_ROOT / "models" / "bundled"
+_DEV_RUNTIME_BUNDLED_MODELS_ROOT = WORKSPACE_ROOT / "apps" / "desktop" / ".runtime" / "bundled-models"
 DEFAULT_SETTINGS_FILE = WORKSPACE_ROOT / "data" / "config" / "user-settings.json"
+
+
+def _default_bundled_models_root() -> Path:
+    configured = os.environ.get("OPEN_TTS_BUNDLED_MODELS_ROOT", "").strip()
+    if configured:
+        return Path(configured).expanduser()
+    if DEFAULT_BUNDLED_MODELS_ROOT.is_dir():
+        return DEFAULT_BUNDLED_MODELS_ROOT
+    if _DEV_RUNTIME_BUNDLED_MODELS_ROOT.is_dir():
+        return _DEV_RUNTIME_BUNDLED_MODELS_ROOT
+    return DEFAULT_BUNDLED_MODELS_ROOT
+
+
+def _resolve_runtime_python_candidate(runtime_dir: Path, *, prefer_scripts: bool = False) -> Path:
+    py_exe = "python.exe" if os.name == "nt" else "python"
+    scripts_dir = "Scripts" if os.name == "nt" else "bin"
+    direct = runtime_dir / py_exe
+    venv_bin = runtime_dir / scripts_dir / py_exe
+    ordered = (venv_bin, direct) if prefer_scripts else (direct, venv_bin)
+    for candidate in ordered:
+        if candidate.is_file():
+            return candidate
+    return ordered[0]
 
 
 def _default_storage_root() -> Path:
@@ -75,17 +100,39 @@ def _apply_managed_storage_layout(values: dict) -> dict:
     # Auxiliary voice tools (ASR, forced alignment, enhancement, separation)
     # are always consolidated under <storage_root>/models so users only manage
     # a single storage directory even after switching drives.
+    scripts_dir = "Scripts" if os.name == "nt" else "bin"
     tool_candidates: dict[str, tuple[bool, list[Path]]] = {
         "sensevoice_model_dir": (False, [model_root / "SenseVoiceSmall"]),
-        "sensevoice_python": (True, [model_root / "SenseVoiceSmall" / "runtime" / py_exe]),
+        "sensevoice_python": (
+            True,
+            [
+                model_root / "SenseVoiceSmall" / "runtime" / py_exe,
+                model_root / "SenseVoiceSmall" / "runtime" / scripts_dir / py_exe,
+                model_root / "SenseVoiceSmall" / "runtime" / py_exe,
+            ],
+        ),
         "qwen_asr_model_dir": (False, [model_root / "Qwen3-ASR-1.7B"]),
         "qwen_asr_capswriter_root": (False, [model_root / "CapsWriter-Offline"]),
-        "qwen_asr_python": (True, [model_root / "Qwen3-runtime" / py_exe]),
+        "qwen_asr_python": (
+            True,
+            [
+                model_root / "Qwen3-runtime" / py_exe,
+                model_root / "Qwen3-runtime" / scripts_dir / py_exe,
+                model_root / "Qwen3-runtime" / py_exe,
+            ],
+        ),
         "qwen_cuda_python": (True, [model_root / "Qwen3-runtime-cuda" / py_exe]),
         "qwen_cuda_backend_dir": (False, [model_root / "CapsWriter-Offline" / ".open-tts-backends" / "cuda"]),
         "alignment_capswriter_root": (False, [model_root / "CapsWriter-Offline"]),
         "alignment_aligner_model_dir": (False, [model_root / "Qwen3-ForcedAligner-0.6B"]),
-        "alignment_python": (True, [model_root / "Qwen3-runtime" / py_exe]),
+        "alignment_python": (
+            True,
+            [
+                model_root / "Qwen3-runtime" / py_exe,
+                model_root / "Qwen3-runtime" / scripts_dir / py_exe,
+                model_root / "Qwen3-runtime" / py_exe,
+            ],
+        ),
         "audio_enhancement_python": (
             True,
             [
@@ -323,7 +370,7 @@ def _default_qwen_asr_python() -> Path:
     configured = os.environ.get("OPEN_TTS_QWEN_ASR_PYTHON")
     if configured:
         return Path(configured)
-    bundled = DEFAULT_QWEN_RUNTIME_ROOT / "python.exe"
+    bundled = _resolve_runtime_python_candidate(DEFAULT_QWEN_RUNTIME_ROOT)
     if bundled.is_file():
         return bundled
     return Path(os.environ.get("OPEN_TTS_ALIGNMENT_PYTHON", sys.executable))
@@ -360,7 +407,7 @@ def _default_alignment_python() -> Path:
     configured = os.environ.get("OPEN_TTS_ALIGNMENT_PYTHON")
     if configured:
         return Path(configured)
-    bundled = DEFAULT_QWEN_RUNTIME_ROOT / "python.exe"
+    bundled = _resolve_runtime_python_candidate(DEFAULT_QWEN_RUNTIME_ROOT)
     return bundled if bundled.is_file() else Path(sys.executable)
 
 
@@ -398,8 +445,7 @@ def _default_sensevoice_python() -> Path:
     configured = os.environ.get("OPEN_TTS_SENSEVOICE_PYTHON")
     if configured:
         return Path(configured)
-    standalone = DEFAULT_SENSEVOICE_ROOT / "runtime" / "python.exe"
-    return standalone
+    return _resolve_runtime_python_candidate(DEFAULT_SENSEVOICE_ROOT / "runtime")
 
 
 def _default_voice_asset_dir() -> Path:
@@ -503,6 +549,7 @@ class Settings(BaseModel):
     api_access_key: str | None = Field(default_factory=lambda: os.environ.get("OPEN_TTS_API_KEY") or None)
     workspace_root: Path = WORKSPACE_ROOT
     storage_root: Path = Field(default_factory=_default_storage_root)
+    bundled_models_root: Path = Field(default_factory=_default_bundled_models_root)
     output_dir: Path = Field(default_factory=_default_output_dir)
     model_registry_path: Path = WORKSPACE_ROOT / "model-registry" / "models.json"
     settings_file: Path = Field(default_factory=lambda: Path(os.environ.get("OPEN_TTS_SETTINGS_FILE", str(DEFAULT_SETTINGS_FILE))))
@@ -746,26 +793,48 @@ def _recover_legacy_asr_companions(values: dict) -> dict:
                 recovered[key] = str(item)
                 return
 
+    py_exe = "python.exe" if os.name == "nt" else "python"
+    scripts_dir = "Scripts" if os.name == "nt" else "bin"
     use_existing("qwen_asr_model_dir", legacy_root / "Qwen3-ASR-1.7B")
     use_existing("qwen_asr_capswriter_root", legacy_root / "CapsWriter-Offline")
-    use_existing("qwen_asr_python", legacy_root / "Qwen3-runtime" / "python.exe", expect_file=True)
-    use_existing("qwen_cuda_python", legacy_root / "Qwen3-runtime-cuda" / "python.exe", expect_file=True)
+    use_existing(
+        "qwen_asr_python",
+        [
+            legacy_root / "Qwen3-runtime" / py_exe,
+            legacy_root / "Qwen3-runtime" / scripts_dir / py_exe,
+        ],
+        expect_file=True,
+    )
+    use_existing("qwen_cuda_python", legacy_root / "Qwen3-runtime-cuda" / py_exe, expect_file=True)
     use_existing("qwen_cuda_backend_dir", legacy_root / "CapsWriter-Offline" / ".open-tts-backends" / "cuda")
     use_existing("alignment_capswriter_root", legacy_root / "CapsWriter-Offline")
     use_existing("alignment_aligner_model_dir", legacy_root / "Qwen3-ForcedAligner-0.6B")
-    use_existing("alignment_python", legacy_root / "Qwen3-runtime" / "python.exe", expect_file=True)
+    use_existing(
+        "alignment_python",
+        [
+            legacy_root / "Qwen3-runtime" / py_exe,
+            legacy_root / "Qwen3-runtime" / scripts_dir / py_exe,
+        ],
+        expect_file=True,
+    )
     use_existing("sensevoice_model_dir", legacy_root / "SenseVoiceSmall")
-    use_existing("sensevoice_python", legacy_root / "SenseVoiceSmall" / "runtime" / "python.exe", expect_file=True)
+    use_existing(
+        "sensevoice_python",
+        [
+            legacy_root / "SenseVoiceSmall" / "runtime" / py_exe,
+            legacy_root / "SenseVoiceSmall" / "runtime" / scripts_dir / py_exe,
+        ],
+        expect_file=True,
+    )
     # Previous desktop versions saved the lightweight bundled API Python as
     # the enhancement runtime.  That interpreter deliberately has neither
     # ClearVoice nor audio-separator, so prefer an existing sibling optional
     # runtime when the old value is exactly that core runtime.
-    py_exe = "python.exe" if os.name == "nt" else "python"
     use_existing(
         "audio_enhancement_python",
         [
-            legacy_root / "audio-enhancement-runtime-full" / "Scripts" / py_exe,
-            legacy_root / "audio-enhancement-runtime" / "Scripts" / py_exe,
+            legacy_root / "audio-enhancement-runtime-full" / scripts_dir / py_exe,
+            legacy_root / "audio-enhancement-runtime" / scripts_dir / py_exe,
         ],
         replace_core_runtime=True,
         expect_file=True,
@@ -775,8 +844,8 @@ def _recover_legacy_asr_companions(values: dict) -> dict:
     use_existing(
         "audio_separation_python",
         [
-            legacy_root / "audio-separation-runtime-full" / "Scripts" / py_exe,
-            legacy_root / "audio-separation-runtime" / "Scripts" / py_exe,
+            legacy_root / "audio-separation-runtime-full" / scripts_dir / py_exe,
+            legacy_root / "audio-separation-runtime" / scripts_dir / py_exe,
         ],
         replace_core_runtime=True,
         expect_file=True,
@@ -798,19 +867,62 @@ def save_user_settings(settings_file: Path, values: dict) -> None:
         Path(temporary_name).unlink(missing_ok=True)
 
 
+def resolve_deepfilternet3_native(settings: Settings) -> tuple[Path | None, Path | None, bool]:
+    """Locate the zero-Python native DeepFilterNet3 binary and ONNX archive.
+
+    Returns ``(executable, archive, is_bundled)``. A user-managed installation
+    under ``settings.deepfilternet3_root`` takes priority; otherwise the app
+    falls back to the bundled read-only model directory shipped with the build.
+    """
+
+    executable_name = "deep-filter.exe" if os.name == "nt" else "deep-filter"
+    user_root = settings.deepfilternet3_root
+    user_exe = user_root / executable_name
+    user_archive = user_root / "DeepFilterNet3_onnx.tar.gz"
+    if user_exe.is_file() and user_archive.is_file():
+        return user_exe, user_archive, False
+
+    bundled_root = settings.bundled_models_root
+    explicit_bundled_env = bool(os.environ.get("OPEN_TTS_BUNDLED_MODELS_ROOT", "").strip())
+    is_dev_runtime_fallback = (
+        not explicit_bundled_env
+        and not DEFAULT_BUNDLED_MODELS_ROOT.is_dir()
+        and bundled_root == _DEV_RUNTIME_BUNDLED_MODELS_ROOT
+    )
+    # In isolated unit tests that redirect ``deepfilternet3_root`` away from the
+    # default model store without opting into a bundled root, do not leak
+    # locally prepared ``apps/desktop/.runtime/bundled-models`` packaging files.
+    if is_dev_runtime_fallback and user_root != DEFAULT_DEEPFILTERNET3_ROOT:
+        return None, None, False
+
+    bundled_dir = bundled_root / "DeepFilterNet3"
+    bundled_exe = bundled_dir / executable_name
+    bundled_archive = bundled_dir / "DeepFilterNet3_onnx.tar.gz"
+    if bundled_exe.is_file() and bundled_archive.is_file():
+        return bundled_exe, bundled_archive, True
+    return None, None, False
+
+
 def serialize_settings(settings: Settings) -> dict:
     # Local import avoids a module cycle: qwen_runtime reads the Settings type.
     from tts_api.qwen_runtime import runtime_status as qwen_runtime_status
 
     audio_enhancement_runtime_installed = settings.audio_enhancement_python.is_file()
-    deepfilternet3_model_installed = (
+    native_df_exe, native_df_archive, deepfilternet3_bundled = resolve_deepfilternet3_native(settings)
+    deepfilternet3_native_ready = native_df_exe is not None and native_df_archive is not None
+    deepfilternet3_legacy_installed = (
         (settings.deepfilternet3_root / "config.ini").is_file()
         and (settings.deepfilternet3_root / "checkpoints").is_dir()
+    )
+    deepfilternet3_model_installed = deepfilternet3_native_ready or deepfilternet3_legacy_installed
+    deepfilternet3_ready = deepfilternet3_native_ready or (
+        audio_enhancement_runtime_installed and deepfilternet3_legacy_installed
     )
     mossformer2_se_model_installed = (
         (settings.mossformer2_se_root / "last_best_checkpoint").is_file()
         and (settings.mossformer2_se_root / "last_best_checkpoint.pt").is_file()
     )
+    mossformer2_ready = audio_enhancement_runtime_installed and mossformer2_se_model_installed
     separation_root = settings.audio_separation_root
     separation_runtime_installed = settings.audio_separation_python.is_file()
     separation_mdx_vocals_installed = (
@@ -831,6 +943,7 @@ def serialize_settings(settings: Settings) -> dict:
         "api_port": settings.api_port,
         "api_access_key_required": bool(settings.api_access_key),
         "storage_root": str(settings.storage_root),
+        "bundled_models_root": str(settings.bundled_models_root),
         "output_dir": str(settings.output_dir),
         "model_store_root": str(MODEL_STORE_ROOT),
         "indextts2_root": str(settings.indextts2_root),
@@ -867,13 +980,13 @@ def serialize_settings(settings: Settings) -> dict:
         "audio_enhancement_device": settings.audio_enhancement_device,
         "deepfilternet3_root": str(settings.deepfilternet3_root),
         "deepfilternet3_model_installed": deepfilternet3_model_installed,
+        "deepfilternet3_native_ready": deepfilternet3_native_ready,
+        "deepfilternet3_bundled": deepfilternet3_bundled,
+        "deepfilternet3_ready": deepfilternet3_ready,
         "mossformer2_se_root": str(settings.mossformer2_se_root),
         "mossformer2_se_model_installed": mossformer2_se_model_installed,
-        "audio_enhancement_ready": (
-            audio_enhancement_runtime_installed
-            and deepfilternet3_model_installed
-            and mossformer2_se_model_installed
-        ),
+        "mossformer2_ready": mossformer2_ready,
+        "audio_enhancement_ready": deepfilternet3_ready or mossformer2_ready,
         "audio_separation_python": str(settings.audio_separation_python),
         "audio_separation_runtime_installed": separation_runtime_installed,
         "audio_separation_root": str(separation_root),

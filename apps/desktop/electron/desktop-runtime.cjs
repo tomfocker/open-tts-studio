@@ -32,6 +32,12 @@ function createDesktopPaths(electronDir, workspaceRoot, options = {}) {
   const modelStoreRoot = options.modelStoreRoot || path.join(resolvedWorkspaceRoot, "models");
   const storageRoot = options.storageRoot || path.dirname(modelStoreRoot);
   const resourcesRoot = options.resourcesRoot || path.join(desktopDir, "resources");
+  const isPackagedWorkspace = isPathWithin(resolvedWorkspaceRoot, resourcesRoot);
+  const bundledModelsRoot = options.bundledModelsRoot || (
+    isPackagedWorkspace
+      ? path.join(resolvedWorkspaceRoot, "models", "bundled")
+      : path.join(desktopDir, ".runtime", "bundled-models")
+  );
   return {
     workspaceRoot: resolvedWorkspaceRoot,
     apiDir,
@@ -40,6 +46,7 @@ function createDesktopPaths(electronDir, workspaceRoot, options = {}) {
     distIndex: options.distIndex || path.join(desktopDir, "dist", "index.html"),
     dataRoot,
     modelStoreRoot,
+    bundledModelsRoot,
     storageRoot,
     settingsFile: options.settingsFile || path.join(dataRoot, "config", "user-settings.json"),
     resourcesRoot,
@@ -390,6 +397,7 @@ function buildBackendLaunchOptions(paths, port = DEFAULT_API_PORT) {
       OPEN_TTS_SETTINGS_FILE: settings.settingsFile,
       OPEN_TTS_STORAGE_ROOT: paths.storageRoot,
       OPEN_TTS_MODEL_STORE_ROOT: paths.modelStoreRoot,
+      ...(paths.bundledModelsRoot ? { OPEN_TTS_BUNDLED_MODELS_ROOT: paths.bundledModelsRoot } : {}),
       OPEN_TTS_OUTPUT_DIR: path.join(paths.dataRoot, "outputs"),
       OPEN_TTS_VOICE_LIBRARY_FILE: path.join(paths.dataRoot, "config", "voices.json"),
       OPEN_TTS_VOICE_ASSET_DIR: path.join(paths.dataRoot, "voices"),

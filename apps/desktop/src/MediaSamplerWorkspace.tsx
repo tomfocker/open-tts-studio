@@ -63,6 +63,7 @@ export type MediaSamplerExistingVoice = {
 
 type Props = {
   onClose: () => void;
+  onOpenToolSettings?: () => void;
   existingVoices?: MediaSamplerExistingVoice[];
   onCreateVoiceFromSample: (sample: MediaSamplerVoiceSample) => Promise<string>;
 };
@@ -126,7 +127,7 @@ function cleanModeHint(mode: VocalCleanMode, capabilities: VocalCleanCapabilitie
   }
   if (mode === "denoise") {
     return capabilities?.native_deepfilter_ready
-      ? "使用原生 DeepFilterNet3 轻度去底噪（极速且不占显存），适合无 BGM 但有环境噪音的口播。"
+      ? "使用原生 DeepFilterNet3 轻度去底噪（轻量且不占显存），适合无 BGM 但有环境噪音的口播。"
       : capabilities?.enhancement_ready
         ? "使用本地语音增强模型轻度去噪，保留人声细节。"
         : "未检测到本地降噪模型，将自动回退至 FFmpeg 频谱降噪。";
@@ -292,7 +293,7 @@ function WaveformEditor({
     waveformState === "loading"
       ? "正在分析真实波形…"
       : waveformState === "unavailable"
-        ? "媒体文件较大或编码暂不支持前端波形渲染；播放器与精准选区取样仍可正常使用。"
+        ? "文件较大或编码暂不支持波形预览，仍可播放与选区取样。"
         : null;
   return (
     <button
@@ -627,7 +628,7 @@ function BilibiliDownloadPanel({ onClose, onDownloaded }: { onClose: () => void;
   );
 }
 
-export function MediaSamplerWorkspace({ onClose, existingVoices = [], onCreateVoiceFromSample }: Props) {
+export function MediaSamplerWorkspace({ onClose, onOpenToolSettings, existingVoices = [], onCreateVoiceFromSample }: Props) {
   const [history, setHistory] = useState<BilibiliMediaHistoryEntry[]>([]);
   const [selected, setSelected] = useState<BilibiliMediaHistoryItem | null>(null);
   const [jobs, setJobs] = useState<TranscriptionJob[]>([]);
@@ -713,23 +714,33 @@ export function MediaSamplerWorkspace({ onClose, existingVoices = [], onCreateVo
 
   useEffect(() => {
     let active = true;
-    void fetchVocalCleanCapabilities()
-      .then((caps) => {
-        if (!active) return;
-        setCleanCaps(caps);
-        setCleanMode(caps.recommended_mode);
-        if (caps.separation_models.includes("mdx-vocals")) {
-          setSeparationQuality("mdx-vocals");
-        } else if (caps.separation_models.includes("mdx23c-instvoc-hq")) {
-          setSeparationQuality("mdx23c-instvoc-hq");
-        }
-      })
-      .catch(() => {
-        if (!active) return;
-        setCleanCaps(null);
-      });
+    const loadCaps = () => {
+      void fetchVocalCleanCapabilities()
+        .then((caps) => {
+          if (!active) return;
+          setCleanCaps(caps);
+          setCleanMode((current) => {
+            if (current === "separate_and_denoise" || current === "separate_vocals") {
+              return caps.separation_ready ? current : caps.recommended_mode;
+            }
+            return caps.recommended_mode;
+          });
+          if (caps.separation_models.includes("mdx-vocals")) {
+            setSeparationQuality("mdx-vocals");
+          } else if (caps.separation_models.includes("mdx23c-instvoc-hq")) {
+            setSeparationQuality("mdx23c-instvoc-hq");
+          }
+        })
+        .catch(() => {
+          if (!active) return;
+          setCleanCaps(null);
+        });
+    };
+    loadCaps();
+    window.addEventListener("opentts:tools-changed", loadCaps);
     return () => {
       active = false;
+      window.removeEventListener("opentts:tools-changed", loadCaps);
     };
   }, []);
 
@@ -773,7 +784,7 @@ export function MediaSamplerWorkspace({ onClose, existingVoices = [], onCreateVo
       const baseName = safeSampleName(result.data.title ?? result.data.itemTitle);
       setSampleName(baseName);
       setReferenceClipName(baseName.slice(0, 24));
-      setMessage("已载入本地媒体，可选取片段、提取干净人声、识别字幕或入库音色库。");
+      setMessage(`已载入：${result.data.title ?? "本地媒体"}`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "无法打开本地媒体");
     } finally {
@@ -1022,7 +1033,7 @@ export function MediaSamplerWorkspace({ onClose, existingVoices = [], onCreateVo
       const outcome = await extractAndMaybeClean(true);
       const steps = outcome.cleanResult?.steps_applied.join(" · ") || cleanModeLabel(cleanMode);
       const warningText = outcome.cleanResult?.warnings.length ? `（提示：${outcome.cleanResult.warnings[0]}）` : "";
-      setMessage(`干净人声已提取（${outcome.durationSeconds.toFixed(1)} 秒，${steps}），可点击试听对比后再一键入库${warningText}`);
+      setMessage(`干净人声已提取（${outcome.durationSeconds.toFixed(1)} 秒，${steps}），试听确认后可入库${warningText}`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "提取干净人声失败");
     } finally {
@@ -1146,7 +1157,7 @@ export function MediaSamplerWorkspace({ onClose, existingVoices = [], onCreateVo
             </span>
             <span>
               <strong>媒体取样</strong>
-              <small>B 站视频 / 本地媒体 · 波形选区 · 干净人声提取 · ASR / SRT · 音色入库</small>
+              <small>B 站 / 本地媒体采样与人声提取</small>
             </span>
           </div>
           <div>
@@ -1264,16 +1275,16 @@ export function MediaSamplerWorkspace({ onClose, existingVoices = [], onCreateVo
                   <Sparkles size={15} />
                   <span>
                     {durationRecommendation
-                      ? `${durationRecommendation.text}；拖动两端调整，拖动中间整体移动。`
-                      : `选区 ${range[0].toFixed(1)}–${range[1].toFixed(1)} 秒（${selectedDuration.toFixed(1)} 秒）；拖动两端调整，拖动中间可整体移动。`}
+                      ? durationRecommendation.text
+                      : `选区 ${range[0].toFixed(1)}–${range[1].toFixed(1)} 秒（${selectedDuration.toFixed(1)} 秒）`}
                   </span>
                 </div>
               </>
             ) : (
               <div className="mediaSamplerEmpty">
                 <History size={32} />
-                <strong>还没有已载入的采样媒体</strong>
-                <span>可以从 B 站下载视频，或直接导入本机视频/音频进行波形选区与干净人声提取。</span>
+                <strong>暂无载入媒体</strong>
+                <span>从 B 站下载或导入本地音视频开始采样</span>
                 <div className="mediaSamplerEmptyActions">
                   <button type="button" className="primary" onClick={() => setDownloaderOpen(true)}>
                     <Download size={15} />从 B 站下载
@@ -1388,7 +1399,7 @@ export function MediaSamplerWorkspace({ onClose, existingVoices = [], onCreateVo
                         <strong>
                           <Wand2 size={14} />提取干净人声
                         </strong>
-                        <small>可选去除视频背景音乐与环境底噪，大幅提升克隆纯净度</small>
+                        <small>去除背景音乐或环境底噪</small>
                       </span>
                     </label>
 
@@ -1411,7 +1422,7 @@ export function MediaSamplerWorkspace({ onClose, existingVoices = [], onCreateVo
                               仅去 BGM（MDX-Net 分离人声）{!separationAvailable ? " [未装分轨模型]" : ""}
                             </option>
                             <option value="denoise">
-                              仅轻量降噪（{cleanCaps?.native_deepfilter_ready ? "DeepFilterNet3 极速" : cleanCaps?.enhancement_ready ? "本地降噪" : "FFmpeg 回退"}）
+                              仅轻量降噪（{cleanCaps?.native_deepfilter_ready ? "DeepFilterNet3" : cleanCaps?.enhancement_ready ? "本地降噪" : "FFmpeg 回退"}）
                             </option>
                             <option value="ffmpeg_basic">基础语音滤镜（FFmpeg 离线）</option>
                           </select>
@@ -1448,6 +1459,11 @@ export function MediaSamplerWorkspace({ onClose, existingVoices = [], onCreateVo
                         </label>
 
                         <p className="mediaSamplerCleanHint">{cleanModeHint(cleanMode, cleanCaps)}</p>
+                        {!separationAvailable && onOpenToolSettings && (
+                          <button type="button" className="mediaSamplerInstallToolLink" onClick={onOpenToolSettings}>
+                            <Download size={13} />去语音工具一键安装人声分轨模型（解锁去 BGM）
+                          </button>
+                        )}
 
                         <button
                           type="button"
@@ -1456,7 +1472,7 @@ export function MediaSamplerWorkspace({ onClose, existingVoices = [], onCreateVo
                           onClick={() => void previewCleanVocal()}
                         >
                           {pending === "clean-preview" ? <Loader2 className="spin" size={14} /> : <Wand2 size={14} />}
-                          <span>{activeCleanPreview ? "重新提取干净人声预览" : "先提取干净人声试听对比"}</span>
+                          <span>{activeCleanPreview ? "重新提取预览" : "提取并试听对比"}</span>
                         </button>
 
                         {activeCleanPreview && (
@@ -1515,7 +1531,7 @@ export function MediaSamplerWorkspace({ onClose, existingVoices = [], onCreateVo
                   </div>
                 </>
               ) : (
-                <p>载入本地视频或音频后即可调整选区、提取干净人声并入库。</p>
+                <p>请先载入媒体</p>
               )}
             </section>
 
@@ -1572,7 +1588,7 @@ export function MediaSamplerWorkspace({ onClose, existingVoices = [], onCreateVo
                     </div>
                   </article>
                 ))}
-                {!history.length && <p>B 站下载记录与导入的本地媒体会保存在本机；不会保存账号 Cookie 或外部地址。</p>}
+                {!history.length && <p>暂无记录</p>}
               </div>
             </section>
 
@@ -1595,7 +1611,7 @@ export function MediaSamplerWorkspace({ onClose, existingVoices = [], onCreateVo
                   {selectedJob && (
                     <article className="mediaSamplerTranscript" role={selectedJob.status === "failed" ? "alert" : "status"} aria-live={selectedJob.status === "failed" ? "assertive" : "polite"}>
                       <small>{selectedJob.status === "running" ? "本地识别中…" : selectedJob.status === "completed" ? "识别完成" : selectedJob.status === "failed" ? "识别失败" : "等待识别"}</small>
-                      <p>{selectedJob.error ?? selectedJob.text ?? "识别结果会显示在这里。"}</p>
+                      <p>{selectedJob.error ?? selectedJob.text ?? "暂无识别文本"}</p>
                       {selectedJob.status === "completed" && (
                         <div className="mediaSamplerExports">
                           <button type="button" onClick={() => void exportTranscript("txt")} disabled={Boolean(pending)}>
@@ -1612,7 +1628,7 @@ export function MediaSamplerWorkspace({ onClose, existingVoices = [], onCreateVo
                   )}
                 </>
               ) : (
-                <p>选择一条媒体记录后即可启动本地 ASR。</p>
+                <p>请先载入媒体</p>
               )}
             </section>
           </aside>

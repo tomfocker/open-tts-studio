@@ -189,7 +189,7 @@ export function RealtimeWorkspace({ runtimeState = "ready", runtimeMessage = "" 
           void llmBridge.save(global);
         }
         setStatusText(global.baseUrl && global.model
-          ? "已恢复上次的模型接口，可直接开始对话。"
+          ? "已恢复上次的模型配置。"
           : "填写本地或云端 LLM 后连接。"
         );
       })
@@ -478,7 +478,7 @@ export function RealtimeWorkspace({ runtimeState = "ready", runtimeMessage = "" 
           beginPlaybackResponse(String(payload.audio_id || crypto.randomUUID()));
           (socket as WebSocket & { __openTtsSampleRate?: number }).__openTtsSampleRate = sampleRate;
           setPlaybackError(null);
-          setStatusText("正在积攒约 1 秒语音缓冲，随后连续播放；直接开口即可打断。");
+          setStatusText("正在缓冲约 1 秒语音，播放中可直接开口打断。");
           return;
         }
         if (type === "assistant.audio.completed") {
@@ -602,7 +602,7 @@ export function RealtimeWorkspace({ runtimeState = "ready", runtimeMessage = "" 
       captureNodeRef.current = node;
       captureWorkletUrlRef.current = workletUrl;
       setMicrophoneActive(true);
-      setStatusText("麦克风已开启。停顿后将自动识别，AI 说话时直接开口即可打断。");
+      setStatusText("麦克风已开启，停顿自动识别，回答时开口可打断。");
     } catch (error) {
       await stopMicrophone();
       setStatusText(error instanceof Error ? `无法启用麦克风：${error.message}` : "无法启用麦克风，请检查系统权限。");
@@ -707,7 +707,7 @@ export function RealtimeWorkspace({ runtimeState = "ready", runtimeMessage = "" 
             <option value="">VoxCPM2 默认音色</option>
             {voices.map((voice) => <option key={voice.id} value={voice.id}>{voice.name}</option>)}
           </select>
-          {ttsEnabled && !activeVoice && <small>选择已校对文本的音色，可使用现有克隆角色。</small>}
+          {ttsEnabled && !activeVoice && <small>仅列出含参考原文的角色。</small>}
         </label>
         <label className="realtimeField">
           <span>实时 TTS 后端</span>
@@ -772,8 +772,8 @@ export function RealtimeWorkspace({ runtimeState = "ready", runtimeMessage = "" 
                 <Mic size={25} strokeWidth={1.8} />
                 <span>{connectionState === "connecting" ? "正在连接…" : "开启麦克风"}</span>
               </button>
-              <h2>开始一段自然对话</h2>
-              <p>先配置一个 OpenAI 兼容 LLM；开启麦克风后，停顿会自动送去识别，AI 回答时直接开口即可打断。</p>
+              <h2>准备就绪</h2>
+              <p>配置 OpenAI 兼容 LLM 后开启麦克风，停顿自动识别，回答中开口即可打断。</p>
             </div>
           )}
           {messages.map((message) => (
@@ -804,7 +804,7 @@ export function RealtimeWorkspace({ runtimeState = "ready", runtimeMessage = "" 
                 void sendText();
               }
             }}
-            placeholder="也可以先输入一段文字测试会话…"
+            placeholder="输入文字发送，Enter 发送"
             rows={2}
           />
           <button type="button" className="primaryAction realtimeSendButton" disabled={!settingsReady || !draft.trim() || (ttsEnabled && runtimeState === "reserving")} onClick={() => void sendText()}>
