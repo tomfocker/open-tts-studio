@@ -472,6 +472,18 @@ def _default_bgm_library_file() -> Path:
     return WORKSPACE_ROOT / "data" / "config" / "bgm-library.json"
 
 
+def _default_netease_session_file() -> Path:
+    explicit_path = os.environ.get("OPEN_TTS_NETEASE_SESSION_FILE")
+    if explicit_path:
+        return Path(explicit_path)
+    if MANAGED_STORAGE_ROOT:
+        return MANAGED_STORAGE_ROOT / "data" / "config" / "netease-session.json"
+    configured_settings = os.environ.get("OPEN_TTS_SETTINGS_FILE")
+    if configured_settings:
+        return Path(configured_settings).parent / "netease-session.json"
+    return WORKSPACE_ROOT / "data" / "config" / "netease-session.json"
+
+
 def _default_voice_asset_dir() -> Path:
     explicit_path = os.environ.get("OPEN_TTS_VOICE_ASSET_DIR")
     if explicit_path:
@@ -582,6 +594,7 @@ class Settings(BaseModel):
     voice_export_dir: Path = Field(default_factory=_default_voice_export_dir)
     bgm_dir: Path = Field(default_factory=_default_bgm_dir)
     bgm_library_file: Path = Field(default_factory=_default_bgm_library_file)
+    netease_session_file: Path = Field(default_factory=_default_netease_session_file)
     projects_file: Path = Field(default_factory=lambda: Path(os.environ.get("OPEN_TTS_PROJECTS_FILE", str(WORKSPACE_ROOT / "data" / "config" / "projects.json"))))
     model_packages_file: Path = Field(default_factory=lambda: Path(os.environ.get("OPEN_TTS_MODEL_PACKAGES_FILE", str(WORKSPACE_ROOT / "data" / "config" / "model-packages.json"))))
     tasks_file: Path = Field(default_factory=_default_tasks_file)

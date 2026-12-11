@@ -28,6 +28,7 @@ data/bilibili-preview-*.png
 data/config/user-settings.json
 data/config/voices.json
 data/config/bgm-library.json
+data/config/netease-session.json
 data/bgm/
 data/config/projects.json
 data/config/model-packages.json

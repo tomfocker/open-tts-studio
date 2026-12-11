@@ -74,6 +74,14 @@ import type {
   ProvisionEnvironment,
   ProvisionJob,
   ProvisionJobRequest,
+  BgmImportResult,
+  BgmOnlineSource,
+  BgmOutputFormat,
+  BgmSearchResponse,
+  BgmSearchScope,
+  NeteaseAccountStatus,
+  NeteaseQrPollResult,
+  NeteaseQrStartResult,
   SavedBgmClip
 } from "./types";
 
@@ -1407,6 +1415,93 @@ export function retryModelProvision(jobId: string): Promise<ProvisionJob> {
 
 export function toBgmAudioUrl(clipId: string): string {
   return `${getApiBase()}/v1/bgm/${encodeURIComponent(clipId)}/audio`;
+}
+
+export function resolveBgmAssetUrl(audioUrl: string): string {
+  if (/^https?:\/\//i.test(audioUrl)) {
+    return audioUrl;
+  }
+  const suffix = audioUrl.startsWith("/") ? audioUrl : `/${audioUrl}`;
+  return `${getApiBase()}${suffix}`;
+}
+
+export function toBgmPreviewUrl(source: BgmOnlineSource, trackId: string): string {
+  const params = new URLSearchParams({ source, track_id: trackId });
+  return `${getApiBase()}/v1/bgm/preview?${params.toString()}`;
+}
+
+export function searchOnlineBgm(options: {
+  query: string;
+  source?: BgmSearchScope;
+  limit?: number;
+  shortOnly?: boolean;
+}): Promise<BgmSearchResponse> {
+  const params = new URLSearchParams({
+    q: options.query.trim(),
+    source: options.source ?? "all",
+    limit: String(options.limit ?? 14),
+    short_only: String(options.shortOnly ?? true)
+  });
+  return provisionJson<BgmSearchResponse>(`/v1/bgm/search?${params.toString()}`, {}, 20_000);
+}
+
+export function downloadOnlineBgm(payload: {
+  source: BgmOnlineSource;
+  trackId: string;
+  title?: string;
+  artist?: string;
+  outputFormat?: BgmOutputFormat;
+  saveToLibrary?: boolean;
+}): Promise<BgmImportResult> {
+  return provisionJson<BgmImportResult>(
+    "/v1/bgm/download",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        source: payload.source,
+        track_id: payload.trackId,
+        title: payload.title ?? "",
+        artist: payload.artist ?? "",
+        output_format: payload.outputFormat ?? "mp3",
+        save_to_library: Boolean(payload.saveToLibrary)
+      })
+    },
+    180_000
+  );
+}
+
+export function convertNcmFile(payload: {
+  file: File;
+  outputFormat?: BgmOutputFormat;
+  saveToLibrary?: boolean;
+  name?: string;
+}): Promise<BgmImportResult> {
+  const form = new FormData();
+  form.set("file", payload.file, payload.file.name);
+  form.set("output_format", payload.outputFormat ?? "mp3");
+  form.set("save_to_library", payload.saveToLibrary ? "true" : "false");
+  if (payload.name?.trim()) {
+    form.set("name", payload.name.trim());
+  }
+  return provisionJson<BgmImportResult>("/v1/bgm/convert-ncm", { method: "POST", body: form }, 180_000);
+}
+
+export function fetchNeteaseAuthStatus(refresh = false): Promise<NeteaseAccountStatus> {
+  return provisionJson<NeteaseAccountStatus>(`/v1/bgm/netease/auth/status?refresh=${refresh ? "true" : "false"}`);
+}
+
+export function startNeteaseQrLogin(): Promise<NeteaseQrStartResult> {
+  return provisionJson<NeteaseQrStartResult>("/v1/bgm/netease/auth/qr/start", { method: "POST" }, 15_000);
+}
+
+export function pollNeteaseQrLogin(sessionId: string): Promise<NeteaseQrPollResult> {
+  const params = new URLSearchParams({ session_id: sessionId });
+  return provisionJson<NeteaseQrPollResult>(`/v1/bgm/netease/auth/qr/poll?${params.toString()}`, {}, 15_000);
+}
+
+export function logoutNeteaseAccount(): Promise<{ logged_out: boolean }> {
+  return provisionJson<{ logged_out: boolean }>("/v1/bgm/netease/auth/logout", { method: "POST" });
 }
 
 export async function fetchSavedBgmClips(): Promise<SavedBgmClip[]> {

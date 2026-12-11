@@ -9999,6 +9999,9 @@ export function App() {
             )));
           }}
           onSaveClipToLibrary={onSaveBgmClipToLibrary}
+          onRegisterSavedClip={(saved) => {
+            setSavedBgmClips((prev) => [saved, ...prev.filter((item) => item.id !== saved.id)]);
+          }}
           onLoadSavedClip={onLoadSavedBgmClip}
           onDeleteSavedClip={onDeleteSavedBgmClip}
           onChangeMixSettings={setBgmMixSettings}

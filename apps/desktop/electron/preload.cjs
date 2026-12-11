@@ -70,6 +70,10 @@ contextBridge.exposeInMainWorld("desktopDoubao", {
   openWebLogin: (options) => ipcRenderer.invoke("doubao:open-web-login", options)
 });
 
+contextBridge.exposeInMainWorld("desktopNetease", {
+  openWebLogin: () => ipcRenderer.invoke("netease:open-web-login")
+});
+
 contextBridge.exposeInMainWorld("desktopUpdater", {
   getState: () => ipcRenderer.invoke("app-update:get-state"),
   check: () => ipcRenderer.invoke("app-update:check"),

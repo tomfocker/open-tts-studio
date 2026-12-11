@@ -1433,3 +1433,67 @@ export type SavedBgmClip = {
   source_trim_end_seconds?: number | null;
   created_at: string;
 };
+
+export type BgmOnlineSource = "bilibili" | "netease";
+export type BgmSearchScope = "all" | BgmOnlineSource;
+export type BgmOutputFormat = "mp3" | "wav";
+
+export type BgmSearchItem = {
+  id: string;
+  source: BgmOnlineSource;
+  title: string;
+  artist: string;
+  album: string;
+  duration_seconds: number;
+  cover_url: string;
+  downloadable: boolean;
+  vip_only: boolean;
+  source_url: string;
+  badge: string;
+};
+
+export type BgmSearchResponse = {
+  query: string;
+  source: BgmSearchScope;
+  results: BgmSearchItem[];
+  warnings: string[];
+};
+
+export type BgmImportResult = {
+  name: string;
+  title: string;
+  artist: string;
+  album: string;
+  source_format: string;
+  output_format: BgmOutputFormat;
+  duration_seconds: number;
+  file_size_bytes: number;
+  file_path: string;
+  audio_url: string;
+  saved_clip?: SavedBgmClip | null;
+};
+
+export type NeteaseAccountStatus = {
+  logged_in: boolean;
+  user_id?: number | null;
+  nickname: string;
+  avatar_url: string;
+  vip_type: number;
+  is_vip: boolean;
+  updated_at: string;
+};
+
+export type NeteaseQrStartResult = {
+  session_id: string;
+  qr_url: string;
+  qr_image_data_url: string;
+  expires_in: number;
+};
+
+export type NeteaseQrPollResult = {
+  status: "pending" | "scanned" | "confirmed" | "expired" | "error";
+  message: string;
+  nickname: string;
+  avatar_url: string;
+  account?: NeteaseAccountStatus | null;
+};

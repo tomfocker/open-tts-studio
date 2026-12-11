@@ -101,6 +101,25 @@ declare global {
         | { status: "error"; message: string }
       >;
     };
+    desktopNetease?: {
+      openWebLogin: () => Promise<
+        | {
+            status: "confirmed";
+            account: {
+              logged_in: boolean;
+              user_id?: number | null;
+              nickname: string;
+              avatar_url: string;
+              vip_type: number;
+              is_vip: boolean;
+              updated_at: string;
+            };
+          }
+        | { status: "cancelled" }
+        | { status: "timeout" }
+        | { status: "error"; message: string }
+      >;
+    };
     desktopUpdater?: {
       getState: () => Promise<AppUpdateState>;
       check: () => Promise<AppUpdateState>;

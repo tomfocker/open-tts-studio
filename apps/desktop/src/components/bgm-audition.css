@@ -245,7 +245,8 @@
 }
 
 .bgmSmallBtn.primary:hover:not(:disabled) {
-  filter: brightness(1.05);
+  background: var(--accent-grad);
+  filter: brightness(1.06);
   color: #ffffff;
 }
 
@@ -604,7 +605,7 @@
 .bgmFeedback {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   padding: 8px 11px;
   border-radius: 9px;
   font-size: 12px;
@@ -612,8 +613,518 @@
   color: var(--accent-dark);
 }
 
+.bgmFeedbackText {
+  flex: 1;
+  min-width: 0;
+}
+
 .bgmFeedback.error {
   background: rgba(220, 38, 38, 0.1);
+  color: #dc2626;
+}
+
+/* 来源切换标签栏与输出格式开关 */
+.bgmModeTabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  flex-wrap: wrap;
+}
+
+.bgmModeTab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.bgmModeTab:hover {
+  color: var(--text);
+}
+
+.bgmModeTab.active {
+  background: var(--panel-strong);
+  color: var(--accent-dark);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.1);
+}
+
+:root[data-theme="dark"] .bgmModeTab.active {
+  background: rgba(30, 41, 59, 0.92);
+}
+
+.bgmModeBadge {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.bgmFormatSwitch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+}
+
+.bgmFormatBtn {
+  height: 26px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bgmFormatBtn.active {
+  background: var(--accent-grad);
+  color: #ffffff;
+}
+
+.bgmDropZone.compact {
+  min-height: 92px;
+  padding: 14px 16px;
+}
+
+/* 在线搜索与下载面板 */
+.bgmSearchPane,
+.bgmNcmPane {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.bgmSearchForm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bgmSearchInputWrap {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  color: var(--text-muted);
+}
+
+.bgmSearchInputWrap:focus-within {
+  border-color: var(--accent);
+}
+
+.bgmSearchInputWrap input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  font-family: inherit;
+}
+
+.bgmSearchToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.bgmScopePills {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.bgmScopePill {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bgmScopePill.active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.bgmPresetChips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bgmPresetChip {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px dashed var(--line);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bgmPresetChip:hover:not(:disabled) {
+  border-style: solid;
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.bgmSearchWarning {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.12);
+  color: #b45309;
+  font-size: 11.5px;
+}
+
+/* 网易云账号状态条与内联扫码卡片 */
+.bgmNeteaseAuthBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  font-size: 12px;
+}
+
+.bgmNeteaseAuthBar.loggedIn {
+  border-color: rgba(239, 68, 68, 0.28);
+  background: color-mix(in srgb, rgba(239, 68, 68, 0.08) 65%, var(--surface-well));
+}
+
+.bgmNeteaseAuthInfo {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 260px;
+  color: var(--text-muted);
+}
+
+.bgmNeteaseAuthInfo strong {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.bgmNeteaseAvatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  flex-shrink: 0;
+}
+
+.bgmVipBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #d97706, #dc2626);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.bgmNeteaseAuthActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.bgmQrCard {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--accent-border);
+  background: var(--surface-well);
+}
+
+.bgmQrImgBox {
+  width: 126px;
+  height: 126px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+}
+
+.bgmQrImgBox img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.bgmQrImgBox img.expired {
+  opacity: 0.25;
+  filter: grayscale(1);
+}
+
+.bgmQrMeta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bgmQrMeta strong {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.bgmQrStatusText {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-dark);
+}
+
+.bgmQrMeta small {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.bgmQrActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 2px;
+}
+
+:root[data-theme="dark"] .bgmSearchWarning {
+  color: #fbbf24;
+}
+
+.bgmSearchList,
+.bgmNcmList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 248px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.bgmSearchEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 112px;
+  padding: 16px;
+  border-radius: 10px;
+  border: 1px dashed var(--line);
+  background: var(--surface-well);
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.bgmSearchRow,
+.bgmNcmRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  transition: border-color 140ms ease;
+}
+
+.bgmSearchRow:hover,
+.bgmNcmRow:hover {
+  border-color: var(--accent-border);
+}
+
+.bgmSearchRow.muted {
+  opacity: 0.78;
+}
+
+.bgmSearchCover {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
+  color: var(--text-muted);
+}
+
+.bgmSearchCover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.bgmSearchMeta,
+.bgmNcmInfo {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.bgmSearchMeta strong,
+.bgmNcmTitleRow strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bgmSearchSub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.bgmSourceTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.bgmSourceTag.bili {
+  background: rgba(251, 114, 153, 0.14);
+  color: #db2777;
+}
+
+.bgmSourceTag.netease {
+  background: rgba(239, 68, 68, 0.13);
+  color: #dc2626;
+}
+
+.bgmSourceTag.vip {
+  background: rgba(148, 163, 184, 0.2);
+  color: var(--text-muted);
+}
+
+.bgmSourceTag.vipAuth {
+  background: linear-gradient(135deg, rgba(217, 119, 6, 0.16), rgba(220, 38, 38, 0.16));
+  color: #b45309;
+}
+
+:root[data-theme="dark"] .bgmSourceTag.vipAuth {
+  color: #fbbf24;
+}
+
+:root[data-theme="dark"] .bgmSourceTag.bili {
+  color: #f472b6;
+}
+
+:root[data-theme="dark"] .bgmSourceTag.netease {
+  color: #f87171;
+}
+
+.bgmSearchRowActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.bgmNcmOptionsRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.bgmNcmTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bgmNcmOkIcon {
+  color: #16a34a;
+  flex-shrink: 0;
+}
+
+.bgmNcmErrIcon {
+  color: #dc2626;
+  flex-shrink: 0;
+}
+
+.bgmNcmErrText {
   color: #dc2626;
 }
 
@@ -671,5 +1182,16 @@
 
   .bgmVoiceSourceTabs {
     grid-template-columns: 1fr;
+  }
+
+  .bgmSearchRow,
+  .bgmNcmRow,
+  .bgmQrCard {
+    flex-wrap: wrap;
+  }
+
+  .bgmSearchRowActions {
+    width: 100%;
+    justify-content: flex-end;
   }
 }

@@ -51,6 +51,7 @@ const { createUpdateService } = require("./updater-runtime.cjs");
 const { createRealtimeSettingsStore } = require("./realtime-settings-runtime.cjs");
 const { createLlmSettingsStore } = require("./llm-settings-runtime.cjs");
 const { openDoubaoWebLoginWindow } = require("./doubao-web-login.cjs");
+const { openNeteaseWebLoginWindow } = require("./netease-web-login.cjs");
 
 protocol.registerSchemesAsPrivileged([{
   scheme: LOCAL_MEDIA_SCHEME,
@@ -564,6 +565,37 @@ ipcMain.handle("doubao:open-web-login", async (_event, options = {}) => {
     return {
       status: "error",
       message: error instanceof Error ? error.message : "保存网页登录 Cookie 失败"
+    };
+  }
+});
+
+ipcMain.handle("netease:open-web-login", async () => {
+  const loginResult = await openNeteaseWebLoginWindow({
+    BrowserWindow,
+    session,
+    parentWindow: mainWindow
+  });
+  if (loginResult.status !== "confirmed") {
+    return loginResult;
+  }
+  const apiBase = desktopSettings.apiBase;
+  try {
+    const saveResp = await requestLocalApiJson(apiBase, "/v1/bgm/netease/auth/cookie", {
+      method: "POST",
+      body: { cookie: loginResult.cookie }
+    });
+    if (!saveResp.ok) {
+      const detail = saveResp.data?.detail || `保存网易云登录凭据失败（HTTP ${saveResp.status}）`;
+      return { status: "error", message: detail };
+    }
+    return {
+      status: "confirmed",
+      account: saveResp.data
+    };
+  } catch (error) {
+    return {
+      status: "error",
+      message: error instanceof Error ? error.message : "保存网易云登录凭据失败"
     };
   }
 });
