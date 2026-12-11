@@ -372,6 +372,14 @@ def transcode_audio_bytes(
 
     if src_ext == "mp3" and tgt_fmt == "mp3":
         return source_bytes
+    if (
+        src_ext == "wav"
+        and tgt_fmt == "wav"
+        and len(source_bytes) >= 12
+        and source_bytes[:4] == b"RIFF"
+        and source_bytes[8:12] == b"WAVE"
+    ):
+        return source_bytes
 
     with tempfile.TemporaryDirectory(prefix="opentts-bgm-conv-") as tmp_dir:
         src_path = Path(tmp_dir) / f"input.{src_ext or 'bin'}"

@@ -4,10 +4,12 @@ import base64
 import io
 import json
 from pathlib import Path
+import shutil
 import struct
 import wave
 
 from fastapi.testclient import TestClient
+import pytest
 
 from tts_api.bgm_search import BgmSearchTrack, BgmStreamDescriptor
 from tts_api.config import Settings
@@ -190,16 +192,29 @@ def test_bgm_library_save_list_rename_stream_and_delete(tmp_path: Path, monkeypa
 def test_bgm_convert_ncm_endpoint_to_wav_and_mp3(tmp_path: Path, monkeypatch):
     bgm_dir = tmp_path / "data" / "bgm"
     bgm_lib = tmp_path / "data" / "config" / "bgm-library.json"
-    test_settings = Settings(bgm_dir=bgm_dir, bgm_library_file=bgm_lib)
+    ne_sess = tmp_path / "data" / "config" / "netease-session.json"
+    test_settings = Settings(
+        bgm_dir=bgm_dir,
+        bgm_library_file=bgm_lib,
+        netease_session_file=ne_sess,
+        ffmpeg_path="nonexistent-ffmpeg-ci",
+    )
     monkeypatch.setattr("tts_api.routes.bgm.get_settings", lambda: test_settings)
 
-    # Create a real MP3 payload using bundled/system ffmpeg from a 1.0s WAV
     wav_bytes = _make_wav_bytes(1.0, 24000)
-    real_mp3 = transcode_audio_bytes(wav_bytes, "wav", "mp3", ffmpeg_path=test_settings.ffmpeg_path)
-    assert len(real_mp3) > 500
+    fake_mp3 = b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"\xff\xfb\x90\x00" * 160
+
+    def fake_transcode(source_bytes: bytes, source_ext: str, target_format: str, **_kwargs) -> bytes:
+        if source_ext == "mp3" and target_format == "mp3":
+            return source_bytes
+        if target_format == "wav":
+            return wav_bytes
+        return fake_mp3
+
+    monkeypatch.setattr("tts_api.routes.bgm.transcode_audio_bytes", fake_transcode)
 
     ncm_bytes = _build_synthetic_ncm(
-        real_mp3,
+        fake_mp3,
         meta={
             "musicName": "晨光微风",
             "artist": [["钢琴诗人", 10]],
@@ -236,7 +251,7 @@ def test_bgm_convert_ncm_endpoint_to_wav_and_mp3(tmp_path: Path, monkeypatch):
     assert Path(body_mp3["file_path"]).suffix == ".mp3"
     streamed_mp3 = client.get(body_mp3["audio_url"])
     assert streamed_mp3.status_code == 200
-    assert streamed_mp3.content == real_mp3
+    assert streamed_mp3.content == fake_mp3
 
     # Convert to WAV AND save directly to library
     res_wav = client.post(
@@ -256,11 +271,25 @@ def test_bgm_convert_ncm_endpoint_to_wav_and_mp3(tmp_path: Path, monkeypatch):
     assert len(client.get("/v1/bgm").json()["clips"]) == 1
 
 
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed on PATH")
+def test_transcode_audio_bytes_real_ffmpeg():
+    wav_bytes = _make_wav_bytes(0.6, 24000)
+    mp3_bytes = transcode_audio_bytes(wav_bytes, "wav", "mp3", ffmpeg_path="ffmpeg")
+    assert len(mp3_bytes) > 500
+    back_wav = transcode_audio_bytes(mp3_bytes, "mp3", "wav", ffmpeg_path="ffmpeg")
+    assert back_wav[:4] == b"RIFF" and back_wav[8:12] == b"WAVE"
+
+
 def test_bgm_online_search_and_download_endpoints(tmp_path: Path, monkeypatch):
     bgm_dir = tmp_path / "data" / "bgm"
     bgm_lib = tmp_path / "data" / "config" / "bgm-library.json"
     ne_sess = tmp_path / "data" / "config" / "netease-session.json"
-    test_settings = Settings(bgm_dir=bgm_dir, bgm_library_file=bgm_lib, netease_session_file=ne_sess)
+    test_settings = Settings(
+        bgm_dir=bgm_dir,
+        bgm_library_file=bgm_lib,
+        netease_session_file=ne_sess,
+        ffmpeg_path="nonexistent-ffmpeg-ci",
+    )
     monkeypatch.setattr("tts_api.routes.bgm.get_settings", lambda: test_settings)
 
     sample_track = BgmSearchTrack(
@@ -282,9 +311,14 @@ def test_bgm_online_search_and_download_endpoints(tmp_path: Path, monkeypatch):
     )
 
     wav_bytes = _make_wav_bytes(1.2, 24000)
+    fake_mp3 = b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"\xff\xfb\x90\x00" * 160
     monkeypatch.setattr(
         "tts_api.routes.bgm.download_online_audio_bytes",
         lambda source, track_id, **kwargs: (wav_bytes, "wav"),
+    )
+    monkeypatch.setattr(
+        "tts_api.routes.bgm.transcode_audio_bytes",
+        lambda source_bytes, source_ext, target_format, **_kwargs: wav_bytes if target_format == "wav" else fake_mp3,
     )
 
     client = TestClient(create_app())
