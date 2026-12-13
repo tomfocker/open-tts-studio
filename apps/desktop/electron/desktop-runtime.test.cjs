@@ -10,6 +10,7 @@ const {
   clearConfiguredStorageRoot,
   createBackendSupervisor,
   createDesktopPaths,
+  createPowerSaveController,
   DEFAULT_WINDOWS_STORAGE_ROOT,
   ensureBackend,
   getStoragePointerFile,
@@ -31,6 +32,8 @@ const {
   saveSettingsBackup,
   saveTranscriptionExport,
   saveVoicePackage,
+  saveBgmBackup,
+  saveBgmAudioFile,
   synchronizeManagedStorageSettings,
   selectDirectory,
   selectPythonExecutable,
@@ -39,6 +42,7 @@ const {
   selectTranscriptionMedia,
   selectReferenceAudio,
   selectVoicePackage,
+  selectBgmBackup,
   terminateProcessTree,
   validateLegadoImportUrl,
   validateStorageRootChoice,
@@ -559,6 +563,47 @@ test("saveVoicePackage copies the generated package to the native save path", as
   assert.deepEqual(calls[1], ["D:/code/tts/data/exports/narrator.zip", "D:/backups/narrator.zip"]);
 });
 
+test("selectBgmBackup, saveBgmBackup, and saveBgmAudioFile use native dialogs cleanly", async () => {
+  const picked = await selectBgmBackup({
+    showOpenDialog: async (options) => {
+      assert.equal(options.title, "选择配乐库备份包");
+      assert.ok(options.filters[0].extensions.includes("zip"));
+      return { canceled: false, filePaths: ["D:/backups/OpenTTS-BGM-Library.zip"] };
+    }
+  });
+  assert.equal(picked, "D:/backups/OpenTTS-BGM-Library.zip");
+
+  const copyCalls = [];
+  const savedZip = await saveBgmBackup(
+    {
+      showSaveDialog: async (options) => {
+        assert.equal(options.title, "导出配乐库备份包");
+        return { canceled: false, filePath: "D:/backups/bgm-out.zip" };
+      }
+    },
+    { copyFile: async (...args) => copyCalls.push(args) },
+    "D:/open-tts/data/bgm/_exports/bgm.zip",
+    "OpenTTS-BGM-Library.zip"
+  );
+  assert.equal(savedZip, "D:/backups/bgm-out.zip");
+  assert.deepEqual(copyCalls[0], ["D:/open-tts/data/bgm/_exports/bgm.zip", "D:/backups/bgm-out.zip"]);
+
+  const savedAudio = await saveBgmAudioFile(
+    {
+      showSaveDialog: async (options) => {
+        assert.equal(options.title, "导出配乐音频");
+        assert.equal(options.defaultPath, "海阔天空.mp3");
+        return { canceled: false, filePath: "D:/music/海阔天空.mp3" };
+      }
+    },
+    { copyFile: async (...args) => copyCalls.push(args) },
+    "D:/open-tts/data/bgm/bgm-123456.mp3",
+    "海阔天空.mp3"
+  );
+  assert.equal(savedAudio, "D:/music/海阔天空.mp3");
+  assert.deepEqual(copyCalls[1], ["D:/open-tts/data/bgm/bgm-123456.mp3", "D:/music/海阔天空.mp3"]);
+});
+
 test("selectDirectory returns the chosen directory path", async () => {
   const selectedPath = await selectDirectory({
     showOpenDialog: async (options) => {
@@ -751,4 +796,41 @@ test("validateStorageRootChoice rejects relative, Windows system, and install di
     }),
     path.resolve("E:\\open-tts")
   );
+});
+
+test("createPowerSaveController reference-counts keep-awake reasons and disposes cleanly", () => {
+  const startedIds = new Set();
+  let nextId = 10;
+  const calls = [];
+  const fakeBlocker = {
+    start(type) {
+      const id = nextId++;
+      startedIds.add(id);
+      calls.push(["start", type, id]);
+      return id;
+    },
+    stop(id) {
+      startedIds.delete(id);
+      calls.push(["stop", id]);
+    },
+    isStarted(id) {
+      return startedIds.has(id);
+    }
+  };
+
+  const ctrl = createPowerSaveController(fakeBlocker);
+  assert.deepEqual(ctrl.setKeepAwake(true, "batch-tts"), { active: true, reasons: ["batch-tts"] });
+  assert.deepEqual(ctrl.setKeepAwake(true, "transcription"), { active: true, reasons: ["batch-tts", "transcription"] });
+  assert.equal(calls.length, 1);
+
+  assert.deepEqual(ctrl.setKeepAwake(false, "batch-tts"), { active: true, reasons: ["transcription"] });
+  assert.equal(calls.length, 1);
+
+  assert.deepEqual(ctrl.setKeepAwake(false, "transcription"), { active: false, reasons: [] });
+  assert.deepEqual(calls, [["start", "prevent-app-suspension", 10], ["stop", 10]]);
+
+  ctrl.setKeepAwake(true, "batch-tts");
+  ctrl.dispose();
+  assert.deepEqual(ctrl.getState(), { active: false, reasons: [] });
+  assert.equal(startedIds.size, 0);
 });

@@ -1,0 +1,1687 @@
+/* ============================================================================
+   BatchDubbingWorkspace — 统一本地 + 云端批量配音工作台
+   ============================================================================ */
+
+.batchUnifiedPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  padding: 8px 12px 10px;
+  box-sizing: border-box;
+}
+
+.batchUnifiedHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+}
+
+.batchUnifiedTitle {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.batchUnifiedBadgeRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.batchUnifiedTitle strong {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 360px;
+}
+
+.batchUnifiedTitle small {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.batchUnifiedHeaderActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.batchStatusPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  font-style: normal;
+  background: var(--surface-well);
+  color: var(--text-muted);
+}
+
+.batchStatusPill.running,
+.batchStatusPill.queued {
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.batchStatusPill.completed {
+  background: rgba(16, 185, 129, 0.14);
+  color: #059669;
+}
+
+.batchStatusPill.failed {
+  background: rgba(239, 68, 68, 0.14);
+  color: #dc2626;
+}
+
+.batchStatusPill.cancelled,
+.batchStatusPill.cancelling {
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+}
+
+:root[data-theme="dark"] .batchStatusPill.completed {
+  color: #34d399;
+}
+
+:root[data-theme="dark"] .batchStatusPill.failed {
+  color: #f87171;
+}
+
+:root[data-theme="dark"] .batchStatusPill.cancelled,
+:root[data-theme="dark"] .batchStatusPill.cancelling {
+  color: #fbbf24;
+}
+
+.batchProgressStrip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.batchProgressTrack {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-well);
+  overflow: hidden;
+}
+
+.batchProgressTrack span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-grad);
+  transition: width 220ms ease;
+}
+
+.batchProgressStrip small {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.batchUnifiedLayout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 286px);
+  gap: 12px;
+}
+
+.batchUnifiedMain {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.batchCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+}
+
+.batchCardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.batchCardTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  color: var(--text);
+}
+
+.batchCardTitle strong {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.batchCardTitle small {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.batchConfigGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  align-items: end;
+}
+
+.batchCompactField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.batchCompactField > span {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.batchCompactField input,
+.batchCompactField select,
+.batchCompactSelect {
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  color: var(--text);
+  font-size: 12.5px;
+  font-family: inherit;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.batchCompactField input:focus,
+.batchCompactField select:focus,
+.batchCompactSelect:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.batchCloudParamBlock,
+.batchLocalParamBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.batchCloudVoiceRow,
+.batchLocalVoiceRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.batchLocalVoiceRow {
+  grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
+}
+
+.batchVoiceSelectCombo {
+  display: grid;
+  grid-template-columns: minmax(140px, 180px) minmax(0, 1fr);
+  gap: 6px;
+}
+
+.batchVoiceSearchInline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 9px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  color: var(--text-muted);
+}
+
+.batchVoiceSearchInline input {
+  flex: 1;
+  min-width: 0;
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  padding: 0 !important;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.batchCloudStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.batchCloudStatus.ok {
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  background: rgba(16, 185, 129, 0.1);
+  color: #059669;
+}
+
+.batchCloudStatus.warn {
+  border: 1px solid rgba(245, 158, 11, 0.34);
+  background: rgba(245, 158, 11, 0.12);
+  color: #b45309;
+}
+
+:root[data-theme="dark"] .batchCloudStatus.ok {
+  color: #34d399;
+}
+
+:root[data-theme="dark"] .batchCloudStatus.warn {
+  color: #fbbf24;
+}
+
+.batchInlineLinkBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0;
+}
+
+.batchInlineWarn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.12);
+  color: #b45309;
+  font-size: 12px;
+}
+
+:root[data-theme="dark"] .batchInlineWarn {
+  color: #fbbf24;
+}
+
+.batchInlineControlsRow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+}
+
+.batchCompactSlider {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 126px;
+  flex: 1 1 130px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.batchCompactSlider strong {
+  color: var(--text);
+  margin-left: 4px;
+}
+
+.batchCompactSlider input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--line);
+  margin: 2px 0;
+  cursor: pointer;
+}
+
+.batchCompactSlider input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 2px solid #ffffff;
+}
+
+.batchFormatToggleWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.batchSegmentedBtns {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+}
+
+.batchSegmentedBtns button {
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.batchSegmentedBtns button.active {
+  background: var(--accent-grad);
+  color: #ffffff;
+}
+
+.batchCheckChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+}
+
+.batchCheckChip input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* 段间音色检测条与合并抽屉 */
+.batchConsistencyCard {
+  background: color-mix(in srgb, var(--surface-well) 65%, var(--panel-strong));
+}
+
+.batchConsistencyTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.batchConsistencyStats {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.batchConsistencyStats small {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.batchScoreBadge {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.batchScoreBadge.consistent {
+  background: rgba(16, 185, 129, 0.16);
+  color: #059669;
+}
+
+.batchScoreBadge.warning {
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+}
+
+.batchScoreBadge.drift {
+  background: rgba(239, 68, 68, 0.16);
+  color: #dc2626;
+}
+
+:root[data-theme="dark"] .batchScoreBadge.consistent {
+  color: #34d399;
+}
+
+:root[data-theme="dark"] .batchScoreBadge.warning {
+  color: #fbbf24;
+}
+
+:root[data-theme="dark"] .batchScoreBadge.drift {
+  color: #f87171;
+}
+
+.batchStatPill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
+}
+
+.batchStatPill.ok {
+  color: #059669;
+}
+
+.batchStatPill.warn {
+  color: #d97706;
+}
+
+.batchStatPill.drift {
+  color: #dc2626;
+}
+
+:root[data-theme="dark"] .batchStatPill.ok {
+  color: #34d399;
+}
+
+:root[data-theme="dark"] .batchStatPill.warn {
+  color: #fbbf24;
+}
+
+:root[data-theme="dark"] .batchStatPill.drift {
+  color: #f87171;
+}
+
+.batchConsistencyActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.batchMergeDrawer {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+
+.batchMergeOptions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.batchCompactNumber {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.batchCompactNumber input {
+  width: 68px;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.batchMergeActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.batchSmallPrimary {
+  height: 32px !important;
+  padding: 0 13px !important;
+  font-size: 12.5px !important;
+}
+
+.batchExportReadyBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  background: rgba(16, 185, 129, 0.1);
+  color: #047857;
+  font-size: 12px;
+}
+
+:root[data-theme="dark"] .batchExportReadyBar {
+  color: #34d399;
+}
+
+.batchExportReadyBtns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 按钮通用小组件 */
+.batchTinyBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.batchTinyBtn:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.batchTinyBtn.primary {
+  border-color: transparent;
+  background: var(--accent-grad);
+  color: #ffffff;
+}
+
+.batchTinyBtn.primary:hover:not(:disabled) {
+  background: var(--accent-grad);
+  color: #ffffff;
+  filter: brightness(1.05);
+}
+
+.batchTinyBtn.danger:hover:not(:disabled) {
+  border-color: rgba(239, 68, 68, 0.35);
+  background: rgba(239, 68, 68, 0.12);
+  color: #dc2626;
+}
+
+.batchTinyBtn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+/* 连续段落列表 */
+.batchParagraphsCard {
+  flex: 1 0 auto;
+}
+
+.batchParagraphToolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.batchPresetSelect {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  color: var(--text);
+  font-size: 11.5px;
+  font-family: inherit;
+}
+
+.batchPasteDrawer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--accent-border);
+  background: var(--surface-well);
+}
+
+.batchPasteDrawer textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 12.5px;
+  font-family: inherit;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.batchPasteDrawerFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.batchPasteDrawerActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.batchEmptyState {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 140px;
+  padding: 20px;
+  border-radius: 10px;
+  border: 1px dashed var(--line);
+  background: var(--surface-well);
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.batchEmptyState.compact {
+  min-height: 110px;
+  padding: 14px;
+}
+
+.batchEmptyState strong {
+  color: var(--text);
+  font-size: 13.5px;
+}
+
+.batchEmptyState span {
+  font-size: 12px;
+  max-width: 440px;
+  line-height: 1.45;
+}
+
+.batchParagraphList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.batchParagraphItem {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  transition: border-color 140ms ease;
+}
+
+.batchParagraphItem.hasWarning {
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.batchParagraphItem.hasDrift,
+.batchParagraphItem.hasError {
+  border-color: rgba(239, 68, 68, 0.48);
+}
+
+.batchParagraphHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.batchParagraphLeft {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.batchParagraphIndex {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.batchLengthTag {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--panel-strong);
+  color: var(--text-muted);
+}
+
+.batchLengthTag.short {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.batchLengthTag.long {
+  color: #dc2626;
+  background: rgba(239, 68, 68, 0.12);
+}
+
+:root[data-theme="dark"] .batchLengthTag.short {
+  color: #fbbf24;
+}
+
+:root[data-theme="dark"] .batchLengthTag.long {
+  color: #f87171;
+}
+
+.batchConsistencyPill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 8px;
+  border-radius: 999px;
+  cursor: help;
+}
+
+.batchConsistencyPill.consistent {
+  background: rgba(16, 185, 129, 0.16);
+  color: #059669;
+}
+
+.batchConsistencyPill.warning {
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+}
+
+.batchConsistencyPill.drift {
+  background: rgba(239, 68, 68, 0.16);
+  color: #dc2626;
+}
+
+:root[data-theme="dark"] .batchConsistencyPill.consistent {
+  color: #34d399;
+}
+
+:root[data-theme="dark"] .batchConsistencyPill.warning {
+  color: #fbbf24;
+}
+
+:root[data-theme="dark"] .batchConsistencyPill.drift {
+  color: #f87171;
+}
+
+.batchParagraphActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.batchIconMini {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.batchIconMini:hover:not(:disabled),
+.batchIconMini.active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.batchIconMini.danger:hover:not(:disabled) {
+  border-color: rgba(239, 68, 68, 0.35);
+  background: rgba(239, 68, 68, 0.12);
+  color: #dc2626;
+}
+
+.batchIconMini:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.batchParagraphItem textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 12.5px;
+  font-family: inherit;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.batchParagraphItem textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.batchParagraphDiag {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.batchParagraphDiag.warning {
+  background: rgba(245, 158, 11, 0.12);
+  color: #b45309;
+}
+
+.batchParagraphDiag.drift,
+.batchParagraphDiag.error {
+  background: rgba(239, 68, 68, 0.12);
+  color: #dc2626;
+}
+
+:root[data-theme="dark"] .batchParagraphDiag.warning {
+  color: #fbbf24;
+}
+
+:root[data-theme="dark"] .batchParagraphDiag.drift,
+:root[data-theme="dark"] .batchParagraphDiag.error {
+  color: #f87171;
+}
+
+/* 右侧队列栏 */
+.batchUnifiedQueue {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  min-width: 0;
+  min-height: 0;
+}
+
+.batchQueueList {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+  padding-right: 2px;
+}
+
+.batchQueueCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+}
+
+.batchQueueCard.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 68%, var(--surface-well));
+}
+
+.batchQueueSelect {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  width: 100%;
+}
+
+.batchQueueTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.batchQueueTitleRow strong {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.batchEngineTag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.batchEngineTag.local {
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.batchEngineTag.cloud {
+  background: rgba(14, 165, 233, 0.16);
+  color: #0284c7;
+}
+
+:root[data-theme="dark"] .batchEngineTag.cloud {
+  color: #38bdf8;
+}
+
+.batchQueueMeta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.batchQueueScore {
+  font-weight: 700;
+}
+
+.batchQueueScore.ok {
+  color: #059669;
+}
+
+.batchQueueScore.drift {
+  color: #dc2626;
+}
+
+:root[data-theme="dark"] .batchQueueScore.ok {
+  color: #34d399;
+}
+
+:root[data-theme="dark"] .batchQueueScore.drift {
+  color: #f87171;
+}
+
+.batchQueueProgress {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.batchQueueProgress span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-grad);
+}
+
+.batchQueueActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.batchFeedbackClose {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+
+.batchUnifiedFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.batchFooterLeft,
+.batchFooterRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 大型小说后台导书 / 熔断提醒 / 分章分页视图 */
+.batchCardHeadRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.batchBookTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.batchPauseReasonBanner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  background: rgba(245, 158, 11, 0.12);
+  color: #b45309;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+:root[data-theme="dark"] .batchPauseReasonBanner {
+  color: #fbbf24;
+}
+
+.batchPauseReasonActions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.batchBookImportDrawer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--accent-border);
+  background: color-mix(in srgb, var(--accent-soft) 32%, var(--surface-well));
+}
+
+.batchBookImportHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.batchBookImportTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.batchBookImportDesc {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.batchBookFileRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.batchBookPickedMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  font-size: 12px;
+  color: var(--text);
+}
+
+.batchBookPickedMeta small,
+.batchBookPickedHint {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.batchBookOptionsRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.batchBookFooter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.batchEmptyActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.batchPagedSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.batchChapterNavBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+}
+
+.batchChapterSelect {
+  height: 28px;
+  max-width: 260px;
+  min-width: 150px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 11.5px;
+  font-family: inherit;
+}
+
+.batchFilterPills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.batchFilterPills button {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.batchFilterPills button.active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.batchFilterPills button.warn.active {
+  border-color: rgba(239, 68, 68, 0.35);
+  background: rgba(239, 68, 68, 0.14);
+  color: #dc2626;
+}
+
+:root[data-theme="dark"] .batchFilterPills button.warn.active {
+  color: #f87171;
+}
+
+.batchSegmentSearchBox {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  min-width: 140px;
+  max-width: 200px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text-muted);
+}
+
+.batchSegmentSearchBox input {
+  flex: 1;
+  min-width: 0;
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  padding: 0 !important;
+  color: var(--text);
+  font-size: 11.5px;
+}
+
+.batchChapterBadge {
+  display: inline-flex;
+  align-items: center;
+  max-width: 180px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
+  color: var(--text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.batchPaginationBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+}
+
+.batchPaginationBar small {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.batchPaginationBtns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ============================================================================
+   多角色小型剧情模式（Drama Mode）
+   ============================================================================ */
+.batchModeSwitch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+}
+
+.batchModeSwitch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.batchModeSwitch button.active {
+  background: var(--panel-strong);
+  color: var(--accent-dark);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.batchEngineTag.drama {
+  background: rgba(139, 92, 246, 0.14);
+  color: #7c3aed;
+}
+
+:root[data-theme="dark"] .batchEngineTag.drama {
+  color: #c4b5fd;
+}
+
+.batchDramaAiDrawer {
+  border-color: rgba(139, 92, 246, 0.42);
+  background: color-mix(in srgb, rgba(139, 92, 246, 0.12) 40%, var(--surface-well));
+}
+
+.batchGenreChips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.batchGenreChips button {
+  height: 25px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.batchGenreChips button.active {
+  border-color: rgba(139, 92, 246, 0.55);
+  background: rgba(139, 92, 246, 0.16);
+  color: #6d28d9;
+}
+
+:root[data-theme="dark"] .batchGenreChips button.active {
+  color: #ddd6fe;
+}
+
+.batchDramaTopicInput {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 12.5px;
+  font-family: inherit;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.batchDramaTopicInput:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.batchDramaCastSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.batchDramaCastHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.batchDramaCastTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  color: var(--text);
+}
+
+.batchDramaCastTitle strong {
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.batchDramaCastTitle small {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.batchDramaCastHeadActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.batchDramaCastList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.batchDramaRoleRow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+}
+
+.batchRoleColorDot {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: 2px solid var(--panel-strong);
+  box-shadow: 0 0 0 1px var(--line);
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.batchRoleNameInput {
+  width: 86px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  font-family: inherit;
+}
+
+.batchRoleVoiceSelect {
+  flex: 1 1 160px;
+  min-width: 140px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 12px;
+  font-family: inherit;
+}
+
+.batchRoleEmotionInput {
+  flex: 0 1 140px;
+  min-width: 100px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 11.5px;
+  font-family: inherit;
+}
+
+.batchRoleMiniNum {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.batchRoleMiniNum input {
+  width: 48px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 11.5px;
+}
+
+.batchRoleLineCount {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.batchInlineRoleDot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.batchLineSpeakerSelect {
+  height: 24px;
+  max-width: 120px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: inherit;
+}
+
+.batchLineEmotionInput {
+  width: 96px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 11px;
+  font-family: inherit;
+}
+
+.batchLinePauseField {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.batchLinePauseField input {
+  width: 52px;
+  height: 24px;
+  padding: 0 5px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 11px;
+}
+
+@media (max-width: 900px) {
+  .batchUnifiedLayout {
+    grid-template-columns: 1fr;
+  }
+
+  .batchConfigGrid,
+  .batchLocalVoiceRow,
+  .batchCloudVoiceRow,
+  .batchVoiceSelectCombo {
+    grid-template-columns: 1fr;
+  }
+
+  .batchSegmentSearchBox {
+    margin-left: 0;
+    max-width: none;
+    flex: 1 1 160px;
+  }
+}

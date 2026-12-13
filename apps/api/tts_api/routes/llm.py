@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
@@ -7,6 +9,18 @@ from tts_api.llm import DEFAULT_SYSTEM_PROMPT, chat_completion, parse_json_conte
 
 
 router = APIRouter(prefix="/v1/llm", tags=["llm"])
+
+DRAMA_SCRIPT_INSTRUCTION = (
+    "你是 OpenTTS Studio 的专业广播剧与短剧配音编剧。根据用户的主题与题材，"
+    "创作一段适合多角色直接配音朗读的中文短剧脚本。\n"
+    "创作规范：\n"
+    "1. 台词必须自然口语化、有戏剧张力与情绪起伏，适合直接送入 TTS 语音合成；\n"
+    "2. 严禁在 text 正文里夹带括号动作说明（如「（冷笑）」「[叹气]」）、音效词或角色名前缀，情绪和语气请全部写进 emotion 字段；\n"
+    "3. 单句台词控制在 15~85 字左右，交替对话紧凑自然，pause_after_ms 表示该句结束后的戏剧停顿毫秒数（150~900）；\n"
+    "4. 只输出严格合法的 JSON（不要 Markdown 代码块、不要额外解释），结构如下：\n"
+    '{"title":"短剧标题","roles":[{"name":"角色名","persona":"人设与声线建议","suggested_emotion":"默认语气"}],'
+    '"lines":[{"speaker":"角色名","emotion":"本句情绪","pause_after_ms":280,"text":"可直接朗读的台词正文"}]}'
+)
 
 
 VOICE_PROMPT_POLISH_INSTRUCTION = (
@@ -142,3 +156,146 @@ def transform_text(request: TextTransformRequest) -> dict:
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return {"text": result["content"], "operation": request.operation, "target_language": request.target_language, "model": result["model"]}
+
+
+class GenerateDramaRequest(LlmRequest):
+    topic: str = Field(min_length=1, max_length=3000)
+    genre: str = Field(default="现代情感对话", max_length=60)
+    roles: list[str] = Field(default_factory=list, max_length=12)
+    line_count: int = Field(default=10, ge=4, le=30)
+    include_narrator: bool = True
+
+
+_PLAIN_LINE_RE = re.compile(
+    r"^\s*(?:[\[【]\s*([^\]】]{1,24})\s*[\]】]|([^\s：:()（）【】\[\]]{1,16}))\s*(?:[（(]([^）)]{1,30})[）)])?\s*[：:]\s*(.+?)\s*$"
+)
+
+
+def _strip_leading_speaker(speaker: str, text: str) -> str:
+    clean = (text or "").strip()
+    if not clean or not speaker:
+        return clean
+    prefix_re = re.compile(rf"^(?:[\[【]?\s*{re.escape(speaker)}\s*[\]】]?\s*[：:]\s*)")
+    return prefix_re.sub("", clean).strip() or clean
+
+
+def _parse_plain_drama_fallback(raw: str) -> tuple[list[dict], list[dict]]:
+    roles_seen: dict[str, dict] = {}
+    lines: list[dict] = []
+    for row in (raw or "").splitlines():
+        m = _PLAIN_LINE_RE.match(row.strip())
+        if not m:
+            continue
+        speaker = (m.group(1) or m.group(2) or "").strip()
+        emotion = (m.group(3) or "").strip()
+        body = (m.group(4) or "").strip()
+        if not speaker or not body:
+            continue
+        if speaker not in roles_seen:
+            roles_seen[speaker] = {"name": speaker, "persona": "", "suggested_emotion": emotion}
+        lines.append({"speaker": speaker, "emotion": emotion, "pause_after_ms": 300, "text": body})
+    return list(roles_seen.values()), lines
+
+
+@router.post("/generate-drama")
+def generate_drama_script(request: GenerateDramaRequest) -> dict:
+    clean_roles = [r.strip()[:24] for r in request.roles if r and r.strip()]
+    prompt_parts = [
+        f"题材风格：{request.genre.strip() or '现代情感对话'}",
+        f"剧情主题与设定：{request.topic.strip()}",
+        f"台词总轮次：约 {request.line_count} 句（控制在 {max(4, request.line_count - 2)}~{min(32, request.line_count + 2)} 句之间）",
+        f"是否包含旁白：{'包含「旁白」交代场景与转折' if request.include_narrator else '纯角色对话，不需要旁白'}",
+    ]
+    if clean_roles:
+        prompt_parts.append(f"优先使用以下角色名：{'、'.join(clean_roles)}")
+    else:
+        prompt_parts.append("角色数量建议 2~4 位，性格与声线区分明显。")
+
+    try:
+        result = chat_completion(
+            base_url=request.base_url,
+            model=request.model,
+            api_key=request.api_key,
+            messages=[
+                {"role": "system", "content": DRAMA_SCRIPT_INSTRUCTION},
+                {"role": "user", "content": "\n".join(prompt_parts)},
+            ],
+            temperature=request.temperature,
+            max_tokens=max(request.max_tokens, 2048),
+            timeout_seconds=120,
+        )
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    parsed = parse_json_content(result["content"])
+    title = ""
+    raw_roles: list[dict] = []
+    raw_lines: list[dict] = []
+
+    if isinstance(parsed, dict):
+        title = str(parsed.get("title") or "").strip()[:60]
+        if isinstance(parsed.get("roles"), list):
+            for item in parsed["roles"][:12]:
+                if isinstance(item, dict):
+                    name = str(item.get("name") or item.get("role") or "").strip()[:24]
+                    if name:
+                        raw_roles.append(
+                            {
+                                "name": name,
+                                "persona": str(item.get("persona") or "").strip()[:80],
+                                "suggested_emotion": str(item.get("suggested_emotion") or item.get("emotion") or "").strip()[:40],
+                            }
+                        )
+                elif isinstance(item, str) and item.strip():
+                    raw_roles.append({"name": item.strip()[:24], "persona": "", "suggested_emotion": ""})
+        if isinstance(parsed.get("lines"), list):
+            for item in parsed["lines"][:40]:
+                if not isinstance(item, dict):
+                    continue
+                speaker = str(item.get("speaker") or item.get("role") or "").strip()[:24]
+                text = _strip_leading_speaker(speaker, str(item.get("text") or item.get("content") or ""))
+                if not speaker or not text:
+                    continue
+                emotion = str(item.get("emotion") or "").strip()[:60]
+                raw_pause = item.get("pause_after_ms")
+                try:
+                    pause_ms = max(0, min(2500, int(raw_pause))) if raw_pause is not None else 300
+                except (TypeError, ValueError):
+                    pause_ms = 300
+                raw_lines.append(
+                    {
+                        "speaker": speaker,
+                        "emotion": emotion,
+                        "pause_after_ms": pause_ms,
+                        "text": text[:1000],
+                    }
+                )
+
+    if not raw_lines:
+        raw_roles, raw_lines = _parse_plain_drama_fallback(result["content"])
+
+    if not raw_lines:
+        raise HTTPException(status_code=502, detail="大模型未能返回可解析的剧情对话脚本，请调整主题或重试。")
+
+    # Ensure every speaker appearing in lines is registered in roles
+    role_index: dict[str, dict] = {}
+    ordered_roles: list[dict] = []
+    for role in raw_roles:
+        name = role["name"]
+        if name not in role_index:
+            role_index[name] = role
+            ordered_roles.append(role)
+    for line in raw_lines:
+        sp = line["speaker"]
+        if sp not in role_index:
+            entry = {"name": sp, "persona": "", "suggested_emotion": line["emotion"]}
+            role_index[sp] = entry
+            ordered_roles.append(entry)
+
+    return {
+        "title": title or request.topic.strip()[:20] or "AI 短剧配音",
+        "genre": request.genre.strip(),
+        "roles": ordered_roles[:12],
+        "lines": raw_lines[:40],
+        "model": result["model"],
+    }

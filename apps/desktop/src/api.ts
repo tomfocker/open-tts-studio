@@ -11,7 +11,14 @@ import type {
   BatchProject,
   BatchProjectCreate,
   BatchProjectExport,
+  BatchProjectExportChaptersResult,
+  BatchProjectExportFolderResult,
+  BatchProjectImportFileResult,
+  BatchProjectMergeResult,
+  BatchProjectSummary,
   BatchProjectUpdate,
+  BatchSegment,
+  BatchSegmentPageResponse,
   CleanSampleRequest,
   CleanSampleResult,
   CleanVoiceReferenceRequest,
@@ -66,6 +73,7 @@ import type {
   VoiceQualityReport,
   VoiceInfo,
   GlobalLlmSettings,
+  LlmDramaScriptResult,
   LlmPolishResult,
   LlmTextTransformOperation,
   LlmTextTransformResult,
@@ -74,11 +82,17 @@ import type {
   ProvisionEnvironment,
   ProvisionJob,
   ProvisionJobRequest,
+  BgmBackupDuplicateStrategy,
+  BgmBackupExportResult,
+  BgmBackupImportResult,
+  BgmClipUpdatePayload,
   BgmImportResult,
+  BgmLibraryInfo,
   BgmOnlineSource,
   BgmOutputFormat,
   BgmSearchResponse,
   BgmSearchScope,
+  BgmSourceType,
   NeteaseAccountStatus,
   NeteaseQrPollResult,
   NeteaseQrStartResult,
@@ -655,6 +669,87 @@ export function resumeBatchProject(projectId: string): Promise<BatchProject> {
 
 export function fetchBatchProjectExport(projectId: string): Promise<BatchProjectExport> {
   return projectRequest<BatchProjectExport>(`/v1/projects/${projectId}/export`);
+}
+
+export function deleteBatchProject(projectId: string): Promise<{ project_id: string }> {
+  return projectRequest<{ project_id: string }>(`/v1/projects/${projectId}`, { method: "DELETE" });
+}
+
+export function regenerateBatchSegment(projectId: string, segmentId: string): Promise<BatchProject> {
+  return projectRequest<BatchProject>(`/v1/projects/${projectId}/segments/${segmentId}/regenerate`, {
+    method: "POST"
+  });
+}
+
+export function regenerateFlaggedBatchSegments(
+  projectId: string,
+  includeWarnings = false
+): Promise<BatchProject> {
+  return projectRequest<BatchProject>(`/v1/projects/${projectId}/regenerate-flagged`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ include_warnings: includeWarnings })
+  });
+}
+
+export function checkBatchProjectConsistency(projectId: string): Promise<BatchProject> {
+  return projectRequest<BatchProject>(`/v1/projects/${projectId}/check-consistency`, {
+    method: "POST"
+  });
+}
+
+export function mergeBatchProjectAudio(
+  projectId: string,
+  options?: {
+    pauseMs?: number;
+    normalizeLoudness?: boolean;
+    trimSilence?: boolean;
+    outputFormat?: "wav" | "mp3";
+    generateSrt?: boolean;
+    includeSpeakerInSrt?: boolean;
+    chapterIndex?: number | null;
+  }
+): Promise<BatchProjectMergeResult> {
+  return projectRequest<BatchProjectMergeResult>(`/v1/projects/${projectId}/merge`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      pause_ms: options?.pauseMs ?? 350,
+      normalize_loudness: options?.normalizeLoudness ?? true,
+      trim_silence: options?.trimSilence ?? true,
+      output_format: options?.outputFormat ?? "wav",
+      generate_srt: options?.generateSrt ?? true,
+      include_speaker_in_srt: options?.includeSpeakerInSrt ?? false,
+      chapter_index: options?.chapterIndex ?? null
+    })
+  });
+}
+
+export function exportBatchProjectFolder(
+  projectId: string,
+  options?: {
+    includeMerged?: boolean;
+    pauseMs?: number;
+    normalizeLoudness?: boolean;
+    trimSilence?: boolean;
+    outputFormat?: "wav" | "mp3";
+    generateSrt?: boolean;
+    includeSpeakerInSrt?: boolean;
+  }
+): Promise<BatchProjectExportFolderResult> {
+  return projectRequest<BatchProjectExportFolderResult>(`/v1/projects/${projectId}/export-folder`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      include_merged: options?.includeMerged ?? true,
+      pause_ms: options?.pauseMs ?? 350,
+      normalize_loudness: options?.normalizeLoudness ?? true,
+      trim_silence: options?.trimSilence ?? true,
+      output_format: options?.outputFormat ?? "wav",
+      generate_srt: options?.generateSrt ?? true,
+      include_speaker_in_srt: options?.includeSpeakerInSrt ?? false
+    })
+  });
 }
 
 export async function fetchModelDirectories(): Promise<ModelDirectory[]> {
@@ -1430,6 +1525,11 @@ export function toBgmPreviewUrl(source: BgmOnlineSource, trackId: string): strin
   return `${getApiBase()}/v1/bgm/preview?${params.toString()}`;
 }
 
+export function toDouyinBgmPreviewUrl(mediaUrl: string): string {
+  const params = new URLSearchParams({ url: mediaUrl });
+  return `${getApiBase()}/v1/bgm/douyin/preview?${params.toString()}`;
+}
+
 export function searchOnlineBgm(options: {
   query: string;
   source?: BgmSearchScope;
@@ -1512,16 +1612,26 @@ export async function fetchSavedBgmClips(): Promise<SavedBgmClip[]> {
 export async function saveBgmClip(payload: {
   blob: Blob;
   name: string;
+  fileName?: string;
   sourceName?: string;
+  sourceType?: BgmSourceType | string;
+  favorite?: boolean;
+  tags?: string[];
+  note?: string;
   durationSeconds?: number;
   sourceTrimStartSeconds?: number;
   sourceTrimEndSeconds?: number;
 }): Promise<SavedBgmClip> {
   const form = new FormData();
-  const safeFileName = `${payload.name.replace(/[<>:"/\\|?*]/g, "_").slice(0, 48) || "bgm-clip"}.wav`;
+  const safeFileName = payload.fileName?.trim()
+    || `${payload.name.replace(/[<>:"/\\|?*]/g, "_").slice(0, 48) || "bgm-clip"}.wav`;
   form.set("file", payload.blob, safeFileName);
   form.set("name", payload.name.trim());
   if (payload.sourceName) form.set("source_name", payload.sourceName);
+  if (payload.sourceType) form.set("source_type", payload.sourceType);
+  if (payload.favorite !== undefined) form.set("favorite", payload.favorite ? "true" : "false");
+  if (payload.tags && payload.tags.length > 0) form.set("tags", JSON.stringify(payload.tags));
+  if (payload.note) form.set("note", payload.note);
   if (payload.durationSeconds !== undefined) form.set("duration_seconds", String(payload.durationSeconds));
   if (payload.sourceTrimStartSeconds !== undefined) {
     form.set("source_trim_start_seconds", String(payload.sourceTrimStartSeconds));
@@ -1532,16 +1642,245 @@ export async function saveBgmClip(payload: {
   return provisionJson<SavedBgmClip>("/v1/bgm", { method: "POST", body: form }, 60_000);
 }
 
-export function renameSavedBgmClip(clipId: string, name: string): Promise<SavedBgmClip> {
+export function updateSavedBgmClip(clipId: string, payload: BgmClipUpdatePayload): Promise<SavedBgmClip> {
   return provisionJson<SavedBgmClip>(`/v1/bgm/${encodeURIComponent(clipId)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: name.trim() })
+    body: JSON.stringify(payload)
   });
+}
+
+export function renameSavedBgmClip(clipId: string, name: string): Promise<SavedBgmClip> {
+  return updateSavedBgmClip(clipId, { name: name.trim() });
 }
 
 export function deleteSavedBgmClip(clipId: string): Promise<{ deleted: boolean; id: string }> {
   return provisionJson<{ deleted: boolean; id: string }>(`/v1/bgm/${encodeURIComponent(clipId)}`, {
     method: "DELETE"
   });
+}
+
+export function batchDeleteSavedBgmClips(clipIds: string[]): Promise<{ deleted_ids: string[]; deleted_count: number }> {
+  return provisionJson<{ deleted_ids: string[]; deleted_count: number }>("/v1/bgm/batch-delete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ clip_ids: clipIds })
+  });
+}
+
+export function fetchBgmLibraryInfo(): Promise<BgmLibraryInfo> {
+  return provisionJson<BgmLibraryInfo>("/v1/bgm/library/info");
+}
+
+export function exportBgmBackup(options?: {
+  clipIds?: string[];
+  archiveName?: string;
+}): Promise<BgmBackupExportResult> {
+  return provisionJson<BgmBackupExportResult>(
+    "/v1/bgm/backup/export",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        clip_ids: options?.clipIds && options.clipIds.length > 0 ? options.clipIds : null,
+        archive_name: options?.archiveName ?? ""
+      })
+    },
+    180_000
+  );
+}
+
+export function importBgmBackupFromPath(
+  packagePath: string,
+  duplicateStrategy: BgmBackupDuplicateStrategy = "skip"
+): Promise<BgmBackupImportResult> {
+  return provisionJson<BgmBackupImportResult>(
+    "/v1/bgm/backup/import",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        package_path: packagePath,
+        duplicate_strategy: duplicateStrategy
+      })
+    },
+    180_000
+  );
+}
+
+export function importBgmBackupFile(
+  file: File,
+  duplicateStrategy: BgmBackupDuplicateStrategy = "skip"
+): Promise<BgmBackupImportResult> {
+  const form = new FormData();
+  form.set("file", file, file.name || "bgm-backup.zip");
+  form.set("duplicate_strategy", duplicateStrategy);
+  return provisionJson<BgmBackupImportResult>("/v1/bgm/backup/import-upload", { method: "POST", body: form }, 180_000);
+}
+
+
+export function exportBatchProjectChapters(
+  projectId: string,
+  options?: {
+    pauseMs?: number;
+    normalizeLoudness?: boolean;
+    trimSilence?: boolean;
+    outputFormat?: "wav" | "mp3";
+    generateSrt?: boolean;
+  }
+): Promise<BatchProjectExportChaptersResult> {
+  return provisionJson<BatchProjectExportChaptersResult>(
+    `/v1/projects/${encodeURIComponent(projectId)}/export-chapters`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        pause_ms: options?.pauseMs ?? 350,
+        normalize_loudness: options?.normalizeLoudness ?? true,
+        trim_silence: options?.trimSilence ?? true,
+        output_format: options?.outputFormat ?? "mp3",
+        generate_srt: options?.generateSrt ?? true
+      })
+    },
+    600_000
+  );
+}
+
+export function fetchBatchProjectSummaries(): Promise<BatchProjectSummary[]> {
+  return projectRequest<BatchProjectSummary[]>("/v1/projects/summaries");
+}
+
+export function fetchBatchProjectSegments(
+  projectId: string,
+  options?: {
+    chapterIndex?: number | null;
+    status?: string | null;
+    consistency?: string | null;
+    q?: string | null;
+    offset?: number;
+    limit?: number;
+  }
+): Promise<BatchSegmentPageResponse> {
+  const params = new URLSearchParams();
+  if (options?.chapterIndex !== undefined && options.chapterIndex !== null) {
+    params.set("chapter_index", String(options.chapterIndex));
+  }
+  if (options?.status && options.status !== "all") {
+    params.set("status", options.status);
+  }
+  if (options?.consistency && options.consistency !== "all") {
+    params.set("consistency", options.consistency);
+  }
+  if (options?.q?.trim()) {
+    params.set("q", options.q.trim());
+  }
+  if (options?.offset !== undefined) {
+    params.set("offset", String(Math.max(0, options.offset)));
+  }
+  if (options?.limit !== undefined) {
+    params.set("limit", String(Math.max(1, Math.min(100, options.limit))));
+  }
+  const qs = params.toString();
+  return projectRequest<BatchSegmentPageResponse>(
+    `/v1/projects/${encodeURIComponent(projectId)}/segments${qs ? `?${qs}` : ""}`
+  );
+}
+
+export function patchBatchSegmentText(
+  projectId: string,
+  segmentId: string,
+  text: string,
+  speakerName?: string | null
+): Promise<BatchSegment> {
+  return projectRequest<BatchSegment>(
+    `/v1/projects/${encodeURIComponent(projectId)}/segments/${encodeURIComponent(segmentId)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text: text.trim(),
+        speaker_name: speakerName ?? undefined
+      })
+    }
+  );
+}
+
+export function importBatchBookFile(payload: {
+  file: File;
+  title?: string;
+  model: string;
+  splitPreset?: "paragraph_balanced" | "paragraph_long" | "paragraph_strict" | "subtitle_lines";
+  voice?: string;
+  referenceAudio?: string;
+  referenceText?: string;
+  emotion?: string;
+  speed?: number;
+  pitch?: number;
+  responseFormat?: "wav" | "mp3";
+  cfg?: number;
+  inferenceSteps?: number;
+  normalize?: boolean;
+  denoise?: boolean;
+  autoRerollDrift?: boolean;
+  maxDriftRerolls?: number;
+  maxRetries?: number;
+  includeChapterHeading?: boolean;
+  autoRun?: boolean;
+}): Promise<BatchProjectImportFileResult> {
+  const form = new FormData();
+  form.set("file", payload.file, payload.file.name || "novel.txt");
+  if (payload.title?.trim()) form.set("title", payload.title.trim());
+  form.set("model", payload.model);
+  form.set("split_preset", payload.splitPreset ?? "paragraph_balanced");
+  if (payload.voice) form.set("voice", payload.voice);
+  if (payload.referenceAudio) form.set("reference_audio", payload.referenceAudio);
+  if (payload.referenceText) form.set("reference_text", payload.referenceText);
+  if (payload.emotion) form.set("emotion", payload.emotion);
+  if (payload.speed !== undefined) form.set("speed", String(payload.speed));
+  if (payload.pitch !== undefined) form.set("pitch", String(payload.pitch));
+  if (payload.responseFormat) form.set("response_format", payload.responseFormat);
+  if (payload.cfg !== undefined) form.set("cfg", String(payload.cfg));
+  if (payload.inferenceSteps !== undefined) form.set("inference_steps", String(payload.inferenceSteps));
+  if (payload.normalize !== undefined) form.set("normalize", payload.normalize ? "true" : "false");
+  if (payload.denoise !== undefined) form.set("denoise", payload.denoise ? "true" : "false");
+  form.set("auto_reroll_drift", payload.autoRerollDrift === false ? "false" : "true");
+  form.set("max_drift_rerolls", String(payload.maxDriftRerolls ?? 2));
+  form.set("max_retries", String(payload.maxRetries ?? 2));
+  form.set("include_chapter_heading", payload.includeChapterHeading === false ? "false" : "true");
+  form.set("auto_run", payload.autoRun ? "true" : "false");
+  return provisionJson<BatchProjectImportFileResult>(
+    "/v1/projects/import-file",
+    { method: "POST", body: form },
+    180_000
+  );
+}
+
+
+export function generateLlmDramaScript(
+  settings: GlobalLlmSettings,
+  options: {
+    topic: string;
+    genre?: string;
+    roles?: string[];
+    lineCount?: number;
+    includeNarrator?: boolean;
+  }
+): Promise<LlmDramaScriptResult> {
+  return llmRequest<LlmDramaScriptResult>(
+    "/v1/llm/generate-drama",
+    {
+      base_url: settings.baseUrl,
+      model: settings.model,
+      api_key: settings.apiKey,
+      system_prompt: settings.systemPrompt,
+      temperature: Math.max(0.5, Math.min(1.2, settings.temperature || 0.8)),
+      max_tokens: Math.max(2048, settings.maxTokens || 2048),
+      topic: options.topic.trim(),
+      genre: options.genre?.trim() || "现代情感对话",
+      roles: options.roles ?? [],
+      line_count: options.lineCount ?? 10,
+      include_narrator: options.includeNarrator !== false
+    },
+    120_000
+  );
 }

@@ -257,7 +257,7 @@ export function DoubaoRealtimeWorkspace({ onOpenLlmSettings }: DoubaoRealtimeWor
           <input type="range" min={-12} max={12} step={1} value={pitch} onChange={(event) => setPitch(Number(event.target.value))} disabled={sending} />
         </label>
         <button type="button" className="doubaoSecondaryButton" onClick={stopPlayback} disabled={!playingId}><Square size={15} fill="currentColor" /><span>停止播放</span></button>
-        <small className="doubaoRealtimeFootnote">如需麦克风输入、打断与流式播放，请使用本地 TTS 的「实时」模式。</small>
+        <small className="doubaoRealtimeFootnote">如需麦克风输入、打断与流式播放，可切换上方「本地流式实时」通道。</small>
       </aside>
 
       <section className="doubaoPanel doubaoRealtimeConversation">

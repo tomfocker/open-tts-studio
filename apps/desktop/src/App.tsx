@@ -13,6 +13,7 @@ import {
   Film,
   FolderOpen,
   Gauge,
+  Layers,
   Library,
   Link2,
   Loader2,
@@ -70,7 +71,9 @@ import {
   createVoice,
   createBatchProject,
   deleteAudioAsset,
+  batchDeleteSavedBgmClips,
   deleteSavedBgmClip,
+  updateSavedBgmClip,
   clearTaskRecords,
   deleteBatchProjectSegmentHistory,
   deleteSpeechJobHistoryRecord,
@@ -131,6 +134,7 @@ import {
   updateVoiceReference,
   type GenerateSpeechOptions
 } from "./api";
+import { DoubaoRealtimeWorkspace } from "./DoubaoRealtimeWorkspace";
 import { DoubaoWorkspace } from "./DoubaoWorkspace";
 import { EnhancementWorkspace } from "./EnhancementWorkspace";
 import { MediaSamplerWorkspace, type MediaSamplerVoiceSample } from "./MediaSamplerWorkspace";
@@ -174,6 +178,7 @@ import type {
   IpcResponse,
   SpeechResult,
   SpeechJob,
+  BgmClipUpdatePayload,
   SavedBgmClip,
   SettingsBackup,
   SystemStatus,
@@ -198,6 +203,7 @@ import {
   decodeWaveformPeaks
 } from "./components/AudioWaveform";
 import { BgmAuditionModal, type BgmVoiceSourceKind } from "./components/BgmAuditionModal";
+import { BatchDubbingWorkspace } from "./components/BatchDubbingWorkspace";
 import {
   BgmBedController,
   DEFAULT_BGM_MIX_SETTINGS,
@@ -567,7 +573,7 @@ export function App() {
   const [samplerName, setSamplerName] = useState("");
   const [samplerReferenceText, setSamplerReferenceText] = useState("");
   const [samplerMessage, setSamplerMessage] = useState<string | null>(null);
-  const [generationWorkspace, setGenerationWorkspace] = useState<"single" | "batch" | "realtime">("single");
+  const [realtimeProviderTab, setRealtimeProviderTab] = useState<"local" | "cloud">("local");
   const [realtimeEntryConfirmOpen, setRealtimeEntryConfirmOpen] = useState(false);
   const [realtimeRuntimeState, setRealtimeRuntimeState] = useState<"idle" | "reserving" | "ready" | "error">("idle");
   const [realtimeRuntimeMessage, setRealtimeRuntimeMessage] = useState("");
@@ -586,6 +592,13 @@ export function App() {
   const [doubaoPitch, setDoubaoPitch] = useState(0);
   const [doubaoFormat, setDoubaoFormat] = useState<"wav" | "mp3">("mp3");
   const [batchProjects, setBatchProjects] = useState<BatchProject[]>([]);
+  const [doubaoInitialTab, setDoubaoInitialTab] = useState<"synthesis" | "accounts">("synthesis");
+  const [batchLaunchState, setBatchLaunchState] = useState<{
+    modelId?: string;
+    voiceId?: string;
+    pasteText?: string;
+    nonce: number;
+  }>({ nonce: 0 });
   const [editingBatchProjectId, setEditingBatchProjectId] = useState<string | null>(null);
   const [batchProjectTitle, setBatchProjectTitle] = useState("未命名配音项目");
   const [batchProjectModel, setBatchProjectModel] = useState(selectedModel);
@@ -681,6 +694,19 @@ export function App() {
       audioRef.current.volume = Math.max(0, Math.min(1, bgmMixSettings.voiceVolume));
     }
   }, [activeBgmTrack, bgmMixSettings.bgmVolume, bgmMixSettings.enabled, bgmMixSettings.voiceVolume]);
+
+  useEffect(() => {
+    const bridge = window.desktopDouyinBgm;
+    if (!bridge?.onStateChanged) return;
+    return bridge.onStateChanged(({ addedClips }) => {
+      if (Array.isArray(addedClips) && addedClips.length > 0) {
+        setSavedBgmClips((prev) => {
+          const addedIds = new Set(addedClips.map((item) => item.id));
+          return [...addedClips, ...prev.filter((item) => !addedIds.has(item.id))];
+        });
+      }
+    });
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -914,7 +940,7 @@ export function App() {
     project.status === "queued" || project.status === "running" || project.status === "cancelling"
   );
   const modelWarmupBusy = modelWarmupState?.status === "waiting" || modelWarmupState?.status === "warming";
-  const isRealtimeWorkspace = generationWorkspace === "realtime";
+  const isRealtimeWorkspace = activeWorkspace === "realtime" && realtimeProviderTab === "local";
   const modelSwitchLocked = loading || hasActiveBatchGeneration || modelWarmupBusy;
   const modelSwitchLockMessage = loading
     ? "当前语音任务正在生成，模型切换已锁定。任务结束后才能切换。"
@@ -2666,7 +2692,6 @@ export function App() {
   function createBatchProjectWorkspace() {
     setRealtimeEntryConfirmOpen(false);
     releaseRealtimeRuntimeReservation();
-    setGenerationWorkspace("batch");
     setBatchProjectError(null);
     setBatchProjectMessage(null);
     setEditingBatchProjectId(null);
@@ -2674,30 +2699,35 @@ export function App() {
     setBatchProjectModel(selectedModel);
     setBatchProjectVoiceId(selectedVoice);
     setBatchProjectSegments(parseBatchSegments(input));
+    selectWorkspace("batch");
     void loadBatchProjects();
   }
 
-  function openBatchWorkspace() {
+  function openBatchWorkspace(preferredModelId?: string) {
     setRealtimeEntryConfirmOpen(false);
     releaseRealtimeRuntimeReservation();
-    const importedSegments = generationWorkspace !== "batch" && !editingBatchProjectId && batchProjectSegments.length === 0
-      ? parseBatchSegments(input)
-      : [];
-    setGenerationWorkspace("batch");
-    setBatchProjectError(null);
-    if (importedSegments.length > 0) {
-      setBatchProjectSegments(importedSegments);
-      setBatchProjectMessage(`已从单次文本带入 ${importedSegments.length} 个片段，可继续编辑或导入文件。`);
-    } else {
-      setBatchProjectMessage(null);
+    const shouldCarryText = activeWorkspace !== "batch" && !preferredModelId && Boolean(input.trim());
+    setBatchLaunchState((prev) => ({
+      modelId: preferredModelId || (activeWorkspace !== "batch" ? selectedModel : prev.modelId),
+      voiceId: selectedVoice,
+      pasteText: shouldCarryText ? input : undefined,
+      nonce: prev.nonce + 1
+    }));
+    selectWorkspace("batch");
+    void loadBatchProjects();
+    void loadDoubaoState();
+  }
+
+  function selectRealtimeProviderTab(provider: "local" | "cloud") {
+    if (provider === realtimeProviderTab) return;
+    if (provider === "cloud") {
+      setRealtimeEntryConfirmOpen(false);
+      releaseRealtimeRuntimeReservation();
+      setRealtimeProviderTab("cloud");
+      void loadDoubaoState();
+      return;
     }
-    void loadBatchProjects();
-  }
-
-  function openSingleWorkspace() {
-    setRealtimeEntryConfirmOpen(false);
-    releaseRealtimeRuntimeReservation();
-    setGenerationWorkspace("single");
+    setRealtimeProviderTab("local");
   }
 
   async function onRecognizeSelectedVoiceReference() {
@@ -2757,7 +2787,7 @@ export function App() {
   }
 
   function openRealtimeWorkspace() {
-    if (generationWorkspace === "realtime") {
+    if (activeWorkspace === "realtime" && realtimeProviderTab === "local" && realtimeRuntimeState !== "idle") {
       return;
     }
     setRealtimeEntryConfirmOpen(true);
@@ -2765,7 +2795,10 @@ export function App() {
 
   function confirmRealtimeWorkspace() {
     setRealtimeEntryConfirmOpen(false);
-    setGenerationWorkspace("realtime");
+    setRealtimeProviderTab("local");
+    if (activeWorkspace !== "realtime") {
+      selectWorkspace("realtime");
+    }
     // Whispera uses a dedicated VoxCPM worker. Reserve that model's GPU
     // residency before a session can start so the normal HTTP worker cannot
     // warm the same weights in parallel.
@@ -2846,10 +2879,15 @@ export function App() {
       });
       return;
     }
-    if (workbench !== "creation") {
+    if (workbench !== "realtime") {
+      setRealtimeEntryConfirmOpen(false);
       releaseRealtimeRuntimeReservation();
-    } else if (generationWorkspace === "realtime") {
-      reserveRealtimeRuntimeReservation();
+    }
+    if (workbench === "batch") {
+      void loadBatchProjects();
+      void loadDoubaoState();
+    } else if (workbench === "doubao" || workbench === "realtime") {
+      void loadDoubaoState();
     }
     if (workbench === activeWorkspace) return;
     workspaceFocusTargetRef.current = workbench;
@@ -2973,7 +3011,7 @@ export function App() {
       return;
     }
     releaseRealtimeRuntimeReservation();
-    setGenerationWorkspace("batch");
+    selectWorkspace("batch");
     setEditingBatchProjectId(project.id);
     setBatchProjectTitle(project.title);
     setBatchProjectModel(project.model);
@@ -4561,7 +4599,7 @@ export function App() {
       setModelWarmupState(null);
       return;
     }
-    if (generationWorkspace === "realtime" && isRealtimeExclusiveTtsModel(modelId)) {
+    if (isRealtimeWorkspace && isRealtimeExclusiveTtsModel(modelId)) {
       pendingModelWarmupRef.current = null;
       return;
     }
@@ -4610,7 +4648,7 @@ export function App() {
       setModelWarmupState(null);
       return;
     }
-    if (generationWorkspace === "realtime" && isRealtimeExclusiveTtsModel(modelId)) {
+    if (isRealtimeWorkspace && isRealtimeExclusiveTtsModel(modelId)) {
       pendingModelWarmupRef.current = null;
       return;
     }
@@ -4698,7 +4736,7 @@ export function App() {
   }
 
   function requestModelSwitch(targetModelId: string) {
-    if (generationWorkspace === "realtime") {
+    if (isRealtimeWorkspace) {
       return;
     }
     if (targetModelId === selectedModel) {
@@ -4721,7 +4759,7 @@ export function App() {
   }
 
   function confirmModelSwitch() {
-    if (!pendingModelSwitch || modelSwitchLocked || generationWorkspace === "realtime") {
+    if (!pendingModelSwitch || modelSwitchLocked || isRealtimeWorkspace) {
       setPendingModelSwitch(null);
       return;
     }
@@ -5892,6 +5930,17 @@ export function App() {
     }
   }
 
+  async function onUpdateSavedBgmClip(clipId: string, payload: BgmClipUpdatePayload): Promise<SavedBgmClip> {
+    const updated = await updateSavedBgmClip(clipId, payload);
+    setSavedBgmClips((prev) => prev.map((item) => (item.id === clipId ? updated : item)));
+    if (payload.name) {
+      setBgmTracks((prev) => prev.map((track) => (
+        track.savedClipId === clipId ? { ...track, name: updated.name } : track
+      )));
+    }
+    return updated;
+  }
+
   async function onDeleteSavedBgmClip(clipId: string): Promise<void> {
     await deleteSavedBgmClip(clipId);
     setSavedBgmClips((prev) => prev.filter((item) => item.id !== clipId));
@@ -5899,6 +5948,21 @@ export function App() {
       const removed = prev.find((track) => track.savedClipId === clipId);
       const next = prev.filter((track) => track.savedClipId !== clipId);
       if (removed && activeBgmTrackId === removed.id) {
+        setActiveBgmTrackId(next[0]?.id ?? null);
+      }
+      return next;
+    });
+  }
+
+  async function onBatchDeleteSavedBgmClips(clipIds: string[]): Promise<void> {
+    const result = await batchDeleteSavedBgmClips(clipIds);
+    const deletedSet = new Set(result.deleted_ids);
+    if (deletedSet.size === 0) return;
+    setSavedBgmClips((prev) => prev.filter((item) => !deletedSet.has(item.id)));
+    setBgmTracks((prev) => {
+      const removedActive = prev.some((track) => track.savedClipId && deletedSet.has(track.savedClipId) && track.id === activeBgmTrackId);
+      const next = prev.filter((track) => !track.savedClipId || !deletedSet.has(track.savedClipId));
+      if (removedActive) {
         setActiveBgmTrackId(next[0]?.id ?? null);
       }
       return next;
@@ -6043,12 +6107,12 @@ export function App() {
   }, [loading, stopStageSamplePreview]);
 
   useEffect(() => {
-    if (generationWorkspace !== "single" || activeWorkspace !== "creation") {
+    if (activeWorkspace !== "creation") {
       setEditorExpanded(false);
       setVocalMenuOpen(false);
       stopStageSamplePreview();
     }
-  }, [activeWorkspace, generationWorkspace, stopStageSamplePreview]);
+  }, [activeWorkspace, stopStageSamplePreview]);
 
   useEffect(() => {
     stopStageSamplePreview();
@@ -6582,7 +6646,19 @@ export function App() {
   }, [activeWorkspace, taskCenterOpen]);
 
   useEffect(() => {
-    if (generationWorkspace !== "batch") {
+    const hasActiveBatch = batchProjects.some(
+      (project) => project.status === "queued" || project.status === "running" || project.status === "cancelling"
+    );
+    void window.desktopSystem?.setKeepAwake(hasActiveBatch, "batch-tts");
+    return () => {
+      if (hasActiveBatch) {
+        void window.desktopSystem?.setKeepAwake(false, "batch-tts");
+      }
+    };
+  }, [batchProjects]);
+
+  useEffect(() => {
+    if (activeWorkspace !== "batch") {
       return undefined;
     }
     const hasActiveProject = batchProjects.some(
@@ -6595,7 +6671,7 @@ export function App() {
       void loadBatchProjects();
     }, 1600);
     return () => window.clearInterval(timer);
-  }, [generationWorkspace, batchProjects]);
+  }, [activeWorkspace, batchProjects]);
 
   useEffect(() => {
     setIsPlaying(false);
@@ -7438,9 +7514,17 @@ export function App() {
               <Sparkles size={16} strokeWidth={1.9} />
               <span>本地 TTS</span>
             </button>
-            <button data-workbench-id="doubao" className={activeWorkspace === "doubao" ? "workbenchNavButton active" : "workbenchNavButton"} type="button" title="云端 TTS" aria-current={activeWorkspace === "doubao" ? "page" : undefined} onClick={() => selectWorkspace("doubao")}>
+            <button data-workbench-id="doubao" className={activeWorkspace === "doubao" ? "workbenchNavButton active" : "workbenchNavButton"} type="button" title="云端 TTS" aria-current={activeWorkspace === "doubao" ? "page" : undefined} onClick={() => { setDoubaoInitialTab("synthesis"); selectWorkspace("doubao"); }}>
               <Cloud size={16} strokeWidth={1.9} />
               <span>云端 TTS</span>
+            </button>
+            <button data-workbench-id="batch" className={activeWorkspace === "batch" ? "workbenchNavButton active" : "workbenchNavButton"} type="button" title="批量配音（本地与云端统一工作台）" aria-current={activeWorkspace === "batch" ? "page" : undefined} onClick={() => openBatchWorkspace()}>
+              <Layers size={16} strokeWidth={1.9} />
+              <span>批量配音</span>
+            </button>
+            <button data-workbench-id="realtime" className={activeWorkspace === "realtime" ? "workbenchNavButton active" : "workbenchNavButton"} type="button" title="实时语音对话（本地流式 / 云端豆包）" aria-current={activeWorkspace === "realtime" ? "page" : undefined} onClick={() => selectWorkspace("realtime")}>
+              <Radio size={16} strokeWidth={1.9} />
+              <span>实时对话</span>
             </button>
             <button data-workbench-id="transcription" className={activeWorkspace === "transcription" ? "workbenchNavButton active" : "workbenchNavButton"} type="button" title="转写文字" aria-current={activeWorkspace === "transcription" ? "page" : undefined} onClick={() => selectWorkspace("transcription")}>
               <FileText size={16} strokeWidth={1.9} />
@@ -7687,103 +7771,50 @@ export function App() {
           </section>
         </aside>
 
-        <section data-workspace={activeWorkspace} className={`mainStage${activeWorkspace === "creation" ? "" : " workspaceMainStage"}${generationWorkspace === "realtime" && activeWorkspace === "creation" ? " realtimeMainStage" : ""} workspaceTransition-${workspaceTransition}`}>
+        <section data-workspace={activeWorkspace} className={`mainStage${activeWorkspace === "creation" ? "" : " workspaceMainStage"} workspaceTransition-${workspaceTransition}`}>
           {activeWorkspace === "creation" ? (
             <>
-          <section className={generationWorkspace === "batch" ? "softPanel canvasPanel batchCanvasPanel" : generationWorkspace === "realtime" ? "softPanel canvasPanel realtimeCanvasPanel" : `softPanel canvasPanel singleCanvasPanel${isEditorExpanded ? " editorExpanded" : ""}`}>
-            <div className={generationWorkspace === "realtime" ? "engineStrip realtimeEngineStrip" : "engineStrip"}>
-              {generationWorkspace === "realtime" ? (
-                <>
-                  <div className="engineHeader realtimeEngineHeader">
-                    <Radio size={18} strokeWidth={1.9} />
-                    <div>
-                      <span>实时语音引擎</span>
-                      <small>当前会话锁定实时链路</small>
-                    </div>
-                  </div>
-                  <div className="realtimeEngineSummary" aria-label="当前实时语音引擎">
-                    <span className="realtimeEngineName"><Waves size={17} strokeWidth={1.9} /><strong>Whispera 流式 VoxCPM2</strong></span>
-                    <span className={`realtimeEngineState ${realtimeRuntimeState}`}>{realtimeEngineStatus}</span>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="engineHeader">
-                    <Cpu size={18} strokeWidth={1.9} />
-                    <div>
-                      <span>模型引擎</span>
-                      {modelSwitchLocked && (
-                        <small className="modelSwitchLock" title={modelSwitchLockMessage}>
-                          <Lock size={12} strokeWidth={2} />
-                          {loading || hasActiveBatchGeneration ? "当前任务结束后可切换" : "当前模型准备完成后可切换"}
-                        </small>
-                      )}
-                      {modelWarmupState?.modelId === selectedModel && (
-                        <small className={`modelWarmupStatus ${modelWarmupState.status}`} title={modelWarmupState.message}>
-                          {(modelWarmupState.status === "waiting" || modelWarmupState.status === "warming") && <Loader2 className="spin" size={12} />}
-                          {modelWarmupState.message}
-                        </small>
-                      )}
-                    </div>
-                  </div>
-                  <div className="modelScroller">
-                    {localModels.map((model) => (
-                      <button
-                        type="button"
-                        key={model.id}
-                        className={model.id === selectedModel ? "modelPill active" : "modelPill"}
-                        aria-pressed={model.id === selectedModel}
-                        onClick={() => requestModelSwitch(model.id)}
-                        title={modelSwitchLocked && model.id !== selectedModel ? modelSwitchLockMessage : model.display_name}
-                        disabled={modelSwitchLocked && model.id !== selectedModel}
-                      >
-                        <span className="modelPillTitle">
-                          <span className="modelPillLabel">{model.display_name}</span>
-                          {model.id === selectedModel && <CheckCircle2 size={14} strokeWidth={2.1} aria-hidden="true" />}
-                        </span>
-                        <small>{modelBadge(model)}</small>
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-              <div className={`generationWorkspaceTabs ${generationWorkspace}`} role="tablist" aria-label="生成工作模式">
-                <span className="generationWorkspaceThumb" aria-hidden="true" />
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={generationWorkspace === "single"}
-                  className={generationWorkspace === "single" ? "active" : ""}
-                  onClick={openSingleWorkspace}
-                >
-                  <Wand2 size={15} strokeWidth={1.9} />
-                  <span>单次</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={generationWorkspace === "batch"}
-                  className={generationWorkspace === "batch" ? "active" : ""}
-                  onClick={openBatchWorkspace}
-                >
-                  <FileText size={15} strokeWidth={1.9} />
-                  <span>批量</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={generationWorkspace === "realtime"}
-                  className={generationWorkspace === "realtime" ? "active" : ""}
-                  onClick={openRealtimeWorkspace}
-                >
-                  <Radio size={15} strokeWidth={1.9} />
-                  <span>实时</span>
-                </button>
+          <section className={`softPanel canvasPanel singleCanvasPanel${isEditorExpanded ? " editorExpanded" : ""}`}>
+            <div className="engineStrip engineStripLocalOnly">
+              <div className="engineHeader">
+                <Cpu size={18} strokeWidth={1.9} />
+                <div>
+                  <span>模型引擎</span>
+                  {modelSwitchLocked && (
+                    <small className="modelSwitchLock" title={modelSwitchLockMessage}>
+                      <Lock size={12} strokeWidth={2} />
+                      {loading || hasActiveBatchGeneration ? "当前任务结束后可切换" : "当前模型准备完成后可切换"}
+                    </small>
+                  )}
+                  {modelWarmupState?.modelId === selectedModel && (
+                    <small className={`modelWarmupStatus ${modelWarmupState.status}`} title={modelWarmupState.message}>
+                      {(modelWarmupState.status === "waiting" || modelWarmupState.status === "warming") && <Loader2 className="spin" size={12} />}
+                      {modelWarmupState.message}
+                    </small>
+                  )}
+                </div>
+              </div>
+              <div className="modelScroller">
+                {localModels.map((model) => (
+                  <button
+                    type="button"
+                    key={model.id}
+                    className={model.id === selectedModel ? "modelPill active" : "modelPill"}
+                    aria-pressed={model.id === selectedModel}
+                    onClick={() => requestModelSwitch(model.id)}
+                    title={modelSwitchLocked && model.id !== selectedModel ? modelSwitchLockMessage : model.display_name}
+                    disabled={modelSwitchLocked && model.id !== selectedModel}
+                  >
+                    <span className="modelPillTitle">
+                      <span className="modelPillLabel">{model.display_name}</span>
+                      {model.id === selectedModel && <CheckCircle2 size={14} strokeWidth={2.1} aria-hidden="true" />}
+                    </span>
+                    <small>{modelBadge(model)}</small>
+                  </button>
+                ))}
               </div>
             </div>
 
-            {generationWorkspace === "single" ? (
-              <>
             <div
               className="taskCanvas"
               onMouseDown={(event) => {
@@ -8190,13 +8221,9 @@ export function App() {
                 <span className="editorShortcutHint">Ctrl+Enter 生成</span>
               </div>
             </div>
-              </>
-            ) : generationWorkspace === "realtime" ? (
-              <RealtimeWorkspace runtimeState={realtimeRuntimeState} runtimeMessage={realtimeRuntimeMessage} />
-            ) : renderBatchProjectWorkspace()}
           </section>
 
-          {generationWorkspace !== "realtime" && <section className={`softPanel playerPanel${result ? " hasResult" : ""}${isPlaying ? " isPlaying" : ""}`}>
+          <section className={`softPanel playerPanel${result ? " hasResult" : ""}${isPlaying ? " isPlaying" : ""}`}>
             <button
               type="button"
               className={isPlaying ? "playButton isPlaying" : "playButton"}
@@ -8265,22 +8292,225 @@ export function App() {
                 stopCompanionBgm(0.18);
               }}
             />
-          </section>}
+          </section>
             </>
           ) : (
             <section
               className="workspaceScreen"
               role="region"
-              aria-label={activeWorkspace === "doubao" ? "云端 TTS 工作台" : activeWorkspace === "transcription" ? "音视频转写工作台" : activeWorkspace === "sampler" ? "媒体采样工作台" : activeWorkspace === "enhancement" ? "语音增强工作台" : activeWorkspace === "assets" ? "成果中心" : "音频分轨工作台"}
+              aria-label={
+                activeWorkspace === "doubao"
+                  ? "云端 TTS 工作台"
+                  : activeWorkspace === "batch"
+                    ? "批量配音工作台"
+                    : activeWorkspace === "realtime"
+                      ? "实时对话工作台"
+                      : activeWorkspace === "transcription"
+                        ? "音视频转写工作台"
+                        : activeWorkspace === "sampler"
+                          ? "媒体采样工作台"
+                          : activeWorkspace === "enhancement"
+                            ? "语音增强工作台"
+                            : activeWorkspace === "assets"
+                              ? "成果中心"
+                              : "音频分轨工作台"
+              }
             >
               {activeWorkspace === "doubao" ? (
-                <DoubaoWorkspace initialTab="synthesis" onOpenLlmSettings={() => {
-                  openSettings();
-                  navigateSettingsSection("common", "#settings-global-llm");
-                }} onClose={() => {
-                  selectWorkspace("creation");
-                  void loadDoubaoState();
-                }} requestConfirmation={requestConfirmation} />
+                <DoubaoWorkspace
+                  key={`doubao-${doubaoInitialTab}`}
+                  initialTab={doubaoInitialTab}
+                  onOpenLlmSettings={() => {
+                    openSettings();
+                    navigateSettingsSection("common", "#settings-global-llm");
+                  }}
+                  onClose={() => {
+                    setDoubaoInitialTab("synthesis");
+                    selectWorkspace("creation");
+                    void loadDoubaoState();
+                  }}
+                  requestConfirmation={requestConfirmation}
+                />
+              ) : activeWorkspace === "batch" ? (
+                <div className="batchDedicatedScreen">
+                  <BatchDubbingWorkspace
+                    models={models}
+                    customVoices={customVoices}
+                    doubaoVoices={doubaoVoices}
+                    doubaoUsableCookies={doubaoStatus?.cookies.valid ?? 0}
+                    projects={batchProjects}
+                    globalLlmSettings={globalLlmSettings}
+                    preferredModelId={batchLaunchState.modelId}
+                    preferredVoiceId={batchLaunchState.voiceId}
+                    initialPasteText={batchLaunchState.pasteText}
+                    initialNonce={batchLaunchState.nonce}
+                    onRefreshProjects={async () => {
+                      await Promise.all([loadBatchProjects(), loadTaskSummaries()]);
+                    }}
+                    onOpenCloudAccounts={() => {
+                      setDoubaoInitialTab("accounts");
+                      selectWorkspace("doubao");
+                    }}
+                    onOpenLlmSettings={() => {
+                      openSettings();
+                      navigateSettingsSection("common", "#settings-global-llm");
+                    }}
+                    onOpenOutputDirectory={() => void openBatchOutputDirectory()}
+                    requestConfirmation={requestConfirmation}
+                  />
+                </div>
+              ) : activeWorkspace === "realtime" ? (
+                <div className="realtimeDedicatedScreen">
+                  <header className="realtimeUnifiedHeader">
+                    <div className="realtimeUnifiedTitle">
+                      <span className="realtimeUnifiedIcon">
+                        <Radio size={18} strokeWidth={1.9} />
+                      </span>
+                      <div>
+                        <strong>实时语音对话</strong>
+                        <span>
+                          {realtimeProviderTab === "local"
+                            ? "本地流式全双工 · SenseVoice ASR + Whispera VoxCPM2"
+                            : "云端免显存对话 · 全局 LLM + 豆包语音合成"}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="realtimeEngineSwitch" role="tablist" aria-label="实时对话通道">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={realtimeProviderTab === "local"}
+                        className={realtimeProviderTab === "local" ? "active" : ""}
+                        onClick={() => selectRealtimeProviderTab("local")}
+                      >
+                        <Cpu size={15} strokeWidth={1.9} />
+                        <span>本地流式实时</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={realtimeProviderTab === "cloud"}
+                        className={realtimeProviderTab === "cloud" ? "active" : ""}
+                        onClick={() => selectRealtimeProviderTab("cloud")}
+                      >
+                        <Cloud size={15} strokeWidth={1.9} />
+                        <span>云端实时对话</span>
+                      </button>
+                    </div>
+
+                    <div className="realtimeUnifiedActions">
+                      {realtimeProviderTab === "local" ? (
+                        <>
+                          <span className={`realtimeEngineState ${realtimeRuntimeState}`}>
+                            {realtimeRuntimeState === "idle" ? "待预热" : realtimeEngineStatus}
+                          </span>
+                          {realtimeRuntimeState === "idle" || realtimeRuntimeState === "error" ? (
+                            <button
+                              type="button"
+                              className="primaryAction realtimeHeaderAction"
+                              onClick={openRealtimeWorkspace}
+                            >
+                              <Radio size={14} strokeWidth={1.9} />
+                              <span>{realtimeRuntimeState === "error" ? "重新预热" : "启动本地引擎"}</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="secondaryAction realtimeHeaderAction"
+                              onClick={releaseRealtimeRuntimeReservation}
+                            >
+                              <Pause size={14} strokeWidth={1.9} />
+                              <span>释放显存</span>
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <span className={doubaoUsable ? "realtimeEngineState ready" : "realtimeEngineState error"}>
+                            {doubaoUsable ? `${doubaoStatus?.cookies.valid ?? 0} 个豆包账号可用` : "需登录豆包账号"}
+                          </span>
+                          {!doubaoUsable && (
+                            <button
+                              type="button"
+                              className="secondaryAction realtimeHeaderAction"
+                              onClick={() => {
+                                setDoubaoInitialTab("accounts");
+                                selectWorkspace("doubao");
+                              }}
+                            >
+                              <LogIn size={14} strokeWidth={1.9} />
+                              <span>登录豆包</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="secondaryAction realtimeHeaderAction"
+                            onClick={() => {
+                              openSettings();
+                              navigateSettingsSection("common", "#settings-global-llm");
+                            }}
+                          >
+                            <Settings size={14} strokeWidth={1.9} />
+                            <span>LLM 设置</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </header>
+
+                  <div className="realtimeUnifiedBody">
+                    {realtimeProviderTab === "cloud" ? (
+                      <DoubaoRealtimeWorkspace
+                        onOpenLlmSettings={() => {
+                          openSettings();
+                          navigateSettingsSection("common", "#settings-global-llm");
+                        }}
+                      />
+                    ) : realtimeRuntimeState === "idle" ? (
+                      <section className="realtimeIdleGate" aria-label="本地实时引擎准备">
+                        <div className="realtimeIdleGateCard">
+                          <span className="realtimeIdleGateBadge">LOCAL REALTIME · WHISPERA VOXCPM2</span>
+                          <div className="realtimeIdleGateIcon">
+                            <Radio size={30} strokeWidth={1.8} />
+                          </div>
+                          <h2>启动本地流式实时对话</h2>
+                          <p>
+                            本地实时引擎需要独占本机 GPU 运行时，同时常驻 SenseVoice 语音识别与 Whispera 流式 VoxCPM2，并在离开此页或切至云端时自动释放显存。
+                          </p>
+                          <div className="realtimeIdleGateHighlights">
+                            <span><Cpu size={14} /> 串行调度 ASR + 流式 TTS</span>
+                            <span><Waves size={14} /> 离线低延迟语音交互</span>
+                            <span><ShieldCheck size={14} /> 离开自动释放显存</span>
+                          </div>
+                          <div className="realtimeIdleGateButtons">
+                            <button
+                              type="button"
+                              className="primaryAction realtimeGatePrimary"
+                              onClick={openRealtimeWorkspace}
+                            >
+                              <Radio size={16} strokeWidth={1.9} />
+                              <span>预热本地实时引擎</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="secondaryAction realtimeGateSecondary"
+                              onClick={() => selectRealtimeProviderTab("cloud")}
+                            >
+                              <Cloud size={16} strokeWidth={1.9} />
+                              <span>改用云端实时对话（免显存）</span>
+                            </button>
+                          </div>
+                        </div>
+                      </section>
+                    ) : (
+                      <RealtimeWorkspace
+                        runtimeState={realtimeRuntimeState}
+                        runtimeMessage={realtimeRuntimeMessage}
+                      />
+                    )}
+                  </div>
+                </div>
               ) : activeWorkspace === "transcription" ? (
                 <TranscriptionWorkspace
                   onClose={() => selectWorkspace("creation")}
@@ -10003,7 +10233,11 @@ export function App() {
             setSavedBgmClips((prev) => [saved, ...prev.filter((item) => item.id !== saved.id)]);
           }}
           onLoadSavedClip={onLoadSavedBgmClip}
+          onUpdateSavedClip={onUpdateSavedBgmClip}
           onDeleteSavedClip={onDeleteSavedBgmClip}
+          onBatchDeleteSavedClips={onBatchDeleteSavedBgmClips}
+          onRefreshSavedClips={loadSavedBgmClips}
+          requestConfirmation={requestConfirmation}
           onChangeMixSettings={setBgmMixSettings}
           onClose={() => setBgmModalOpen(false)}
         />

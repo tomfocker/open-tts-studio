@@ -3,12 +3,18 @@
    ============================================================================ */
 
 .bgmAuditionDialog {
-  width: min(820px, calc(100vw - 32px)) !important;
-  max-width: 820px !important;
-  max-height: min(90vh, 820px) !important;
+  width: min(860px, calc(100vw - 32px)) !important;
+  max-width: 860px !important;
+  max-height: min(90vh, 840px) !important;
   display: flex !important;
   flex-direction: column !important;
   overflow: hidden !important;
+  transition: width 160ms ease, max-width 160ms ease;
+}
+
+.bgmAuditionDialog.isLibraryView {
+  width: min(980px, calc(100vw - 32px)) !important;
+  max-width: 980px !important;
 }
 
 .bgmAuditionHeaderRight {
@@ -310,6 +316,30 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bgmLibrarySearchInput {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text-muted);
+}
+
+.bgmLibrarySearchInput input {
+  width: 112px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 11px;
+  font-family: inherit;
 }
 
 .bgmSavedLibraryHead > span {
@@ -329,6 +359,117 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  max-height: 132px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.bgmTempTrackBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bgmTempTrackLabel {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.bgmTempChipWrap {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px dashed var(--line);
+  background: var(--surface-well);
+  overflow: hidden;
+}
+
+.bgmTempChipWrap.active {
+  border-style: solid;
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.bgmTempChipSelect {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 100%;
+  padding: 0 7px 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  max-width: 200px;
+  cursor: pointer;
+}
+
+.bgmTempChipWrap.active .bgmTempChipSelect {
+  color: var(--accent-dark);
+}
+
+.bgmTempChipSelect > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bgmTempChipClose {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.bgmTempChipClose:hover {
+  color: #dc2626;
+}
+
+.bgmActiveTrackBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+}
+
+.bgmActiveTrackInfo {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 220px;
+  color: var(--text-muted);
+}
+
+.bgmActiveTrackInfo strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 260px;
+}
+
+.bgmActiveTrackInfo small {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .bgmSavedClipItem {
@@ -708,12 +849,102 @@
   padding: 14px 16px;
 }
 
-/* 在线搜索与下载面板 */
+/* 在线搜索、抖音收藏与 NCM 面板 */
 .bgmSearchPane,
+.bgmDouyinPane,
 .bgmNcmPane {
   display: flex;
   flex-direction: column;
   gap: 9px;
+}
+
+.bgmDouyinAuthBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  font-size: 12px;
+}
+
+.bgmDouyinAuthBar.loggedIn {
+  border-color: rgba(16, 185, 129, 0.34);
+  background: color-mix(in srgb, rgba(16, 185, 129, 0.08) 65%, var(--surface-well));
+}
+
+.bgmDouyinLiveBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.16);
+  color: #059669;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+:root[data-theme="dark"] .bgmDouyinLiveBadge {
+  color: #34d399;
+}
+
+.bgmDouyinConfigBox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+}
+
+.bgmDouyinAutoRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+}
+
+.bgmDouyinFolderSelect {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.bgmDouyinFolderSelect select,
+.bgmDouyinIntervalSelect {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 11.5px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.bgmDouyinSummaryBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.bgmDouyinSummaryBar strong {
+  color: var(--text);
 }
 
 .bgmSearchForm {
@@ -1084,6 +1315,24 @@
   color: #fbbf24;
 }
 
+.bgmSourceTag.douyin {
+  background: rgba(20, 184, 166, 0.14);
+  color: #0f766e;
+}
+
+:root[data-theme="dark"] .bgmSourceTag.douyin {
+  color: #2dd4bf;
+}
+
+.bgmSourceTag.synced {
+  background: rgba(34, 197, 94, 0.16);
+  color: #15803d;
+}
+
+:root[data-theme="dark"] .bgmSourceTag.synced {
+  color: #4ade80;
+}
+
 :root[data-theme="dark"] .bgmSourceTag.bili {
   color: #f472b6;
 }
@@ -1173,6 +1422,812 @@
   border-radius: 999px;
   background: #22c55e;
   box-shadow: 0 0 6px rgba(34, 197, 94, 0.75);
+}
+
+/* ============================================================================
+   配乐库统一综合管理（BgmLibraryManagerPanel）
+   ============================================================================ */
+
+.bgmSavedLibraryHeadRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bgmMgrStarMark {
+  color: #f59e0b;
+  flex-shrink: 0;
+}
+
+.bgmPresetChip.active {
+  border-style: solid;
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.bgmMgrPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  min-width: 0;
+}
+
+.bgmMgrToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+}
+
+.bgmMgrStats {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.bgmMgrStats strong {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.bgmMgrStats em {
+  font-style: normal;
+  color: #d97706;
+  font-weight: 600;
+}
+
+:root[data-theme="dark"] .bgmMgrStats em {
+  color: #fbbf24;
+}
+
+.bgmMgrToolbarActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bgmMgrRestoreGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bgmMgrCompactSelect {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 11.5px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.bgmMgrEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 220px;
+  padding: 24px;
+  border-radius: 12px;
+  border: 1px dashed var(--line);
+  background: var(--surface-well);
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.bgmMgrEmpty strong {
+  color: var(--text);
+  font-size: 14px;
+}
+
+.bgmMgrEmpty span {
+  font-size: 12px;
+  max-width: 440px;
+  line-height: 1.5;
+}
+
+.bgmMgrLayout {
+  display: grid;
+  grid-template-columns: minmax(260px, 310px) minmax(0, 1fr);
+  gap: 12px;
+  min-height: 440px;
+  align-items: stretch;
+}
+
+.bgmMgrSidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  min-width: 0;
+  min-height: 0;
+}
+
+.bgmMgrSearchBox {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text-muted);
+}
+
+.bgmMgrSearchBox:focus-within {
+  border-color: var(--accent);
+}
+
+.bgmMgrSearchBox input {
+  flex: 1;
+  min-width: 0;
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  padding: 0 !important;
+  height: auto !important;
+  color: var(--text);
+  font-size: 12px;
+  font-family: inherit;
+}
+
+.bgmMgrSearchClear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.bgmMgrSearchClear:hover {
+  background: var(--surface-well);
+  color: var(--text);
+}
+
+.bgmMgrFilterRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.bgmMgrQuickTabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bgmMgrQuickTabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bgmMgrQuickTabs button em {
+  font-style: normal;
+  opacity: 0.78;
+}
+
+.bgmMgrQuickTabs button.active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.bgmMgrTagFilterBar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  max-height: 54px;
+  overflow-y: auto;
+}
+
+.bgmMgrTagPill {
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bgmMgrTagPill.active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.bgmMgrListControls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.bgmMgrBatchBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  font-size: 11.5px;
+}
+
+.bgmMgrBatchCount {
+  color: var(--accent-dark);
+  font-weight: 700;
+}
+
+.bgmMgrList {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+  min-height: 260px;
+  max-height: 410px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.bgmMgrListEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 28px 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.bgmMgrListItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 9px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: var(--panel-strong);
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.bgmMgrListItem:hover {
+  border-color: var(--accent-border);
+}
+
+.bgmMgrListItem.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 72%, var(--panel-strong));
+}
+
+.bgmMgrListItem.checked {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.bgmMgrItemCheck {
+  margin-top: 4px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.bgmMgrItemPlay {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+  cursor: pointer;
+}
+
+.bgmMgrItemPlay:hover,
+.bgmMgrItemPlay.active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.bgmMgrItemCopy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bgmMgrItemTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.bgmMgrItemTitleRow strong {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bgmMgrItemMetaRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.bgmMgrLoadedTag {
+  font-style: normal;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.14);
+  color: #059669;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+:root[data-theme="dark"] .bgmMgrLoadedTag {
+  color: #34d399;
+}
+
+.bgmMgrItemTags {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.bgmMgrItemTags span {
+  font-size: 10px;
+  color: var(--text-muted);
+  background: var(--surface-well);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+/* 右侧详情面板 */
+.bgmMgrDetail {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+  min-width: 0;
+}
+
+.bgmMgrDetailHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.bgmMgrRenameRow {
+  flex: 1 1 240px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bgmMgrNameInputWrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  transition: border-color 140ms ease;
+}
+
+.bgmMgrNameInputWrap:focus-within,
+.bgmMgrNameInputWrap.dirty {
+  border-color: var(--accent);
+}
+
+.bgmMgrNameInput {
+  flex: 1;
+  min-width: 0;
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  padding: 0 !important;
+  height: auto !important;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+  font-family: inherit;
+}
+
+.bgmMgrNamePencil {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.bgmMgrDetailHeadActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.bgmMgrPlayerCard {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+}
+
+.bgmMgrPlayerBtn {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--accent-grad);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.bgmMgrPlayerTimeline {
+  flex: 1 1 180px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.bgmMgrPlayerTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.bgmMgrPlayerTop strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.bgmMgrPlayerTimeline input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  margin: 0;
+  padding: 0;
+  border-radius: 999px;
+  background: var(--line);
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.bgmMgrPlayerTimeline input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  border: 2px solid #ffffff;
+  background: var(--accent);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
+  cursor: pointer;
+}
+
+.bgmMgrPlayerTimeline input[type="range"]:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.bgmMgrPlayerBtns {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.bgmMgrMetaGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.bgmMgrMetaCell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  min-width: 0;
+}
+
+.bgmMgrMetaCell.wide {
+  grid-column: span 2;
+}
+
+.bgmMgrMetaCell span {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.bgmMgrMetaCell strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bgmMgrMetaBadgeWrap {
+  overflow: visible !important;
+}
+
+.bgmMgrFieldBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.bgmMgrFieldHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.bgmMgrFieldHead > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.bgmMgrFieldHead strong {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.bgmMgrActiveTags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-height: 26px;
+}
+
+.bgmMgrTagChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.bgmMgrTagChip button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--accent-dark);
+  opacity: 0.8;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.bgmMgrTagChip button:hover {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.1);
+}
+
+:root[data-theme="dark"] .bgmMgrTagChip button:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.bgmSourceTag.bilibili {
+  background: rgba(0, 161, 214, 0.14);
+  color: #0284c7;
+}
+
+:root[data-theme="dark"] .bgmSourceTag.bilibili {
+  color: #38bdf8;
+}
+
+.bgmMgrEmptyTagHint {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.bgmMgrPresetTags {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.bgmMgrCustomTagRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bgmMgrCustomTagRow input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 12px;
+  font-family: inherit;
+}
+
+.bgmMgrCustomTagRow input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.bgmMgrNoteTextarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 12.5px;
+  font-family: inherit;
+  line-height: 1.5;
+  resize: vertical;
+  min-height: 68px;
+}
+
+.bgmMgrNoteTextarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.bgmMgrDetailFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  margin-top: auto;
+}
+
+.bgmMgrSaveState {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.bgmMgrSaveState i {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #22c55e;
+}
+
+.bgmMgrSaveState.dirty {
+  color: #d97706;
+  font-weight: 600;
+}
+
+.bgmMgrSaveState.dirty i {
+  background: #f59e0b;
+}
+
+:root[data-theme="dark"] .bgmMgrSaveState.dirty {
+  color: #fbbf24;
+}
+
+@media (max-width: 780px) {
+  .bgmMgrLayout {
+    grid-template-columns: 1fr;
+  }
+
+  .bgmMgrList {
+    max-height: 220px;
+    min-height: 140px;
+  }
+
+  .bgmMgrMetaGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 720px) {

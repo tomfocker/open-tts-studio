@@ -22,6 +22,10 @@ contextBridge.exposeInMainWorld("desktopBackend", {
   ensureOnline: () => ipcRenderer.invoke("backend:ensure-online")
 });
 
+contextBridge.exposeInMainWorld("desktopSystem", {
+  setKeepAwake: (active, reason = "batch-tts") => ipcRenderer.invoke("system:set-keep-awake", Boolean(active), reason)
+});
+
 contextBridge.exposeInMainWorld("desktopStorage", {
   getInfo: () => ipcRenderer.invoke("storage:get-info"),
   chooseRoot: () => ipcRenderer.invoke("storage:choose-root"),
@@ -54,6 +58,9 @@ contextBridge.exposeInMainWorld("desktopFiles", {
   readManagedReferenceAudio: (targetPath) => ipcRenderer.invoke("file:read-managed-reference-audio", targetPath),
   selectVoicePackage: () => ipcRenderer.invoke("file:select-voice-package"),
   saveVoicePackage: (sourcePath, defaultName) => ipcRenderer.invoke("file:save-voice-package", sourcePath, defaultName),
+  selectBgmBackup: () => ipcRenderer.invoke("file:select-bgm-backup"),
+  saveBgmBackup: (sourcePath, defaultName) => ipcRenderer.invoke("file:save-bgm-backup", sourcePath, defaultName),
+  saveBgmAudioFile: (sourcePath, defaultName) => ipcRenderer.invoke("file:save-bgm-audio", sourcePath, defaultName),
   saveSettingsBackup: (content) => ipcRenderer.invoke("file:save-settings-backup", content),
   selectSettingsBackup: () => ipcRenderer.invoke("file:select-settings-backup")
 });
@@ -72,6 +79,21 @@ contextBridge.exposeInMainWorld("desktopDoubao", {
 
 contextBridge.exposeInMainWorld("desktopNetease", {
   openWebLogin: () => ipcRenderer.invoke("netease:open-web-login")
+});
+
+contextBridge.exposeInMainWorld("desktopDouyinBgm", {
+  getState: () => ipcRenderer.invoke("douyin-bgm:get-state"),
+  openLogin: (options) => ipcRenderer.invoke("douyin-bgm:open-login", options),
+  logout: () => ipcRenderer.invoke("douyin-bgm:logout"),
+  updateSettings: (patch) => ipcRenderer.invoke("douyin-bgm:update-settings", patch),
+  syncNow: (options) => ipcRenderer.invoke("douyin-bgm:sync-now", options),
+  downloadTrack: (trackKey, options) => ipcRenderer.invoke("douyin-bgm:download-track", trackKey, options),
+  downloadAllNew: (options) => ipcRenderer.invoke("douyin-bgm:download-all-new", options),
+  onStateChanged: (listener) => {
+    const wrapped = (_event, payload) => listener(payload);
+    ipcRenderer.on("douyin-bgm:state-changed", wrapped);
+    return () => ipcRenderer.removeListener("douyin-bgm:state-changed", wrapped);
+  }
 });
 
 contextBridge.exposeInMainWorld("desktopUpdater", {

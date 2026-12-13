@@ -512,3 +512,217 @@ def test_netease_qr_login_lifecycle_and_vip_stream_authorization(tmp_path: Path,
     except BgmSearchError as exc:
         assert "30 秒试听" in str(exc)
 
+
+def test_bgm_douyin_import_url_dedupe_and_ssrf_guard(tmp_path: Path, monkeypatch):
+    bgm_dir = tmp_path / "data" / "bgm"
+    bgm_lib = tmp_path / "data" / "config" / "bgm-library.json"
+    ne_sess = tmp_path / "data" / "config" / "netease-session.json"
+    test_settings = Settings(
+        bgm_dir=bgm_dir,
+        bgm_library_file=bgm_lib,
+        netease_session_file=ne_sess,
+        ffmpeg_path="nonexistent-ffmpeg-ci",
+    )
+    monkeypatch.setattr("tts_api.routes.bgm.get_settings", lambda: test_settings)
+
+    wav_bytes = _make_wav_bytes(1.1, 24000)
+    fake_mp3 = b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"\xff\xfb\x90\x00" * 160
+    dl_calls: list[list[str]] = []
+
+    def fake_download(urls: list[str], *, referer: str):
+        dl_calls.append(urls)
+        return fake_mp3, "mp3"
+
+    monkeypatch.setattr("tts_api.routes.bgm._download_media_from_urls", fake_download)
+    monkeypatch.setattr(
+        "tts_api.routes.bgm.transcode_audio_bytes",
+        lambda raw, src_ext, tgt_fmt, **_kw: wav_bytes if tgt_fmt == "wav" else raw,
+    )
+
+    client = TestClient(create_app())
+
+    # 1. Douyin preview rejects non-Douyin / loopback URLs (SSRF guard)
+    assert client.get("/v1/bgm/douyin/preview", params={"url": "http://127.0.0.1:8765/v1/bgm"}).status_code == 400
+    assert client.get("/v1/bgm/douyin/preview", params={"url": "https://evil.example.com/a.mp3"}).status_code == 400
+
+    # 2. First import downloads and persists to library
+    payload = {
+        "url": "https://sf3-cdn-tos.douyinstatic.com/track-001.mp3",
+        "backup_urls": ["https://sf6-cdn-tos.douyinstatic.com/track-001.mp3"],
+        "title": "温柔落日钢琴",
+        "artist": "抖音原声",
+        "source_key": "douyin:music:7311223344",
+        "source_label": "抖音·收藏音乐",
+        "output_format": "mp3",
+        "save_to_library": True,
+        "dedupe_by_source": True,
+    }
+    r1 = client.post("/v1/bgm/import-url", json=payload)
+    assert r1.status_code == 200, r1.text
+    j1 = r1.json()
+    assert j1["saved_clip"] is not None
+    assert j1["saved_clip"]["source_name"] == "douyin:music:7311223344"
+    assert len(dl_calls) == 1
+
+    # 3. Second import with same source_key deduplicates without re-downloading
+    r2 = client.post("/v1/bgm/import-url", json=payload)
+    assert r2.status_code == 200, r2.text
+    j2 = r2.json()
+    assert j2["saved_clip"]["id"] == j1["saved_clip"]["id"]
+    assert len(dl_calls) == 1
+    assert len(client.get("/v1/bgm").json()["clips"]) == 1
+
+    # 4. SSRF check on real _validate_public_media_url
+    from tts_api.routes.bgm import _validate_public_media_url
+    for bad_url in ["http://127.0.0.1/x.mp3", "http://192.168.1.1/x.mp3", "http://localhost/x.mp3", "file:///c:/windows/win.ini"]:
+        try:
+            _validate_public_media_url(bad_url)
+            assert False, f"Expected SSRF rejection for {bad_url}"
+        except Exception:
+            pass
+
+
+def test_bgm_library_metadata_batch_delete_and_zip_backup_restore(tmp_path: Path, monkeypatch):
+    import zipfile
+
+    bgm_dir = tmp_path / "data" / "bgm"
+    bgm_lib = tmp_path / "data" / "config" / "bgm-library.json"
+    ne_sess = tmp_path / "data" / "config" / "netease-session.json"
+    test_settings = Settings(
+        bgm_dir=bgm_dir,
+        bgm_library_file=bgm_lib,
+        netease_session_file=ne_sess,
+        ffmpeg_path="nonexistent-ffmpeg-ci",
+    )
+    monkeypatch.setattr("tts_api.routes.bgm.get_settings", lambda: test_settings)
+
+    client = TestClient(create_app())
+    wav_a = _make_wav_bytes(1.2, 24000)
+    wav_b = _make_wav_bytes(2.0, 24000)
+
+    # 1. Save two clips with metadata & inferred/explicit source types
+    r_a = client.post(
+        "/v1/bgm",
+        data={
+            "name": "清晨钢琴曲",
+            "source_name": "douyin:music:1001",
+            "duration_seconds": "1.2",
+            "favorite": "true",
+            "tags": '["治愈", "口播铺底", "治愈"]',
+            "note": "开场 10 秒进主旋律",
+        },
+        files={"file": ("piano.wav", wav_a, "audio/wav")},
+    )
+    assert r_a.status_code == 201, r_a.text
+    clip_a = r_a.json()
+    assert clip_a["source_type"] == "douyin"
+    assert clip_a["favorite"] is True
+    assert clip_a["tags"] == ["治愈", "口播铺底"]
+    assert clip_a["note"] == "开场 10 秒进主旋律"
+    assert len(clip_a["sha256"]) == 64
+
+    r_b = client.post(
+        "/v1/bgm",
+        data={
+            "name": "夜景氛围",
+            "source_name": "night.mp3",
+            "source_type": "local",
+            "duration_seconds": "2.0",
+        },
+        files={"file": ("night.wav", wav_b, "audio/wav")},
+    )
+    assert r_b.status_code == 201, r_b.text
+    clip_b = r_b.json()
+
+    # 2. Update metadata (rename + favorite + tags + note) via PATCH
+    patch = client.patch(
+        f"/v1/bgm/{clip_b['id']}",
+        json={"name": "深夜电台氛围", "favorite": True, "tags": ["电影氛围", "治愈"], "note": "适合尾声"},
+    )
+    assert patch.status_code == 200, patch.text
+    patched = patch.json()
+    assert patched["name"] == "深夜电台氛围"
+    assert patched["favorite"] is True
+    assert patched["tags"] == ["电影氛围", "治愈"]
+    assert patched["note"] == "适合尾声"
+
+    # 3. Library info summary reflects stats & tags
+    info = client.get("/v1/bgm/library/info")
+    assert info.status_code == 200
+    info_json = info.json()
+    assert info_json["clip_count"] == 2
+    assert info_json["favorite_count"] == 2
+    assert info_json["source_counts"]["douyin"] == 1
+    assert set(info_json["all_tags"]) == {"治愈", "口播铺底", "电影氛围"}
+
+    # 4. Export full library ZIP backup and download via HTTP endpoint
+    exp = client.post("/v1/bgm/backup/export", json={})
+    assert exp.status_code == 200, exp.text
+    exp_json = exp.json()
+    assert exp_json["clip_count"] == 2
+    backup_zip_path = Path(exp_json["export_path"])
+    assert backup_zip_path.is_file()
+
+    dl = client.get(exp_json["download_url"])
+    assert dl.status_code == 200
+    assert dl.content[:2] == b"PK"
+
+    # Path traversal blocked on backup download
+    assert client.get("/v1/bgm/backup/download/..%5Csecret.zip").status_code == 400
+
+    # 5. Re-importing with duplicate_strategy="skip" skips both existing clips cleanly
+    imp_skip = client.post(
+        "/v1/bgm/backup/import",
+        json={"package_path": str(backup_zip_path), "duplicate_strategy": "skip"},
+    )
+    assert imp_skip.status_code == 200, imp_skip.text
+    assert imp_skip.json()["imported_count"] == 0
+    assert imp_skip.json()["skipped_count"] == 2
+
+    # 6. Modify local clip A, then restore with "overwrite" to verify metadata restoration
+    client.patch(f"/v1/bgm/{clip_a['id']}", json={"name": "临时改坏的名字", "favorite": False, "tags": []})
+    imp_ow = client.post(
+        "/v1/bgm/backup/import",
+        json={"package_path": str(backup_zip_path), "duplicate_strategy": "overwrite"},
+    )
+    assert imp_ow.status_code == 200, imp_ow.text
+    assert imp_ow.json()["updated_count"] == 2
+    after_ow = {c["id"]: c for c in client.get("/v1/bgm").json()["clips"]}
+    assert after_ow[clip_a["id"]]["name"] == "清晨钢琴曲"
+    assert after_ow[clip_a["id"]]["favorite"] is True
+    assert after_ow[clip_a["id"]]["tags"] == ["治愈", "口播铺底"]
+
+    # 7. Batch delete everything, then restore from backup via multipart upload endpoint
+    bd = client.post("/v1/bgm/batch-delete", json={"clip_ids": [clip_a["id"], clip_b["id"]]})
+    assert bd.status_code == 200
+    assert bd.json()["deleted_count"] == 2
+    assert client.get("/v1/bgm").json()["clips"] == []
+
+    imp_up = client.post(
+        "/v1/bgm/backup/import-upload",
+        data={"duplicate_strategy": "skip"},
+        files={"file": (backup_zip_path.name, backup_zip_path.read_bytes(), "application/zip")},
+    )
+    assert imp_up.status_code == 200, imp_up.text
+    assert imp_up.json()["imported_count"] == 2
+    restored = client.get("/v1/bgm").json()["clips"]
+    assert len(restored) == 2
+    assert {c["name"] for c in restored} == {"清晨钢琴曲", "深夜电台氛围"}
+
+    # 8. Tampered SHA-256 backup is rejected with 422
+    tampered_zip = tmp_path / "tampered.zip"
+    with zipfile.ZipFile(backup_zip_path, "r") as zin, zipfile.ZipFile(tampered_zip, "w") as zout:
+        for item in zin.infolist():
+            data = zin.read(item.filename)
+            if item.filename.startswith("audio/"):
+                data = data[:-4] + b"\x12\x34\x56\x78"
+            zout.writestr(item, data)
+    bad_imp = client.post(
+        "/v1/bgm/backup/import",
+        json={"package_path": str(tampered_zip), "duplicate_strategy": "keep_both"},
+    )
+    assert bad_imp.status_code == 422
+    assert "校验失败" in bad_imp.json()["detail"]
+
+
+

@@ -1041,6 +1041,54 @@ async function saveVoicePackage(dialogImpl, fsPromises, sourcePath, defaultName)
   return result.filePath;
 }
 
+async function selectBgmBackup(dialogImpl) {
+  const result = await dialogImpl.showOpenDialog({
+    title: "选择配乐库备份包",
+    properties: ["openFile"],
+    filters: [{ name: "OpenTTS BGM backup", extensions: ["zip"] }]
+  });
+  if (result.canceled || !Array.isArray(result.filePaths) || result.filePaths.length === 0) {
+    return null;
+  }
+  return result.filePaths[0];
+}
+
+async function saveBgmBackup(dialogImpl, fsPromises, sourcePath, defaultName) {
+  if (typeof sourcePath !== "string" || !sourcePath.trim()) {
+    throw new Error("BGM backup path is required");
+  }
+  const result = await dialogImpl.showSaveDialog({
+    title: "导出配乐库备份包",
+    defaultPath: defaultName || "OpenTTS-BGM-Library.zip",
+    filters: [{ name: "OpenTTS BGM backup", extensions: ["zip"] }]
+  });
+  if (result.canceled || !result.filePath) {
+    return null;
+  }
+  await fsPromises.copyFile(sourcePath, result.filePath);
+  return result.filePath;
+}
+
+async function saveBgmAudioFile(dialogImpl, fsPromises, sourcePath, defaultName) {
+  if (typeof sourcePath !== "string" || !sourcePath.trim()) {
+    throw new Error("BGM audio file path is required");
+  }
+  const ext = path.extname(sourcePath).replace(/^\./, "").toLowerCase() || "mp3";
+  const result = await dialogImpl.showSaveDialog({
+    title: "导出配乐音频",
+    defaultPath: defaultName || `bgm.${ext}`,
+    filters: [
+      { name: `${ext.toUpperCase()} Audio`, extensions: [ext] },
+      { name: "All Audio Files", extensions: ["mp3", "wav", "m4a", "flac", "ogg", "aac", "opus"] }
+    ]
+  });
+  if (result.canceled || !result.filePath) {
+    return null;
+  }
+  await fsPromises.copyFile(sourcePath, result.filePath);
+  return result.filePath;
+}
+
 async function selectDirectory(dialogImpl) {
   const result = await dialogImpl.showOpenDialog({
     title: "选择目录",
@@ -1117,6 +1165,65 @@ async function selectSettingsBackup(dialogImpl, fsPromises) {
   return { path: selectedPath, content };
 }
 
+function createPowerSaveController(powerSaveBlockerImpl) {
+  const activeReasons = new Set();
+  let blockerId = null;
+
+  function setKeepAwake(active, reason = "batch-tts") {
+    const key = typeof reason === "string" && reason.trim() ? reason.trim() : "default";
+    if (active) {
+      activeReasons.add(key);
+      if (blockerId === null && powerSaveBlockerImpl && typeof powerSaveBlockerImpl.start === "function") {
+        blockerId = powerSaveBlockerImpl.start("prevent-app-suspension");
+      }
+    } else {
+      activeReasons.delete(key);
+      if (activeReasons.size === 0 && blockerId !== null) {
+        try {
+          if (
+            powerSaveBlockerImpl &&
+            typeof powerSaveBlockerImpl.stop === "function" &&
+            (typeof powerSaveBlockerImpl.isStarted !== "function" || powerSaveBlockerImpl.isStarted(blockerId))
+          ) {
+            powerSaveBlockerImpl.stop(blockerId);
+          }
+        } catch {
+          // Ignore shutdown race
+        }
+        blockerId = null;
+      }
+    }
+    return {
+      active: blockerId !== null,
+      reasons: Array.from(activeReasons)
+    };
+  }
+
+  function dispose() {
+    activeReasons.clear();
+    if (blockerId !== null) {
+      try {
+        if (
+          powerSaveBlockerImpl &&
+          typeof powerSaveBlockerImpl.stop === "function" &&
+          (typeof powerSaveBlockerImpl.isStarted !== "function" || powerSaveBlockerImpl.isStarted(blockerId))
+        ) {
+          powerSaveBlockerImpl.stop(blockerId);
+        }
+      } catch {
+        // Ignore shutdown race
+      }
+      blockerId = null;
+    }
+  }
+
+  return {
+    setKeepAwake,
+    getState: () => ({ active: blockerId !== null, reasons: Array.from(activeReasons) }),
+    dispose
+  };
+}
+
 module.exports = {
   DEFAULT_API_HOST,
   DEFAULT_API_PORT,
@@ -1127,6 +1234,7 @@ module.exports = {
   clearConfiguredStorageRoot,
   createDesktopPaths,
   createBackendSupervisor,
+  createPowerSaveController,
   ensureBackend,
   getStoragePointerFile,
   isBackendHealthy,
@@ -1157,6 +1265,9 @@ module.exports = {
   selectReferenceAudio,
   selectVoicePackage,
   saveVoicePackage,
+  selectBgmBackup,
+  saveBgmBackup,
+  saveBgmAudioFile,
   moveManagedPath,
   remapManagedJsonFiles,
   synchronizeManagedStorageSettings,

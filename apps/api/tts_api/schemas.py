@@ -657,8 +657,59 @@ class BatchSegmentStatus(StrEnum):
     running = "running"
     succeeded = "succeeded"
     failed = "failed"
+
+
+class BatchSegmentConsistency(BaseModel):
+    status: Literal["consistent", "warning", "drift"]
+    score: float = Field(ge=0.0, le=100.0)
+    vs_project_similarity: float | None = None
+    vs_prev_similarity: float | None = None
+    vs_reference_similarity: float | None = None
+    pitch_hz: float | None = None
+    pitch_delta_st: float | None = None
+    rms_dbfs: float | None = None
+    loudness_delta_db: float | None = None
+    speaking_rate: float | None = None
+    issues: list[str] = Field(default_factory=list)
+
+
+class BatchConsistencySummary(BaseModel):
+    checked_count: int = 0
+    consistent_count: int = 0
+    warning_count: int = 0
+    drift_count: int = 0
+    average_score: float | None = None
+    flagged_segment_ids: list[str] = Field(default_factory=list)
+    reference_checked: bool = False
+    checked_at: str = ""
+
+
+class BatchRoleVoiceConfig(BaseModel):
+    role_name: str = Field(min_length=1, max_length=60)
+    color: str = Field(default="#3b82f6", max_length=24)
+    voice: str | None = None
+    reference_audio: str | None = None
+    reference_text: str | None = None
+    emotion: str | None = Field(default=None, max_length=120)
+    speed: float = Field(default=1.0, ge=0.25, le=4.0)
+    pitch: int = Field(default=0, ge=-12, le=12)
+
+
 class BatchSegmentDraft(BaseModel):
+    id: str | None = None
     text: str = Field(min_length=1, max_length=5000)
+    chapter_index: int = Field(default=0, ge=0)
+    chapter_title: str | None = Field(default=None, max_length=120)
+    speaker_name: str | None = Field(default=None, max_length=80)
+    emotion: str | None = Field(default=None, max_length=120)
+    pause_after_ms: int | None = Field(default=None, ge=0, le=3000)
+
+
+class BatchSegmentPatchRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=5000)
+    speaker_name: str | None = Field(default=None, max_length=80)
+    emotion: str | None = Field(default=None, max_length=120)
+    pause_after_ms: int | None = Field(default=None, ge=0, le=3000)
 
 
 class BatchSegment(BatchSegmentDraft):
@@ -668,12 +719,94 @@ class BatchSegment(BatchSegmentDraft):
     attempts: int = 0
     result: SpeechResult | None = None
     error: str | None = None
+    consistency: BatchSegmentConsistency | None = None
+
+
+class BatchChapterSummary(BaseModel):
+    chapter_index: int
+    chapter_title: str
+    total_segments: int
+    succeeded_segments: int
+    failed_segments: int
+    pending_segments: int
+    drift_segments: int = 0
+    warning_segments: int = 0
+    total_chars: int = 0
+
+
+class BatchProjectMergeRequest(BaseModel):
+    pause_ms: int = Field(default=350, ge=0, le=2500)
+    normalize_loudness: bool = True
+    trim_silence: bool = True
+    output_format: Literal["wav", "mp3"] = "wav"
+    generate_srt: bool = True
+    include_speaker_in_srt: bool = False
+    chapter_index: int | None = Field(default=None, ge=0)
+
+
+class BatchProjectMergeResult(BaseModel):
+    file_path: str
+    audio_url: str
+    srt_path: str | None = None
+    duration_seconds: float
+    sample_rate: int
+    segment_count: int
+    output_format: Literal["wav", "mp3"]
+
+
+class BatchExportedChapterItem(BaseModel):
+    chapter_index: int
+    chapter_title: str
+    file_path: str
+    srt_path: str | None = None
+    duration_seconds: float
+    segment_count: int
+
+
+class BatchProjectExportChaptersRequest(BaseModel):
+    pause_ms: int = Field(default=350, ge=0, le=2500)
+    normalize_loudness: bool = True
+    trim_silence: bool = True
+    output_format: Literal["wav", "mp3"] = "mp3"
+    generate_srt: bool = True
+    include_speaker_in_srt: bool = False
+
+
+class BatchProjectExportChaptersResult(BaseModel):
+    export_dir: str
+    chapter_count: int
+    chapters: list[BatchExportedChapterItem] = Field(default_factory=list)
+
+
+class BatchProjectExportFolderRequest(BaseModel):
+    include_merged: bool = True
+    pause_ms: int = Field(default=350, ge=0, le=2500)
+    normalize_loudness: bool = True
+    trim_silence: bool = True
+    output_format: Literal["wav", "mp3"] = "wav"
+    generate_srt: bool = True
+    include_speaker_in_srt: bool = False
+
+
+class BatchProjectExportFolderResult(BaseModel):
+    export_dir: str
+    segment_count: int
+    files: list[str] = Field(default_factory=list)
+    merged_file_path: str | None = None
+    merged_audio_url: str | None = None
+    srt_path: str | None = None
+
+
+class BatchProjectRegenerateFlaggedRequest(BaseModel):
+    include_warnings: bool = False
 
 
 class BatchProjectCreate(BaseModel):
     title: str = Field(min_length=1, max_length=120)
     model: str = Field(min_length=1)
-    segments: list[BatchSegmentDraft] = Field(min_length=1, max_length=500)
+    project_mode: Literal["narration", "drama"] = "narration"
+    roles: list[BatchRoleVoiceConfig] = Field(default_factory=list, max_length=24)
+    segments: list[BatchSegmentDraft] = Field(min_length=1, max_length=5000)
     reference_audio: str | None = None
     reference_text: str | None = None
     emotion: str | None = None
@@ -691,12 +824,18 @@ class BatchProjectCreate(BaseModel):
     max_mel_tokens: int | None = Field(default=None, ge=50, le=1815)
     normalize: bool | None = None
     denoise: bool | None = None
+    source_file_name: str | None = Field(default=None, max_length=260)
+    auto_reroll_drift: bool = False
+    max_drift_rerolls: int = Field(default=2, ge=0, le=3)
+    max_retries: int = Field(default=0, ge=0, le=5)
 
 
 class BatchProjectUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=120)
     model: str | None = Field(default=None, min_length=1)
-    segments: list[BatchSegmentDraft] | None = Field(default=None, min_length=1, max_length=500)
+    project_mode: Literal["narration", "drama"] | None = None
+    roles: list[BatchRoleVoiceConfig] | None = Field(default=None, max_length=24)
+    segments: list[BatchSegmentDraft] | None = Field(default=None, min_length=1, max_length=5000)
     reference_audio: str | None = None
     reference_text: str | None = None
     emotion: str | None = None
@@ -714,12 +853,18 @@ class BatchProjectUpdate(BaseModel):
     max_mel_tokens: int | None = Field(default=None, ge=50, le=1815)
     normalize: bool | None = None
     denoise: bool | None = None
+    source_file_name: str | None = Field(default=None, max_length=260)
+    auto_reroll_drift: bool | None = None
+    max_drift_rerolls: int | None = Field(default=None, ge=0, le=3)
+    max_retries: int | None = Field(default=None, ge=0, le=5)
 
 
 class BatchProject(BaseModel):
     id: str
     title: str
     model: str
+    project_mode: Literal["narration", "drama"] = "narration"
+    roles: list[BatchRoleVoiceConfig] = Field(default_factory=list)
     segments: list[BatchSegment]
     reference_audio: str | None = None
     reference_text: str | None = None
@@ -738,7 +883,13 @@ class BatchProject(BaseModel):
     max_mel_tokens: int | None = None
     normalize: bool | None = None
     denoise: bool | None = None
+    source_file_name: str | None = None
+    auto_reroll_drift: bool = False
+    max_drift_rerolls: int = 2
+    max_retries: int = 0
     status: BatchProjectStatus = BatchProjectStatus.draft
+    pause_reason: str | None = None
+    consistency_summary: BatchConsistencySummary | None = None
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
     started_at: datetime | None = None
@@ -748,3 +899,60 @@ class BatchProject(BaseModel):
     def progress(self) -> tuple[int, int]:
         finished = sum(segment.status == BatchSegmentStatus.succeeded for segment in self.segments)
         return finished, len(self.segments)
+
+
+class BatchProjectSummary(BaseModel):
+    id: str
+    title: str
+    model: str
+    project_mode: Literal["narration", "drama"] = "narration"
+    roles: list[BatchRoleVoiceConfig] = Field(default_factory=list)
+    reference_audio: str | None = None
+    reference_text: str | None = None
+    emotion: str | None = None
+    voice: str | None = None
+    pitch: int = 0
+    response_format: str = "wav"
+    speed: float = 1.0
+    cfg: float | None = None
+    inference_steps: int | None = None
+    normalize: bool | None = None
+    denoise: bool | None = None
+    source_file_name: str | None = None
+    auto_reroll_drift: bool = False
+    max_drift_rerolls: int = 2
+    max_retries: int = 0
+    status: BatchProjectStatus = BatchProjectStatus.draft
+    pause_reason: str | None = None
+    segment_count: int = 0
+    completed_count: int = 0
+    failed_count: int = 0
+    running_count: int = 0
+    total_chars: int = 0
+    chapter_count: int = 1
+    chapters: list[BatchChapterSummary] = Field(default_factory=list)
+    consistency_summary: BatchConsistencySummary | None = None
+    created_at: datetime
+    updated_at: datetime
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+
+
+class BatchSegmentPageResponse(BaseModel):
+    project_id: str
+    total_segments: int
+    filtered_total: int
+    offset: int
+    limit: int
+    segments: list[BatchSegment] = Field(default_factory=list)
+    chapters: list[BatchChapterSummary] = Field(default_factory=list)
+
+
+class BatchProjectImportFileResponse(BaseModel):
+    project: BatchProjectSummary
+    encoding: str
+    chapter_count: int
+    segment_count: int
+    total_chars: int
+    truncated: bool = False
+    warnings: list[str] = Field(default_factory=list)

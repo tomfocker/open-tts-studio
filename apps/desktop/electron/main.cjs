@@ -6,7 +6,7 @@ const fsSync = require("node:fs");
 const { randomUUID } = require("node:crypto");
 const { fileURLToPath } = require("node:url");
 const desktopPackage = require("../package.json");
-const { app, BrowserWindow, clipboard, dialog, ipcMain, net, protocol, safeStorage, screen, session, shell } = require("electron");
+const { app, BrowserWindow, clipboard, dialog, ipcMain, net, powerSaveBlocker, protocol, safeStorage, screen, session, shell } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const {
   DEFAULT_WINDOWS_STORAGE_ROOT,
@@ -14,6 +14,7 @@ const {
   clearConfiguredStorageRoot,
   createBackendSupervisor,
   createDesktopPaths,
+  createPowerSaveController,
   getStoragePointerFile,
   isBackendHealthy,
   loadFrontend,
@@ -30,6 +31,8 @@ const {
   saveSettingsBackup,
   saveTranscriptionExport,
   saveVoicePackage,
+  saveBgmBackup,
+  saveBgmAudioFile,
   selectDirectory,
   selectPythonExecutable,
   selectModelArchive,
@@ -39,6 +42,7 @@ const {
   selectTranscriptionMedia,
   selectReferenceAudio,
   selectVoicePackage,
+  selectBgmBackup,
   spawnBackendProcess,
   stageManagedMediaFile,
   synchronizeManagedStorageSettings,
@@ -52,6 +56,7 @@ const { createRealtimeSettingsStore } = require("./realtime-settings-runtime.cjs
 const { createLlmSettingsStore } = require("./llm-settings-runtime.cjs");
 const { openDoubaoWebLoginWindow } = require("./doubao-web-login.cjs");
 const { openNeteaseWebLoginWindow } = require("./netease-web-login.cjs");
+const { DOUYIN_CONFIG_FILE_NAME, DouyinBgmService } = require("./douyin-bgm-runtime.cjs");
 
 protocol.registerSchemesAsPrivileged([{
   scheme: LOCAL_MEDIA_SCHEME,
@@ -70,6 +75,7 @@ let backendSupervisor;
 let windowStateSaveTimer;
 const selectedPreviewAudioPaths = new Set();
 const localMediaRegistry = createLocalMediaRegistry();
+const powerSaveController = createPowerSaveController(powerSaveBlocker);
 const backendToken = app.isPackaged ? randomUUID() : null;
 // Electron's development executable can resolve the workspace root package
 // instead of apps/desktop/package.json. Keep the updater and local API
@@ -129,6 +135,14 @@ const bilibiliSamplerService = new BilibiliSamplerService({
   userDataRoot: path.join(paths.dataRoot, "bilibili"),
   defaultOutputDirectory: resolveBilibiliOutputDirectory(paths),
   getFfmpegPath: () => resolveFfmpegPath(paths)
+});
+const douyinBgmService = new DouyinBgmService({
+  BrowserWindow,
+  session,
+  getParentWindow: () => mainWindow,
+  requestLocalApiJson: (...args) => requestLocalApiJson(...args),
+  getApiBase: () => desktopSettings.apiBase,
+  configFilePath: path.join(paths.dataRoot, "config", DOUYIN_CONFIG_FILE_NAME)
 });
 const updateService = createUpdateService({
   app,
@@ -422,6 +436,7 @@ app.whenReady().then(async () => {
   });
   await createWindow();
   void ensureLocalBackend();
+  void douyinBgmService.checkPersistentLoginStatus();
   if (app.isPackaged) {
     setTimeout(() => void updateService.check(), 3500);
   }
@@ -660,6 +675,12 @@ ipcMain.handle("file:read-managed-reference-audio", async (_event, targetPath) =
 ipcMain.handle("file:select-voice-package", () => selectVoicePackage(dialog));
 
 ipcMain.handle("file:save-voice-package", (_event, sourcePath, defaultName) => saveVoicePackage(dialog, fs, sourcePath, defaultName));
+
+ipcMain.handle("file:select-bgm-backup", () => selectBgmBackup(dialog));
+
+ipcMain.handle("file:save-bgm-backup", (_event, sourcePath, defaultName) => saveBgmBackup(dialog, fs, sourcePath, defaultName));
+
+ipcMain.handle("file:save-bgm-audio", (_event, sourcePath, defaultName) => saveBgmAudioFile(dialog, fs, sourcePath, defaultName));
 
 ipcMain.handle("file:select-directory", () => selectDirectory(dialog));
 
@@ -932,6 +953,32 @@ ipcMain.handle("bilibili-sampler:remove-history", async (_event, historyId) => (
 
 ipcMain.handle("bilibili-sampler:cancel-extract", () => bilibiliSamplerService.cancelExtract());
 
+ipcMain.handle("douyin-bgm:get-state", async () => douyinBgmService.checkPersistentLoginStatus());
+ipcMain.handle("douyin-bgm:open-login", async (_event, options = {}) => douyinBgmService.openLoginWindow(options));
+ipcMain.handle("douyin-bgm:logout", async () => douyinBgmService.logout());
+ipcMain.handle("douyin-bgm:update-settings", (_event, patch) => douyinBgmService.updateSettings(patch));
+ipcMain.handle("douyin-bgm:sync-now", async (_event, options = {}) => douyinBgmService.syncNow(options));
+ipcMain.handle("douyin-bgm:download-track", async (_event, trackKey, options = {}) => (
+  douyinBgmService.downloadTrackByKey(trackKey, options)
+));
+ipcMain.handle("douyin-bgm:download-all-new", async (_event, options = {}) => (
+  douyinBgmService.downloadAllNewTracks(options)
+));
+
+ipcMain.handle("system:set-keep-awake", (_event, active, reason = "batch-tts") => (
+  powerSaveController.setKeepAwake(Boolean(active), reason)
+));
+
+douyinBgmService.onStateChanged((state, extra = {}) => {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    return;
+  }
+  mainWindow.webContents.send("douyin-bgm:state-changed", {
+    state,
+    addedClips: Array.isArray(extra?.addedClips) ? extra.addedClips : []
+  });
+});
+
 bilibiliSamplerService.onStateChanged((state) => {
   if (!mainWindow || mainWindow.isDestroyed()) {
     return;
@@ -946,6 +993,8 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", () => {
+  powerSaveController.dispose();
+  douyinBgmService.dispose();
   if (backendSupervisor) {
     backendSupervisor.stop();
   } else {

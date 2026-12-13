@@ -280,23 +280,87 @@ export type BatchProjectStatus = "draft" | "queued" | "running" | "cancelling" |
 
 export type BatchSegmentStatus = "pending" | "running" | "succeeded" | "failed";
 
+export type BatchSegmentConsistency = {
+  status: "consistent" | "warning" | "drift";
+  score: number;
+  vs_project_similarity?: number | null;
+  vs_prev_similarity?: number | null;
+  vs_reference_similarity?: number | null;
+  pitch_hz?: number | null;
+  pitch_delta_st?: number | null;
+  rms_dbfs?: number | null;
+  loudness_delta_db?: number | null;
+  speaking_rate?: number | null;
+  issues: string[];
+};
+
+export type BatchConsistencySummary = {
+  checked_count: number;
+  consistent_count: number;
+  warning_count: number;
+  drift_count: number;
+  average_score?: number | null;
+  flagged_segment_ids: string[];
+  reference_checked: boolean;
+  checked_at: string;
+};
+
+export type BatchProjectMode = "narration" | "drama";
+
+export type BatchRoleVoiceConfig = {
+  role_name: string;
+  color?: string;
+  voice?: string | null;
+  reference_audio?: string | null;
+  reference_text?: string | null;
+  emotion?: string | null;
+  speed?: number;
+  pitch?: number;
+};
+
 export type BatchSegmentDraft = {
+  id?: string;
   text: string;
+  chapter_index?: number;
+  chapter_title?: string | null;
+  speaker_name?: string | null;
+  emotion?: string | null;
+  pause_after_ms?: number | null;
 };
 
 export type BatchSegment = BatchSegmentDraft & {
   id: string;
   position: number;
+  chapter_index: number;
+  chapter_title?: string | null;
+  speaker_name?: string | null;
+  emotion?: string | null;
+  pause_after_ms?: number | null;
   status: BatchSegmentStatus;
   attempts: number;
   result?: SpeechResult | null;
   error?: string | null;
+  consistency?: BatchSegmentConsistency | null;
+};
+
+export type BatchChapterSummary = {
+  chapter_index: number;
+  chapter_title: string;
+  total_segments: number;
+  succeeded_segments: number;
+  failed_segments: number;
+  pending_segments: number;
+  drift_segments: number;
+  warning_segments: number;
+  total_chars: number;
 };
 
 export type BatchProject = {
   id: string;
   title: string;
   model: string;
+  project_mode?: BatchProjectMode;
+  roles?: BatchRoleVoiceConfig[];
   segments: BatchSegment[];
   reference_audio?: string | null;
   reference_text?: string | null;
@@ -315,16 +379,115 @@ export type BatchProject = {
   max_mel_tokens?: number | null;
   normalize?: boolean | null;
   denoise?: boolean | null;
+  source_file_name?: string | null;
+  auto_reroll_drift?: boolean;
+  max_drift_rerolls?: number;
+  max_retries?: number;
   status: BatchProjectStatus;
+  pause_reason?: string | null;
+  consistency_summary?: BatchConsistencySummary | null;
   created_at: string;
   updated_at: string;
   started_at?: string | null;
   completed_at?: string | null;
 };
 
+export type BatchProjectSummary = {
+  id: string;
+  title: string;
+  model: string;
+  project_mode?: BatchProjectMode;
+  roles?: BatchRoleVoiceConfig[];
+  reference_audio?: string | null;
+  reference_text?: string | null;
+  emotion?: string | null;
+  voice?: string | null;
+  pitch: number;
+  response_format: "wav" | "mp3" | string;
+  speed: number;
+  cfg?: number | null;
+  inference_steps?: number | null;
+  normalize?: boolean | null;
+  denoise?: boolean | null;
+  source_file_name?: string | null;
+  auto_reroll_drift: boolean;
+  max_drift_rerolls: number;
+  max_retries: number;
+  status: BatchProjectStatus;
+  pause_reason?: string | null;
+  segment_count: number;
+  completed_count: number;
+  failed_count: number;
+  running_count: number;
+  total_chars: number;
+  chapter_count: number;
+  chapters: BatchChapterSummary[];
+  consistency_summary?: BatchConsistencySummary | null;
+  created_at: string;
+  updated_at: string;
+  started_at?: string | null;
+  completed_at?: string | null;
+};
+
+export type BatchSegmentPageResponse = {
+  project_id: string;
+  total_segments: number;
+  filtered_total: number;
+  offset: number;
+  limit: number;
+  segments: BatchSegment[];
+  chapters: BatchChapterSummary[];
+};
+
+export type BatchProjectImportFileResult = {
+  project: BatchProjectSummary;
+  encoding: string;
+  chapter_count: number;
+  segment_count: number;
+  total_chars: number;
+  truncated: boolean;
+  warnings: string[];
+};
+
+export type BatchProjectMergeResult = {
+  file_path: string;
+  audio_url: string;
+  srt_path?: string | null;
+  duration_seconds: number;
+  sample_rate: number;
+  segment_count: number;
+  output_format: "wav" | "mp3";
+};
+
+export type BatchExportedChapterItem = {
+  chapter_index: number;
+  chapter_title: string;
+  file_path: string;
+  srt_path?: string | null;
+  duration_seconds: number;
+  segment_count: number;
+};
+
+export type BatchProjectExportChaptersResult = {
+  export_dir: string;
+  chapter_count: number;
+  chapters: BatchExportedChapterItem[];
+};
+
+export type BatchProjectExportFolderResult = {
+  export_dir: string;
+  segment_count: number;
+  files: string[];
+  merged_file_path?: string | null;
+  merged_audio_url?: string | null;
+  srt_path?: string | null;
+};
+
 export type BatchProjectCreate = {
   title: string;
   model: string;
+  project_mode?: BatchProjectMode;
+  roles?: BatchRoleVoiceConfig[];
   segments: BatchSegmentDraft[];
   reference_audio?: string;
   reference_text?: string;
@@ -343,6 +506,10 @@ export type BatchProjectCreate = {
   max_mel_tokens?: number;
   normalize?: boolean;
   denoise?: boolean;
+  source_file_name?: string;
+  auto_reroll_drift?: boolean;
+  max_drift_rerolls?: number;
+  max_retries?: number;
 };
 
 export type BatchProjectUpdate = Partial<BatchProjectCreate>;
@@ -898,6 +1065,27 @@ export type LlmTextTransformResult = {
   model: string;
 };
 
+export type LlmDramaRole = {
+  name: string;
+  persona: string;
+  suggested_emotion: string;
+};
+
+export type LlmDramaLine = {
+  speaker: string;
+  emotion: string;
+  pause_after_ms: number;
+  text: string;
+};
+
+export type LlmDramaScriptResult = {
+  title: string;
+  genre: string;
+  roles: LlmDramaRole[];
+  lines: LlmDramaLine[];
+  model: string;
+};
+
 export type QwenRuntimeResolution = {
   requested_device: "auto" | "cuda" | "dml" | "cpu";
   active_device: "cuda" | "dml" | "cpu" | null;
@@ -1421,17 +1609,61 @@ export type ProvisionJob = {
   retry_of?: string | null;
 };
 
+export type BgmSourceType = "local" | "trim" | "douyin" | "netease" | "bilibili" | "ncm" | "backup";
+
 export type SavedBgmClip = {
   id: string;
   name: string;
   source_name: string;
+  source_type?: BgmSourceType | string;
+  audio_format?: string;
+  favorite?: boolean;
+  tags?: string[];
+  note?: string;
   file_path: string;
   audio_url: string;
   duration_seconds: number;
   file_size_bytes: number;
   source_trim_start_seconds?: number | null;
   source_trim_end_seconds?: number | null;
+  sha256?: string;
   created_at: string;
+  updated_at?: string;
+};
+
+export type BgmClipUpdatePayload = {
+  name?: string;
+  favorite?: boolean;
+  tags?: string[];
+  note?: string;
+};
+
+export type BgmLibraryInfo = {
+  clip_count: number;
+  favorite_count: number;
+  total_bytes: number;
+  bgm_dir: string;
+  library_file: string;
+  all_tags: string[];
+  source_counts: Record<string, number>;
+};
+
+export type BgmBackupDuplicateStrategy = "skip" | "overwrite" | "keep_both";
+
+export type BgmBackupExportResult = {
+  file_name: string;
+  export_path: string;
+  download_url: string;
+  clip_count: number;
+  total_bytes: number;
+};
+
+export type BgmBackupImportResult = {
+  imported: SavedBgmClip[];
+  imported_count: number;
+  skipped_count: number;
+  updated_count: number;
+  warnings: string[];
 };
 
 export type BgmOnlineSource = "bilibili" | "netease";
@@ -1496,4 +1728,64 @@ export type NeteaseQrPollResult = {
   nickname: string;
   avatar_url: string;
   account?: NeteaseAccountStatus | null;
+};
+
+export type DouyinBgmSourceMode = "music" | "folder" | "videos";
+
+export type DouyinBgmAccount = {
+  loggedIn: boolean;
+  nickname: string;
+  avatarUrl: string;
+  secUid: string;
+};
+
+export type DouyinBgmFolder = {
+  id: string;
+  name: string;
+  totalCount: number;
+  coverUrl: string;
+};
+
+export type DouyinBgmTrack = {
+  key: string;
+  musicId: string;
+  title: string;
+  author: string;
+  durationSeconds: number;
+  coverUrl: string;
+  playUrl: string;
+  backupUrls: string[];
+  sourceKind: DouyinBgmSourceMode;
+  sourceLabel: string;
+  awemeId?: string;
+  awemeDesc?: string;
+  syncedClipId?: string | null;
+  syncedAt?: string | null;
+};
+
+export type DouyinBgmSyncSettings = {
+  sourceMode: DouyinBgmSourceMode;
+  selectedFolderId: string;
+  selectedFolderName: string;
+  autoSyncOnOpen: boolean;
+  autoDownloadNew: boolean;
+  backgroundSyncEnabled: boolean;
+  backgroundIntervalMinutes: 15 | 30 | 60;
+  outputFormat: BgmOutputFormat;
+  maxItemsPerSync: number;
+};
+
+export type DouyinBgmState = {
+  account: DouyinBgmAccount;
+  settings: DouyinBgmSyncSettings;
+  folders: DouyinBgmFolder[];
+  tracks: DouyinBgmTrack[];
+  syncedCount: number;
+  syncing: boolean;
+  downloading: boolean;
+  downloadProgress: { current: number; total: number; title: string } | null;
+  lastSyncAt: string;
+  lastSyncSummary: string;
+  lastError: string;
+  needsVerification: boolean;
 };

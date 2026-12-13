@@ -2,6 +2,7 @@ import type { GenerateSpeechOptions } from "./api";
 import type {
   AppUpdateState,
   AudioAsset,
+  BgmImportResult,
   BilibiliAudioOptionsResult,
   BilibiliDownloadVideoRequest,
   BilibiliDownloadVideoResult,
@@ -15,13 +16,16 @@ import type {
   BilibiliParsedLink,
   BilibiliPollLoginPayload,
   BilibiliSamplerState,
+  DouyinBgmState,
+  DouyinBgmSyncSettings,
   GlobalLlmSettings,
   IpcResponse,
+  SavedBgmClip,
   SpeechResult,
   TaskResult
 } from "./types";
 
-export type PrimaryWorkspace = "creation" | "doubao" | "transcription" | "sampler" | "enhancement" | "separation" | "assets";
+export type PrimaryWorkspace = "creation" | "doubao" | "batch" | "realtime" | "transcription" | "sampler" | "enhancement" | "separation" | "assets";
 
 export type TaskCenterResult = TaskResult & {
   task_id: string;
@@ -59,6 +63,9 @@ declare global {
     desktopBackend?: {
       ensureOnline: () => Promise<{ ready: boolean; status: string; message?: string | null }>;
     };
+    desktopSystem?: {
+      setKeepAwake: (active: boolean, reason?: string) => Promise<{ active: boolean; reasons: string[] }>;
+    };
     desktopStorage?: {
       getInfo: () => Promise<DesktopStorageInfo>;
       chooseRoot: () => Promise<{ success: boolean; cancelled?: boolean; error?: string; data: DesktopStorageInfo }>;
@@ -84,6 +91,9 @@ declare global {
       readManagedReferenceAudio: (targetPath: string) => Promise<Uint8Array>;
       selectVoicePackage: () => Promise<string | null>;
       saveVoicePackage: (sourcePath: string, defaultName: string) => Promise<string | null>;
+      selectBgmBackup: () => Promise<string | null>;
+      saveBgmBackup: (sourcePath: string, defaultName: string) => Promise<string | null>;
+      saveBgmAudioFile: (sourcePath: string, defaultName: string) => Promise<string | null>;
       saveSettingsBackup: (content: string) => Promise<string | null>;
       selectSettingsBackup: () => Promise<{ path: string; content: string } | null>;
     };
@@ -119,6 +129,38 @@ declare global {
         | { status: "timeout" }
         | { status: "error"; message: string }
       >;
+    };
+    desktopDouyinBgm?: {
+      getState: () => Promise<DouyinBgmState>;
+      openLogin: (options?: { verifyOnly?: boolean }) => Promise<{
+        status: "confirmed" | "verified" | "cancelled" | "timeout" | "error";
+        message?: string;
+        state: DouyinBgmState;
+      }>;
+      logout: () => Promise<DouyinBgmState>;
+      updateSettings: (patch: Partial<DouyinBgmSyncSettings>) => Promise<DouyinBgmState>;
+      syncNow: (options?: { autoDownload?: boolean }) => Promise<{
+        ok: boolean;
+        skipped?: boolean;
+        error?: string;
+        addedClips?: SavedBgmClip[];
+        state: DouyinBgmState;
+      }>;
+      downloadTrack: (
+        trackKey: string,
+        options?: { saveToLibrary?: boolean; outputFormat?: "mp3" | "wav" }
+      ) => Promise<{
+        imported: BgmImportResult;
+        state: DouyinBgmState;
+      }>;
+      downloadAllNew: (options?: { outputFormat?: "mp3" | "wav" }) => Promise<{
+        downloaded: SavedBgmClip[];
+        failed: Array<{ key: string; title: string; error: string }>;
+        state: DouyinBgmState;
+      }>;
+      onStateChanged: (
+        listener: (payload: { state: DouyinBgmState; addedClips: SavedBgmClip[] }) => void
+      ) => () => void;
     };
     desktopUpdater?: {
       getState: () => Promise<AppUpdateState>;

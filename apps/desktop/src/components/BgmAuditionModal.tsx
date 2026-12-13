@@ -2,11 +2,13 @@ import {
   AlertCircle,
   BookmarkPlus,
   CheckCircle2,
+  Clock,
   Crown,
   Download,
   FileAudio2,
   FolderOpen,
   Globe,
+  Heart,
   Library,
   Loader2,
   LogOut,
@@ -20,8 +22,11 @@ import {
   Save,
   Scissors,
   Search,
+  ShieldAlert,
+  SlidersHorizontal,
   Sparkles,
   Square,
+  Star,
   Trash2,
   Upload,
   UserCheck,
@@ -40,20 +45,28 @@ import {
   resolveBgmAssetUrl,
   searchOnlineBgm,
   startNeteaseQrLogin,
-  toBgmPreviewUrl
+  toBgmPreviewUrl,
+  toDouyinBgmPreviewUrl
 } from "../api";
 import type { AppTheme } from "../app-types";
+import type { ConfirmationRequest } from "../ConfirmationDialog";
 import type {
+  BgmClipUpdatePayload,
   BgmImportResult,
   BgmOutputFormat,
   BgmSearchItem,
   BgmSearchScope,
+  DouyinBgmSourceMode,
+  DouyinBgmState,
+  DouyinBgmSyncSettings,
+  DouyinBgmTrack,
   NeteaseAccountStatus,
   NeteaseQrPollResult,
   NeteaseQrStartResult,
   SavedBgmClip
 } from "../types";
 import { AudioWaveform, clampWaveformRatio, formatWaveformClock } from "./AudioWaveform";
+import { BgmLibraryManagerPanel } from "./BgmLibraryManagerPanel";
 import {
   BgmBedController,
   BgmEnsembleController,
@@ -68,7 +81,7 @@ import {
 import "./bgm-audition.css";
 
 export type BgmVoiceSourceKind = "generated" | "voice_sample";
-type BgmSourceTab = "local" | "search" | "ncm";
+type BgmSourceTab = "local" | "library" | "search" | "douyin" | "ncm";
 
 const BGM_OUTPUT_FORMAT_KEY = "open-tts-bgm-output-format";
 const QUICK_SEARCH_PRESETS = [
@@ -127,7 +140,11 @@ export type BgmAuditionModalProps = {
   }) => Promise<SavedBgmClip>;
   onRegisterSavedClip?: (clip: SavedBgmClip) => void;
   onLoadSavedClip: (clip: SavedBgmClip) => Promise<void>;
+  onUpdateSavedClip: (clipId: string, payload: BgmClipUpdatePayload) => Promise<SavedBgmClip>;
   onDeleteSavedClip: (clipId: string) => Promise<void>;
+  onBatchDeleteSavedClips: (clipIds: string[]) => Promise<void>;
+  onRefreshSavedClips: () => Promise<void>;
+  requestConfirmation?: (request: ConfirmationRequest) => Promise<boolean>;
   onChangeMixSettings: (updater: (prev: BgmMixSettings) => BgmMixSettings) => void;
   onClose: () => void;
 };
@@ -160,7 +177,11 @@ export function BgmAuditionModal({
   onSaveClipToLibrary,
   onRegisterSavedClip,
   onLoadSavedClip,
+  onUpdateSavedClip,
   onDeleteSavedClip,
+  onBatchDeleteSavedClips,
+  onRefreshSavedClips,
+  requestConfirmation,
   onChangeMixSettings,
   onClose
 }: BgmAuditionModalProps) {
@@ -179,6 +200,7 @@ export function BgmAuditionModal({
   const [soloPlaying, setSoloPlaying] = useState(false);
   const [bgmPlayhead, setBgmPlayhead] = useState(0);
   const [clipNameDraft, setClipNameDraft] = useState("");
+  const [libraryFilter, setLibraryFilter] = useState("");
   const [savingClip, setSavingClip] = useState(false);
   const [exportingTrim, setExportingTrim] = useState(false);
   const [deletingClipId, setDeletingClipId] = useState<string | null>(null);
@@ -224,6 +246,12 @@ export function BgmAuditionModal({
   const [loadingConvertedPath, setLoadingConvertedPath] = useState<string | null>(null);
   const [lastConvertedFilePath, setLastConvertedFilePath] = useState<string | null>(null);
 
+  // Douyin persistent login & collected music sync state
+  const [douyinState, setDouyinState] = useState<DouyinBgmState | null>(null);
+  const [douyinLoginBusy, setDouyinLoginBusy] = useState(false);
+  const [douyinActionKey, setDouyinActionKey] = useState<string | null>(null);
+  const douyinAutoSyncedOpenRef = useRef(false);
+
   // Ensemble audition state
   const [voiceSource, setVoiceSource] = useState<BgmVoiceSourceKind>(() =>
     hasGeneratedAudio ? "generated" : "voice_sample"
@@ -237,6 +265,7 @@ export function BgmAuditionModal({
 
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [libraryStopSignal, setLibraryStopSignal] = useState(0);
 
   const activeTrack = tracks.find((t) => t.id === activeTrackId) ?? tracks[0] ?? null;
 
@@ -246,11 +275,16 @@ export function BgmAuditionModal({
     } catch {
       // ignore
     }
+    if (window.desktopDouyinBgm?.updateSettings && douyinState && douyinState.settings.outputFormat !== outputFormat) {
+      void window.desktopDouyinBgm.updateSettings({ outputFormat }).then(setDouyinState).catch(() => undefined);
+    }
   }, [outputFormat]);
 
   useEffect(() => {
     if (activeTrack) {
-      setClipNameDraft(`${activeTrack.name} 片段`);
+      setClipNameDraft(
+        activeTrack.name.endsWith("片段") ? activeTrack.name : `${activeTrack.name} 片段`
+      );
     } else {
       setClipNameDraft("");
     }
@@ -282,6 +316,7 @@ export function BgmAuditionModal({
     setSoloPlaying(false);
     setEnsemblePlaying(false);
     setEnsembleElapsed(0);
+    setLibraryStopSignal((n) => n + 1);
   };
 
   useEffect(() => {
@@ -290,11 +325,51 @@ export function BgmAuditionModal({
       setQrPanelOpen(false);
       setQrSession(null);
       setQrPollState(null);
+      douyinAutoSyncedOpenRef.current = false;
       return;
     }
     void fetchNeteaseAuthStatus(false)
       .then((status) => setNeteaseAccount(status))
       .catch(() => undefined);
+
+    const douyinBridge = window.desktopDouyinBgm;
+    if (!douyinBridge) return;
+    const unsubscribe = douyinBridge.onStateChanged(({ state, addedClips }) => {
+      setDouyinState(state);
+      if (Array.isArray(addedClips)) {
+        for (const clip of addedClips) {
+          onRegisterSavedClip?.(clip);
+        }
+      }
+    });
+    void douyinBridge
+      .getState()
+      .then((state) => {
+        setDouyinState(state);
+        if (
+          state.account.loggedIn &&
+          state.settings.autoSyncOnOpen &&
+          !state.needsVerification &&
+          !state.syncing &&
+          !douyinAutoSyncedOpenRef.current
+        ) {
+          douyinAutoSyncedOpenRef.current = true;
+          void douyinBridge.syncNow().then((res) => {
+            setDouyinState(res.state);
+            if (Array.isArray(res.addedClips) && res.addedClips.length > 0) {
+              for (const clip of res.addedClips) {
+                onRegisterSavedClip?.(clip);
+              }
+              setFeedback(`抖音收藏已自动增量入库 ${res.addedClips.length} 首新配乐。`);
+            }
+          }).catch(() => undefined);
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      unsubscribe?.();
+    };
   }, [open]);
 
   // Poll NetEase QR login status while QR panel is open
@@ -682,6 +757,206 @@ export function BgmAuditionModal({
     }
   };
 
+  // --- Douyin Persistent Login & Collection Sync ---
+  const handleDouyinOpenLogin = async (verifyOnly = false) => {
+    const bridge = window.desktopDouyinBgm;
+    if (!bridge) {
+      setError("抖音常态登录与收藏同步仅在桌面客户端可用。");
+      return;
+    }
+    setDouyinLoginBusy(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await bridge.openLogin({ verifyOnly });
+      setDouyinState(res.state);
+      if (res.status === "confirmed" || res.status === "verified") {
+        setFeedback(
+          res.status === "confirmed"
+            ? `抖音账号「${res.state.account.nickname || "抖音用户"}」已常态登录，正在同步收藏音乐…`
+            : "已完成抖音安全验证，正在重新同步收藏…"
+        );
+        const syncRes = await bridge.syncNow();
+        setDouyinState(syncRes.state);
+        if (syncRes.ok) {
+          if (Array.isArray(syncRes.addedClips) && syncRes.addedClips.length > 0) {
+            for (const clip of syncRes.addedClips) {
+              onRegisterSavedClip?.(clip);
+            }
+          }
+          setFeedback(syncRes.state.lastSyncSummary || "抖音收藏同步完成。");
+        } else if (syncRes.error) {
+          setError(syncRes.error);
+        }
+      } else if (res.status === "timeout") {
+        setError("抖音登录窗口已超时，请重试。");
+      } else if (res.status === "error") {
+        setError(res.message || "打开抖音登录窗口失败。");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "抖音登录失败。");
+    } finally {
+      setDouyinLoginBusy(false);
+    }
+  };
+
+  const handleDouyinLogout = async () => {
+    const bridge = window.desktopDouyinBgm;
+    if (!bridge) return;
+    stopOnlinePreview();
+    setError(null);
+    try {
+      const next = await bridge.logout();
+      setDouyinState(next);
+      setFeedback("已退出抖音账号并清理本地抖音会话缓存（已下载到配乐库的音频不受影响）。");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "退出抖音登录失败。");
+    }
+  };
+
+  const handleDouyinUpdateSettings = async (patch: Partial<DouyinBgmSyncSettings>, resyncAfter = false) => {
+    const bridge = window.desktopDouyinBgm;
+    if (!bridge) return;
+    setError(null);
+    try {
+      const next = await bridge.updateSettings(patch);
+      setDouyinState(next);
+      if (resyncAfter && next.account.loggedIn) {
+        const syncRes = await bridge.syncNow();
+        setDouyinState(syncRes.state);
+        if (!syncRes.ok && syncRes.error) {
+          setError(syncRes.error);
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "更新抖音同步设置失败。");
+    }
+  };
+
+  const handleDouyinSyncNow = async () => {
+    const bridge = window.desktopDouyinBgm;
+    if (!bridge) return;
+    stopOnlinePreview();
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await bridge.syncNow();
+      setDouyinState(res.state);
+      if (res.ok) {
+        if (Array.isArray(res.addedClips) && res.addedClips.length > 0) {
+          for (const clip of res.addedClips) {
+            onRegisterSavedClip?.(clip);
+          }
+        }
+        setFeedback(res.state.lastSyncSummary || "抖音收藏同步完成。");
+      } else if (res.error) {
+        setError(res.error);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "同步抖音收藏失败。");
+    }
+  };
+
+  const togglePreviewDouyinTrack = (track: DouyinBgmTrack) => {
+    const key = `dy:${track.key}`;
+    if (previewTrackKey === key || previewLoadingKey === key) {
+      stopOnlinePreview();
+      return;
+    }
+    soloPlayerRef.current?.stop(0);
+    ensemblePlayerRef.current?.stop();
+    setSoloPlaying(false);
+    setEnsemblePlaying(false);
+    setError(null);
+
+    if (!previewAudioRef.current) {
+      previewAudioRef.current = new Audio();
+    }
+    const audio = previewAudioRef.current;
+    audio.pause();
+    audio.volume = Math.max(0.15, Math.min(1, mixSettings.bgmVolume > 0.05 ? mixSettings.bgmVolume : 0.7));
+    audio.src = toDouyinBgmPreviewUrl(track.playUrl);
+    setPreviewLoadingKey(key);
+    setPreviewTrackKey(null);
+
+    audio.onplaying = () => {
+      setPreviewLoadingKey((curr) => (curr === key ? null : curr));
+      setPreviewTrackKey(key);
+    };
+    audio.onended = () => {
+      setPreviewTrackKey((curr) => (curr === key ? null : curr));
+      setPreviewLoadingKey((curr) => (curr === key ? null : curr));
+    };
+    audio.onerror = () => {
+      setPreviewTrackKey((curr) => (curr === key ? null : curr));
+      setPreviewLoadingKey((curr) => (curr === key ? null : curr));
+      setError(`「${track.title}」抖音音频试听链接可能已过期，请点击「立即同步」刷新链接后重试。`);
+    };
+
+    void audio.play().catch((err) => {
+      setPreviewLoadingKey(null);
+      setPreviewTrackKey(null);
+      setError(err instanceof Error ? `试听启动失败：${err.message}` : "试听启动失败。");
+    });
+  };
+
+  const handleDouyinDownloadTrack = async (track: DouyinBgmTrack, saveToLibrary: boolean) => {
+    const bridge = window.desktopDouyinBgm;
+    if (!bridge) return;
+    const actionKey = `${track.key}:${saveToLibrary ? "save" : "load"}`;
+    stopAllAuditions();
+    setDouyinActionKey(actionKey);
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await bridge.downloadTrack(track.key, {
+        saveToLibrary,
+        outputFormat
+      });
+      setDouyinState(res.state);
+      if (res.imported.saved_clip) {
+        onRegisterSavedClip?.(res.imported.saved_clip);
+      }
+      if (saveToLibrary) {
+        setLastConvertedFilePath(res.imported.file_path);
+        setFeedback(`已将抖音配乐「${res.imported.name}」转为 ${res.imported.output_format.toUpperCase()} 并存入本地配乐库。`);
+      } else {
+        const decoded = await loadImportedResultIntoWaveform(res.imported);
+        setLastConvertedFilePath(res.imported.file_path);
+        setSourceTab("local");
+        setFeedback(`已下载抖音配乐「${decoded.name}」并载入波形，可直接框选片段混音。`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "下载抖音配乐失败。");
+    } finally {
+      setDouyinActionKey(null);
+    }
+  };
+
+  const handleDouyinDownloadAllNew = async () => {
+    const bridge = window.desktopDouyinBgm;
+    if (!bridge) return;
+    stopOnlinePreview();
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await bridge.downloadAllNew({ outputFormat });
+      setDouyinState(res.state);
+      for (const clip of res.downloaded) {
+        onRegisterSavedClip?.(clip);
+      }
+      if (res.failed.length > 0) {
+        setFeedback(`已入库 ${res.downloaded.length} 首抖音配乐，另有 ${res.failed.length} 首下载失败（可重新同步后重试）。`);
+      } else if (res.downloaded.length > 0) {
+        setFeedback(`已将 ${res.downloaded.length} 首新增抖音收藏音乐自动转为 ${outputFormat.toUpperCase()} 并存入本地配乐库。`);
+      } else {
+        setFeedback("当前列表中的抖音收藏音乐均已在本地配乐库中。");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "批量下载抖音收藏音乐失败。");
+    }
+  };
+
   // --- NCM Batch Converter ---
   const handleNcmBatchFiles = async (files: File[]) => {
     const validFiles = files.filter(isNcmFile);
@@ -982,6 +1257,10 @@ export function BgmAuditionModal({
   const selectionDuration = activeTrack
     ? Math.max(0, activeTrack.trimEndSeconds - activeTrack.trimStartSeconds)
     : 0;
+  const unsavedTracks = tracks.filter((t) => !t.savedClipId);
+  const filteredSavedClips = libraryFilter.trim()
+    ? savedClips.filter((clip) => clip.name.toLowerCase().includes(libraryFilter.trim().toLowerCase()))
+    : savedClips;
   const canAuditionVoice = voiceSource === "generated" ? hasGeneratedAudio : hasVoiceSample;
   const ensembleProgress = ensembleTotal > 0 ? Math.min(100, (ensembleElapsed / ensembleTotal) * 100) : 0;
 
@@ -998,7 +1277,7 @@ export function BgmAuditionModal({
         }
       }}
     >
-      <section className="settingsDialog bgmAuditionDialog">
+      <section className={sourceTab === "library" ? "settingsDialog bgmAuditionDialog isLibraryView" : "settingsDialog bgmAuditionDialog"}>
         <header className="settingsHeader">
           <div>
             <strong>配乐试听台（音色 + BGM）</strong>
@@ -1068,12 +1347,41 @@ export function BgmAuditionModal({
                 <button
                   type="button"
                   role="tab"
+                  aria-selected={sourceTab === "library"}
+                  className={sourceTab === "library" ? "bgmModeTab active" : "bgmModeTab"}
+                  onClick={() => {
+                    stopAllAuditions();
+                    setSourceTab("library");
+                  }}
+                >
+                  <Library size={14} />
+                  <span>配乐库管理</span>
+                  {savedClips.length > 0 && <em className="bgmModeBadge">{savedClips.length}</em>}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
                   aria-selected={sourceTab === "search"}
                   className={sourceTab === "search" ? "bgmModeTab active" : "bgmModeTab"}
                   onClick={() => setSourceTab("search")}
                 >
                   <Globe size={14} />
                   <span>在线搜索下载</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={sourceTab === "douyin"}
+                  className={sourceTab === "douyin" ? "bgmModeTab active" : "bgmModeTab"}
+                  onClick={() => setSourceTab("douyin")}
+                >
+                  <Heart size={14} />
+                  <span>抖音收藏</span>
+                  {douyinState?.account.loggedIn && (
+                    <em className="bgmModeBadge">
+                      {douyinState.tracks.length > 0 ? douyinState.tracks.length : "已登"}
+                    </em>
+                  )}
                 </button>
                 <button
                   type="button"
@@ -1109,30 +1417,15 @@ export function BgmAuditionModal({
                 </div>
 
                 {sourceTab === "local" && (
-                  <>
-                    <button
-                      type="button"
-                      className="bgmSmallBtn"
-                      disabled={importing}
-                      onClick={() => fileInputRef.current?.click()}
-                    >
-                      {importing ? <Loader2 className="spin" size={13} /> : <Upload size={13} />}
-                      <span>{activeTrack ? "导入新配乐" : "导入本地 / NCM"}</span>
-                    </button>
-                    {activeTrack && (
-                      <button
-                        type="button"
-                        className="bgmSmallBtn danger"
-                        onClick={() => {
-                          stopAllAuditions();
-                          onRemoveTrack(activeTrack.id);
-                        }}
-                      >
-                        <Trash2 size={13} />
-                        <span>关闭当前</span>
-                      </button>
-                    )}
-                  </>
+                  <button
+                    type="button"
+                    className="bgmSmallBtn"
+                    disabled={importing}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    {importing ? <Loader2 className="spin" size={13} /> : <Upload size={13} />}
+                    <span>{activeTrack ? "导入本地 / NCM" : "导入本地 / NCM"}</span>
+                  </button>
                 )}
               </div>
             </div>
@@ -1146,80 +1439,162 @@ export function BgmAuditionModal({
                       <span>
                         <Library size={13} />
                         <strong>已保存配乐库</strong>
-                        <small>{savedClips.length} 条 · 重启软件自动保留</small>
+                        <small>{savedClips.length} 条 · 点击即载入下方波形</small>
                       </span>
+                      <div className="bgmSavedLibraryHeadRight">
+                        {savedClips.length > 6 && (
+                          <label className="bgmLibrarySearchInput">
+                            <Search size={12} />
+                            <input
+                              type="text"
+                              value={libraryFilter}
+                              placeholder="筛选配乐…"
+                              aria-label="筛选已保存配乐库"
+                              onChange={(event) => setLibraryFilter(event.target.value)}
+                            />
+                          </label>
+                        )}
+                        <button
+                          type="button"
+                          className="bgmSmallBtn"
+                          title="重命名、收藏、标签备注与 ZIP 备份恢复"
+                          onClick={() => {
+                            stopAllAuditions();
+                            setSourceTab("library");
+                          }}
+                        >
+                          <SlidersHorizontal size={12} />
+                          <span>管理与备份</span>
+                        </button>
+                      </div>
                     </div>
                     <div className="bgmSavedClipList">
-                      {savedClips.map((clip) => {
-                        const isActiveClip = activeTrack?.savedClipId === clip.id;
-                        const isLoadingThis = loadingSavedClipId === clip.id;
-                        const isDeletingThis = deletingClipId === clip.id;
-                        return (
-                          <div key={clip.id} className={isActiveClip ? "bgmSavedClipItem active" : "bgmSavedClipItem"}>
-                            <button
-                              type="button"
-                              className="bgmSavedClipSelect"
-                              disabled={isLoadingThis || isDeletingThis}
-                              onClick={() => void handleSelectSavedClip(clip)}
-                            >
-                              {isLoadingThis ? <Loader2 className="spin" size={13} /> : <Music size={13} />}
-                              <span title={clip.name}>{clip.name}</span>
-                              <small>{formatWaveformClock(clip.duration_seconds, true)}</small>
-                            </button>
-                            <div className="bgmSavedClipItemActions">
-                              {window.desktopFiles?.revealInFolder && (
-                                <button
-                                  type="button"
-                                  className="bgmSavedClipIconBtn"
-                                  title={`打开文件位置：${clip.file_path}`}
-                                  aria-label={`打开 ${clip.name} 文件位置`}
-                                  onClick={() => void window.desktopFiles?.revealInFolder(clip.file_path)}
-                                >
-                                  <FolderOpen size={12} />
-                                </button>
-                              )}
+                      {filteredSavedClips.length > 0 ? (
+                        filteredSavedClips.map((clip) => {
+                          const isActiveClip = activeTrack?.savedClipId === clip.id;
+                          const isLoadingThis = loadingSavedClipId === clip.id;
+                          const isDeletingThis = deletingClipId === clip.id;
+                          return (
+                            <div key={clip.id} className={isActiveClip ? "bgmSavedClipItem active" : "bgmSavedClipItem"}>
                               <button
                                 type="button"
-                                className="bgmSavedClipIconBtn danger"
-                                title="从配乐库删除"
-                                aria-label={`删除配乐 ${clip.name}`}
-                                disabled={isDeletingThis}
-                                onClick={() => void handleDeleteSavedClip(clip)}
+                                className="bgmSavedClipSelect"
+                                disabled={isLoadingThis || isDeletingThis}
+                                onClick={() => void handleSelectSavedClip(clip)}
                               >
-                                {isDeletingThis ? <Loader2 className="spin" size={12} /> : <Trash2 size={12} />}
+                                {isLoadingThis ? (
+                                  <Loader2 className="spin" size={13} />
+                                ) : clip.favorite ? (
+                                  <Star size={12} className="bgmMgrStarMark" fill="currentColor" />
+                                ) : (
+                                  <Music size={13} />
+                                )}
+                                <span title={clip.name}>{clip.name}</span>
+                                <small>{formatWaveformClock(clip.duration_seconds, true)}</small>
                               </button>
+                              <div className="bgmSavedClipItemActions">
+                                {window.desktopFiles?.revealInFolder && (
+                                  <button
+                                    type="button"
+                                    className="bgmSavedClipIconBtn"
+                                    title={`打开文件位置：${clip.file_path}`}
+                                    aria-label={`打开 ${clip.name} 文件位置`}
+                                    onClick={() => void window.desktopFiles?.revealInFolder(clip.file_path)}
+                                  >
+                                    <FolderOpen size={12} />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className="bgmSavedClipIconBtn danger"
+                                  title="从配乐库删除"
+                                  aria-label={`删除配乐 ${clip.name}`}
+                                  disabled={isDeletingThis}
+                                  onClick={() => void handleDeleteSavedClip(clip)}
+                                >
+                                  {isDeletingThis ? <Loader2 className="spin" size={12} /> : <Trash2 size={12} />}
+                                </button>
+                              </div>
                             </div>
-                          </div>
-                        );
-                      })}
+                          );
+                        })
+                      ) : (
+                        <span className="bgmSectionSub">未找到包含「{libraryFilter.trim()}」的已保存配乐</span>
+                      )}
                     </div>
                   </div>
                 )}
 
-                {tracks.length > 1 && (
-                  <div className="bgmTrackChips" role="tablist" aria-label="本次已载入配乐">
-                    {tracks.map((track) => (
-                      <button
-                        key={track.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={track.id === activeTrack?.id}
-                        className={track.id === activeTrack?.id ? "bgmTrackChip active" : "bgmTrackChip"}
-                        onClick={() => {
-                          stopAllAuditions();
-                          onSelectTrack(track.id);
-                          setBgmPlayhead(track.trimStartSeconds);
-                        }}
-                      >
-                        <Music size={12} />
-                        <span title={track.name}>{track.name}</span>
-                      </button>
-                    ))}
+                {/* 仅展示尚未入库的临时导入/下载音频，避免与上方配乐库重复 */}
+                {unsavedTracks.length > 0 && (
+                  <div className="bgmTempTrackBar" aria-label="本次临时载入的未入库音频">
+                    <span className="bgmTempTrackLabel">临时音频（未入库）</span>
+                    <div className="bgmTrackChips" role="tablist">
+                      {unsavedTracks.map((track) => (
+                        <div
+                          key={track.id}
+                          className={track.id === activeTrack?.id ? "bgmTempChipWrap active" : "bgmTempChipWrap"}
+                        >
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={track.id === activeTrack?.id}
+                            className="bgmTempChipSelect"
+                            onClick={() => {
+                              stopAllAuditions();
+                              onSelectTrack(track.id);
+                              setBgmPlayhead(track.trimStartSeconds);
+                            }}
+                          >
+                            <Music size={12} />
+                            <span title={track.name}>{track.name}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="bgmTempChipClose"
+                            title="移出临时列表"
+                            aria-label={`关闭临时音频 ${track.name}`}
+                            onClick={() => {
+                              stopAllAuditions();
+                              onRemoveTrack(track.id);
+                            }}
+                          >
+                            <X size={11} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
 
                 {activeTrack ? (
                   <>
+                    <div className="bgmActiveTrackBar">
+                      <div className="bgmActiveTrackInfo">
+                        <Music size={14} />
+                        <strong title={activeTrack.name}>{activeTrack.name}</strong>
+                        <span className={activeTrack.savedClipId ? "bgmSourceTag synced" : "bgmSourceTag vip"}>
+                          {activeTrack.savedClipId ? "来自配乐库" : "未入库临时音频"}
+                        </span>
+                        <small>
+                          总长 {formatWaveformClock(activeTrack.durationSeconds)} · 已选{" "}
+                          {selectionDuration.toFixed(1)} 秒
+                        </small>
+                      </div>
+                      <button
+                        type="button"
+                        className="bgmSmallBtn"
+                        title="仅从当前波形区卸载，不会删除已保存配乐库文件"
+                        onClick={() => {
+                          stopAllAuditions();
+                          onRemoveTrack(activeTrack.id);
+                        }}
+                      >
+                        <X size={12} />
+                        <span>清空波形</span>
+                      </button>
+                    </div>
+
                     <AudioWaveform
                       peaks={activeTrack.peaks}
                       status={activeTrack.peaks.length > 0 ? "ready" : "unavailable"}
@@ -1723,7 +2098,362 @@ export function BgmAuditionModal({
               </div>
             )}
 
-            {/* Tab C: 网易云 NCM 专用格式批量自动转 WAV / MP3 */}
+            {/* Tab C: 抖音常态登录与收藏音乐自动增量同步 */}
+            {sourceTab === "douyin" && (
+              <div className="bgmDouyinPane">
+                {!window.desktopDouyinBgm ? (
+                  <div className="bgmSearchEmpty">
+                    <Heart size={20} />
+                    <span>抖音常态登录与收藏音乐同步需在桌面客户端（Electron）中运行。</span>
+                  </div>
+                ) : (
+                  <>
+                    {/* 抖音常态登录账号栏 */}
+                    <div className={douyinState?.account.loggedIn ? "bgmDouyinAuthBar loggedIn" : "bgmDouyinAuthBar"}>
+                      <div className="bgmNeteaseAuthInfo">
+                        {douyinState?.account.loggedIn ? (
+                          <>
+                            {douyinState.account.avatarUrl ? (
+                              <img
+                                className="bgmNeteaseAvatar"
+                                src={douyinState.account.avatarUrl}
+                                alt=""
+                                referrerPolicy="no-referrer"
+                              />
+                            ) : (
+                              <UserCheck size={15} />
+                            )}
+                            <strong>{douyinState.account.nickname || "抖音用户"}</strong>
+                            <span className="bgmDouyinLiveBadge">已常态登录</span>
+                            {douyinState.lastSyncSummary && (
+                              <span className="bgmSectionSub">· {douyinState.lastSyncSummary}</span>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <Heart size={15} />
+                            <span>抖音未登录 · 登录一次常态保活，自动读取收藏的音乐/收藏夹并转为 {outputFormat.toUpperCase()} 入配乐库</span>
+                          </>
+                        )}
+                      </div>
+                      <div className="bgmNeteaseAuthActions">
+                        {douyinState?.account.loggedIn ? (
+                          <>
+                            <button
+                              type="button"
+                              className="bgmSmallBtn primary"
+                              disabled={douyinState.syncing || douyinState.downloading}
+                              onClick={() => void handleDouyinSyncNow()}
+                            >
+                              {douyinState.syncing ? <Loader2 className="spin" size={13} /> : <RefreshCw size={13} />}
+                              <span>{douyinState.syncing ? "同步中…" : "立即同步"}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="bgmSmallBtn"
+                              disabled={douyinLoginBusy}
+                              title="打开官方抖音网页窗口进行滑块验证或切换账号"
+                              onClick={() => void handleDouyinOpenLogin(true)}
+                            >
+                              <Globe size={12} />
+                              <span>验证/切换</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="bgmSmallBtn danger"
+                              disabled={douyinState.syncing || douyinState.downloading}
+                              onClick={() => void handleDouyinLogout()}
+                            >
+                              <LogOut size={12} />
+                              <span>退出</span>
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            className="bgmSmallBtn primary"
+                            disabled={douyinLoginBusy}
+                            onClick={() => void handleDouyinOpenLogin(false)}
+                          >
+                            {douyinLoginBusy ? <Loader2 className="spin" size={13} /> : <Globe size={13} />}
+                            <span>{douyinLoginBusy ? "等待登录…" : "登录抖音账号"}</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {douyinState?.needsVerification && (
+                      <div className="bgmSearchWarning">
+                        <ShieldAlert size={14} />
+                        <span className="bgmFeedbackText">
+                          {douyinState.lastError || "抖音触发安全验证或滑块校验，请点击右侧打开官方窗口手动验证后自动恢复同步。"}
+                        </span>
+                        <button
+                          type="button"
+                          className="bgmSmallBtn primary"
+                          disabled={douyinLoginBusy}
+                          onClick={() => void handleDouyinOpenLogin(true)}
+                        >
+                          <span>打开抖音窗口验证</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {/* 同步来源与自动化规则栏 */}
+                    {douyinState && (
+                      <div className="bgmDouyinConfigBox">
+                        <div className="bgmSearchToolbar">
+                          <div className="bgmScopePills" role="radiogroup" aria-label="抖音配乐收藏来源">
+                            {(
+                              [
+                                { id: "music", label: "收藏的音乐" },
+                                { id: "folder", label: "指定收藏夹" },
+                                { id: "videos", label: "收藏视频配乐" }
+                              ] as Array<{ id: DouyinBgmSourceMode; label: string }>
+                            ).map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                className={douyinState.settings.sourceMode === opt.id ? "bgmScopePill active" : "bgmScopePill"}
+                                disabled={douyinState.syncing}
+                                onClick={() =>
+                                  void handleDouyinUpdateSettings({ sourceMode: opt.id }, douyinState.account.loggedIn)
+                                }
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+
+                          {douyinState.settings.sourceMode === "folder" && (
+                            <label className="bgmDouyinFolderSelect">
+                              <span>收藏夹：</span>
+                              <select
+                                aria-label="选择抖音自定义收藏夹"
+                                value={douyinState.settings.selectedFolderId}
+                                disabled={douyinState.syncing || douyinState.folders.length === 0}
+                                onChange={(event) => {
+                                  const fid = event.target.value;
+                                  const picked = douyinState.folders.find((f) => f.id === fid);
+                                  void handleDouyinUpdateSettings(
+                                    { selectedFolderId: fid, selectedFolderName: picked?.name || "" },
+                                    douyinState.account.loggedIn
+                                  );
+                                }}
+                              >
+                                {douyinState.folders.length === 0 ? (
+                                  <option value="">请先点「立即同步」拉取收藏夹</option>
+                                ) : (
+                                  douyinState.folders.map((folder) => (
+                                    <option key={folder.id} value={folder.id}>
+                                      {folder.name}（{folder.totalCount}）
+                                    </option>
+                                  ))
+                                )}
+                              </select>
+                            </label>
+                          )}
+                        </div>
+
+                        <div className="bgmDouyinAutoRow">
+                          <label className="bgmOptionCheck">
+                            <input
+                              type="checkbox"
+                              checked={douyinState.settings.autoSyncOnOpen}
+                              onChange={(event) =>
+                                void handleDouyinUpdateSettings({ autoSyncOnOpen: event.target.checked })
+                              }
+                            />
+                            <span>打开配乐台自动同步</span>
+                          </label>
+                          <label className="bgmOptionCheck">
+                            <input
+                              type="checkbox"
+                              checked={douyinState.settings.autoDownloadNew}
+                              onChange={(event) =>
+                                void handleDouyinUpdateSettings({ autoDownloadNew: event.target.checked })
+                              }
+                            />
+                            <span>发现新收藏自动下载入库</span>
+                          </label>
+                          <label className="bgmOptionCheck">
+                            <input
+                              type="checkbox"
+                              checked={douyinState.settings.backgroundSyncEnabled}
+                              onChange={(event) =>
+                                void handleDouyinUpdateSettings({ backgroundSyncEnabled: event.target.checked })
+                              }
+                            />
+                            <Clock size={12} />
+                            <span>后台定时同步</span>
+                          </label>
+                          {douyinState.settings.backgroundSyncEnabled && (
+                            <select
+                              className="bgmDouyinIntervalSelect"
+                              aria-label="后台同步间隔"
+                              value={douyinState.settings.backgroundIntervalMinutes}
+                              onChange={(event) =>
+                                void handleDouyinUpdateSettings({
+                                  backgroundIntervalMinutes: Number(event.target.value) as 15 | 30 | 60
+                                })
+                              }
+                            >
+                              <option value={15}>每 15 分钟</option>
+                              <option value={30}>每 30 分钟</option>
+                              <option value={60}>每 60 分钟</option>
+                            </select>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 下载进度或新增汇总栏 */}
+                    {douyinState?.downloading && douyinState.downloadProgress && (
+                      <div className="bgmFeedback">
+                        <Loader2 className="spin" size={14} />
+                        <span className="bgmFeedbackText">
+                          正在自动下载并转为 {outputFormat.toUpperCase()}（{douyinState.downloadProgress.current}/
+                          {douyinState.downloadProgress.total}）：{douyinState.downloadProgress.title}
+                        </span>
+                      </div>
+                    )}
+
+                    {douyinState?.account.loggedIn && douyinState.tracks.length > 0 && (() => {
+                      const unsyncedCount = douyinState.tracks.filter((t) => !t.syncedClipId).length;
+                      const syncedInView = douyinState.tracks.length - unsyncedCount;
+                      return (
+                        <div className="bgmDouyinSummaryBar">
+                          <span>
+                            当前列表 <strong>{douyinState.tracks.length}</strong> 首 · 已入配乐库{" "}
+                            <strong>{syncedInView}</strong> 首 · 新增待下载 <strong>{unsyncedCount}</strong> 首
+                          </span>
+                          {unsyncedCount > 0 && (
+                            <button
+                              type="button"
+                              className="bgmSmallBtn primary"
+                              disabled={douyinState.downloading || douyinState.syncing}
+                              onClick={() => void handleDouyinDownloadAllNew()}
+                            >
+                              {douyinState.downloading ? <Loader2 className="spin" size={12} /> : <Download size={12} />}
+                              <span>一键下载全部新增（{unsyncedCount}）</span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {/* 抖音收藏音乐列表 */}
+                    <div className="bgmSearchList" aria-label="抖音收藏音乐列表">
+                      {douyinState?.syncing ? (
+                        <div className="bgmSearchEmpty">
+                          <Loader2 className="spin" size={20} />
+                          <span>正在通过隔离浏览器读取你的抖音收藏列表…</span>
+                        </div>
+                      ) : douyinState?.tracks && douyinState.tracks.length > 0 ? (
+                        douyinState.tracks.map((track) => {
+                          const pKey = `dy:${track.key}`;
+                          const isPreviewing = previewTrackKey === pKey;
+                          const isPreviewLoading = previewLoadingKey === pKey;
+                          const isLoadingTrack = douyinActionKey === `${track.key}:load`;
+                          const isSavingTrack = douyinActionKey === `${track.key}:save`;
+                          const matchedSavedClip = track.syncedClipId
+                            ? savedClips.find((c) => c.id === track.syncedClipId) || null
+                            : null;
+                          return (
+                            <div key={track.key} className="bgmSearchRow">
+                              <div className="bgmSearchCover">
+                                {track.coverUrl ? (
+                                  <img src={track.coverUrl} alt="" referrerPolicy="no-referrer" loading="lazy" />
+                                ) : (
+                                  <Music size={16} />
+                                )}
+                              </div>
+                              <div className="bgmSearchMeta">
+                                <strong title={track.title}>{track.title}</strong>
+                                <div className="bgmSearchSub">
+                                  <span>{track.author}</span>
+                                  {track.durationSeconds > 0 && (
+                                    <span>· {formatWaveformClock(track.durationSeconds)}</span>
+                                  )}
+                                  <span className="bgmSourceTag douyin">{track.sourceLabel}</span>
+                                  {track.syncedClipId && <span className="bgmSourceTag synced">已入库</span>}
+                                </div>
+                              </div>
+                              <div className="bgmSearchRowActions">
+                                <button
+                                  type="button"
+                                  className={isPreviewing ? "bgmSmallBtn active" : "bgmSmallBtn"}
+                                  title={isPreviewing ? "停止试听" : "在线试听"}
+                                  onClick={() => togglePreviewDouyinTrack(track)}
+                                >
+                                  {isPreviewLoading ? (
+                                    <Loader2 className="spin" size={13} />
+                                  ) : isPreviewing ? (
+                                    <Square size={12} fill="currentColor" />
+                                  ) : (
+                                    <Play size={13} fill="currentColor" />
+                                  )}
+                                  <span>{isPreviewing ? "停止" : "试听"}</span>
+                                </button>
+                                {matchedSavedClip ? (
+                                  <button
+                                    type="button"
+                                    className="bgmSmallBtn primary"
+                                    disabled={loadingSavedClipId === matchedSavedClip.id}
+                                    onClick={() => {
+                                      void handleSelectSavedClip(matchedSavedClip).then(() => setSourceTab("local"));
+                                    }}
+                                  >
+                                    {loadingSavedClipId === matchedSavedClip.id ? (
+                                      <Loader2 className="spin" size={12} />
+                                    ) : (
+                                      <Music size={12} />
+                                    )}
+                                    <span>载入波形</span>
+                                  </button>
+                                ) : (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="bgmSmallBtn primary"
+                                      disabled={Boolean(douyinActionKey) || douyinState.downloading}
+                                      onClick={() => void handleDouyinDownloadTrack(track, false)}
+                                    >
+                                      {isLoadingTrack ? <Loader2 className="spin" size={12} /> : <Download size={12} />}
+                                      <span>{isLoadingTrack ? "下载中…" : "下载载入"}</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="bgmSmallBtn"
+                                      disabled={Boolean(douyinActionKey) || douyinState.downloading}
+                                      title={`下载为 ${outputFormat.toUpperCase()} 并存入本地配乐库`}
+                                      onClick={() => void handleDouyinDownloadTrack(track, true)}
+                                    >
+                                      {isSavingTrack ? <Loader2 className="spin" size={12} /> : <BookmarkPlus size={12} />}
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <div className="bgmSearchEmpty">
+                          <Heart size={20} />
+                          <span>
+                            {douyinState?.account.loggedIn
+                              ? douyinState.lastError || "暂无同步结果，点击上方「立即同步」读取你在抖音收藏的音乐或切换收藏夹"
+                              : "点击上方「登录抖音账号」在官方窗口登录一次，后续重启软件自动保持登录并增量同步配乐"}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* Tab D: 网易云 NCM 专用格式批量自动转 WAV / MP3 */}
             {sourceTab === "ncm" && (
               <div className="bgmNcmPane">
                 <div className="bgmNcmOptionsRow">
@@ -1843,9 +2573,38 @@ export function BgmAuditionModal({
                 )}
               </div>
             )}
+            {/* Tab L: 配乐库统一综合管理（重命名/收藏/标签/备注/ZIP备份恢复） */}
+            {sourceTab === "library" && (
+              <BgmLibraryManagerPanel
+                savedClips={savedClips}
+                activeClipId={activeTrack?.savedClipId ?? null}
+                loadingSavedClipId={loadingSavedClipId}
+                outputFormat={outputFormat}
+                stopSignal={libraryStopSignal}
+                onStopExternalAudio={() => {
+                  soloPlayerRef.current?.stop(0);
+                  ensemblePlayerRef.current?.stop();
+                  stopOnlinePreview();
+                  setSoloPlaying(false);
+                  setEnsemblePlaying(false);
+                  setEnsembleElapsed(0);
+                }}
+                onSelectAndLoadToWaveform={async (clip) => {
+                  await handleSelectSavedClip(clip);
+                  setSourceTab("local");
+                }}
+                onUpdateClip={onUpdateSavedClip}
+                onDeleteClip={onDeleteSavedClip}
+                onBatchDeleteClips={onBatchDeleteSavedClips}
+                onRefreshLibrary={onRefreshSavedClips}
+                onRegisterSavedClip={onRegisterSavedClip}
+                requestConfirmation={requestConfirmation}
+              />
+            )}
           </section>
 
-          {/* 2. 人声 + BGM 混音试听与实时调音 */}
+          {/* 2. 人声 + BGM 混音试听与实时调音（配乐库管理页隐藏以释放双栏空间） */}
+          {sourceTab !== "library" && (
           <section className="bgmSectionCard">
             <div className="bgmSectionHead">
               <div className="bgmSectionTitle">
@@ -2019,8 +2778,9 @@ export function BgmAuditionModal({
               </button>
             </div>
           </section>
+          )}
 
-          {(error || feedback) && (
+          {sourceTab !== "library" && (error || feedback) && (
             <div className={error ? "bgmFeedback error" : "bgmFeedback"} role={error ? "alert" : "status"}>
               <AlertCircle size={15} />
               <span className="bgmFeedbackText">{error || feedback}</span>

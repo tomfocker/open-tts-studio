@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import ipaddress
 import json
 import mimetypes
 from pathlib import Path
 import re
 import threading
 from typing import Literal
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 import uuid
 import wave
 
@@ -17,6 +18,14 @@ import httpx
 from pydantic import BaseModel, Field
 
 from tts_api.audio import probe_audio_metadata
+from tts_api.bgm_backup import (
+    compute_bytes_sha256,
+    create_bgm_backup_package,
+    import_bgm_backup_package,
+    infer_bgm_audio_format,
+    infer_bgm_source_type,
+    normalize_bgm_tags,
+)
 from tts_api.bgm_search import (
     BgmSearchError,
     BgmSearchScope,
@@ -53,13 +62,20 @@ class BgmClipRecord(BaseModel):
     id: str
     name: str
     source_name: str = ""
+    source_type: str = "local"
+    audio_format: str = "wav"
+    favorite: bool = False
+    tags: list[str] = Field(default_factory=list)
+    note: str = ""
     file_path: str
     audio_url: str
     duration_seconds: float = 0.0
     file_size_bytes: int = 0
     source_trim_start_seconds: float | None = None
     source_trim_end_seconds: float | None = None
+    sha256: str = ""
     created_at: str
+    updated_at: str = ""
 
 
 class BgmClipListResponse(BaseModel):
@@ -67,7 +83,55 @@ class BgmClipListResponse(BaseModel):
 
 
 class BgmClipUpdateRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=120)
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    favorite: bool | None = None
+    tags: list[str] | None = None
+    note: str | None = Field(default=None, max_length=400)
+
+
+class BgmLibraryInfoResponse(BaseModel):
+    clip_count: int
+    favorite_count: int
+    total_bytes: int
+    bgm_dir: str
+    library_file: str
+    all_tags: list[str] = Field(default_factory=list)
+    source_counts: dict[str, int] = Field(default_factory=dict)
+
+
+class BgmBatchDeleteRequest(BaseModel):
+    clip_ids: list[str] = Field(min_length=1, max_length=500)
+
+
+class BgmBatchDeleteResponse(BaseModel):
+    deleted_ids: list[str]
+    deleted_count: int
+
+
+class BgmBackupExportRequest(BaseModel):
+    clip_ids: list[str] | None = Field(default=None, max_length=500)
+    archive_name: str = Field(default="", max_length=120)
+
+
+class BgmBackupExportResponse(BaseModel):
+    file_name: str
+    export_path: str
+    download_url: str
+    clip_count: int
+    total_bytes: int
+
+
+class BgmBackupImportRequest(BaseModel):
+    package_path: str = Field(min_length=1, max_length=2000)
+    duplicate_strategy: Literal["skip", "overwrite", "keep_both"] = "skip"
+
+
+class BgmBackupImportResponse(BaseModel):
+    imported: list[BgmClipRecord]
+    imported_count: int
+    skipped_count: int
+    updated_count: int
+    warnings: list[str] = Field(default_factory=list)
 
 
 class BgmSearchItem(BaseModel):
@@ -98,6 +162,19 @@ class BgmDownloadRequest(BaseModel):
     artist: str = Field(default="", max_length=120)
     output_format: AudioTargetFormat = "mp3"
     save_to_library: bool = False
+
+
+class BgmImportUrlRequest(BaseModel):
+    url: str = Field(min_length=8, max_length=4000)
+    backup_urls: list[str] = Field(default_factory=list)
+    title: str = Field(default="", max_length=160)
+    artist: str = Field(default="", max_length=120)
+    source_key: str = Field(default="", max_length=160)
+    source_label: str = Field(default="", max_length=120)
+    referer: str = Field(default="https://www.douyin.com/", max_length=300)
+    output_format: AudioTargetFormat = "mp3"
+    save_to_library: bool = True
+    dedupe_by_source: bool = True
 
 
 class BgmImportResult(BaseModel):
@@ -253,11 +330,18 @@ def _save_records(settings: Settings, records: list[dict]) -> None:
 
 def _to_public_record(raw: dict) -> BgmClipRecord:
     clip_id = str(raw["id"])
+    file_path = str(raw["file_path"])
+    created_at = str(raw.get("created_at") or "")
     return BgmClipRecord(
         id=clip_id,
         name=str(raw.get("name") or "未命名配乐"),
         source_name=str(raw.get("source_name") or ""),
-        file_path=str(raw["file_path"]),
+        source_type=infer_bgm_source_type(raw),
+        audio_format=infer_bgm_audio_format(file_path),
+        favorite=bool(raw.get("favorite", False)),
+        tags=normalize_bgm_tags(raw.get("tags")),
+        note=str(raw.get("note") or ""),
+        file_path=file_path,
         audio_url=f"/v1/bgm/{clip_id}/audio",
         duration_seconds=float(raw.get("duration_seconds") or 0.0),
         file_size_bytes=int(raw.get("file_size_bytes") or 0),
@@ -271,7 +355,9 @@ def _to_public_record(raw: dict) -> BgmClipRecord:
             if raw.get("source_trim_end_seconds") is not None
             else None
         ),
-        created_at=str(raw.get("created_at") or ""),
+        sha256=str(raw.get("sha256") or ""),
+        created_at=created_at,
+        updated_at=str(raw.get("updated_at") or created_at),
     )
 
 
@@ -282,6 +368,10 @@ def _persist_library_clip(
     ext: str,
     name: str,
     source_name: str = "",
+    source_type: str = "",
+    favorite: bool = False,
+    tags: list[str] | None = None,
+    note: str = "",
     fallback_duration: float = 0.0,
     source_trim_start_seconds: float | None = None,
     source_trim_end_seconds: float | None = None,
@@ -293,16 +383,30 @@ def _persist_library_clip(
     target_path.write_bytes(audio_bytes)
 
     final_duration = _probe_duration(target_path, settings.ffmpeg_path, fallback=fallback_duration)
+    now_iso = _now_iso()
     record = {
         "id": clip_id,
         "name": name.strip()[:120] or "未命名配乐",
         "source_name": source_name.strip()[:160],
+        "source_type": infer_bgm_source_type(
+            {
+                "source_type": source_type,
+                "source_name": source_name,
+                "source_trim_start_seconds": source_trim_start_seconds,
+                "source_trim_end_seconds": source_trim_end_seconds,
+            }
+        ),
+        "favorite": bool(favorite),
+        "tags": normalize_bgm_tags(tags or []),
+        "note": note.strip()[:400],
         "file_path": str(target_path),
         "duration_seconds": round(final_duration, 3),
         "file_size_bytes": len(audio_bytes),
         "source_trim_start_seconds": round(float(source_trim_start_seconds), 3) if source_trim_start_seconds is not None else None,
         "source_trim_end_seconds": round(float(source_trim_end_seconds), 3) if source_trim_end_seconds is not None else None,
-        "created_at": _now_iso(),
+        "sha256": compute_bytes_sha256(audio_bytes),
+        "created_at": now_iso,
+        "updated_at": now_iso,
     }
     with _LOCK:
         records = _load_records(settings)
@@ -484,6 +588,277 @@ def preview_online_bgm(
     )
 
 
+_DOUYIN_MEDIA_HOST_SUFFIXES = (
+    "douyinstatic.com",
+    "douyinvod.com",
+    "douyin.com",
+    "iesdouyin.com",
+    "ibytedtos.com",
+    "bytecdn.cn",
+    "bytedance.com",
+    "amemv.com",
+    "snssdk.com",
+    "zjcdn.com",
+    "toutiaovod.com",
+    "bytegecko.com",
+    "volccdn.com",
+)
+
+
+def _validate_public_media_url(raw_url: str, *, require_douyin_host: bool = False) -> str:
+    candidate = (raw_url or "").strip()
+    parsed = urlparse(candidate)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise HTTPException(status_code=400, detail="音频链接格式无效。")
+    host = parsed.hostname.lower().strip(".")
+    if host in {"localhost"} or host.endswith(".local"):
+        raise HTTPException(status_code=400, detail="不允许访问本地回环地址。")
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+            raise HTTPException(status_code=400, detail="不允许访问内网或保留 IP 地址。")
+    except ValueError:
+        pass
+    if require_douyin_host:
+        if not any(host == suffix or host.endswith(f".{suffix}") for suffix in _DOUYIN_MEDIA_HOST_SUFFIXES):
+            raise HTTPException(status_code=400, detail="仅支持代理抖音官方媒体 CDN 音频流。")
+    return candidate
+
+
+def _guess_media_ext(raw_bytes: bytes, content_type: str, url: str) -> str:
+    if len(raw_bytes) >= 12 and raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WAVE":
+        return "wav"
+    if len(raw_bytes) >= 4 and raw_bytes[:4] == b"fLaC":
+        return "flac"
+    if len(raw_bytes) >= 4 and raw_bytes[:4] == b"OggS":
+        return "ogg"
+    if len(raw_bytes) >= 8 and raw_bytes[4:8] == b"ftyp":
+        return "m4a"
+    if len(raw_bytes) >= 3 and raw_bytes[:3] == b"ID3":
+        return "mp3"
+    if len(raw_bytes) >= 2 and raw_bytes[0] == 0xFF and (raw_bytes[1] & 0xE0) == 0xE0:
+        return "mp3"
+    ct = (content_type or "").lower()
+    if "mpeg" in ct or "mp3" in ct:
+        return "mp3"
+    if "mp4" in ct or "m4a" in ct:
+        return "m4a"
+    if "aac" in ct:
+        return "aac"
+    if "wav" in ct:
+        return "wav"
+    if "ogg" in ct:
+        return "ogg"
+    if "flac" in ct:
+        return "flac"
+    url_ext = Path(urlparse(url).path).suffix.lower().lstrip(".")
+    if url_ext in {"mp3", "m4a", "mp4", "aac", "wav", "flac", "ogg", "opus"}:
+        return url_ext
+    return "mp3"
+
+
+def _download_media_from_urls(urls: list[str], *, referer: str) -> tuple[bytes, str]:
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        ),
+        "Referer": referer or "https://www.douyin.com/",
+    }
+    last_error = "音频下载失败。"
+    with httpx.Client(timeout=120.0, follow_redirects=True, headers=headers) as client:
+        for candidate in urls:
+            try:
+                safe_url = _validate_public_media_url(candidate)
+            except HTTPException as exc:
+                last_error = str(exc.detail)
+                continue
+            try:
+                with client.stream("GET", safe_url) as resp:
+                    if resp.status_code >= 400:
+                        last_error = f"音频链接返回 HTTP {resp.status_code}（可能链接已过期，请重新同步）。"
+                        continue
+                    ct = (resp.headers.get("content-type") or "").lower()
+                    if "text/html" in ct:
+                        last_error = "目标链接返回网页而非音频流（可能链接已失效，请重新同步）。"
+                        continue
+                    content_length = resp.headers.get("content-length")
+                    if content_length and content_length.isdigit() and int(content_length) > BGM_MAX_UPLOAD_BYTES:
+                        raise HTTPException(status_code=413, detail="音频文件超过 80 MB 上限。")
+                    buf = bytearray()
+                    for chunk in resp.iter_bytes(chunk_size=65536):
+                        buf.extend(chunk)
+                        if len(buf) > BGM_MAX_UPLOAD_BYTES:
+                            raise HTTPException(status_code=413, detail="音频文件超过 80 MB 上限。")
+                    if not buf:
+                        last_error = "下载到的音频数据为空。"
+                        continue
+                    raw = bytes(buf)
+                    return raw, _guess_media_ext(raw, ct, safe_url)
+            except HTTPException:
+                raise
+            except httpx.HTTPError as exc:
+                last_error = f"连接音频地址失败：{exc}"
+                continue
+    raise HTTPException(status_code=502, detail=last_error)
+
+
+@router.get("/douyin/preview")
+def preview_douyin_bgm(
+    request: Request,
+    url: str = Query(min_length=8, max_length=4000),
+) -> StreamingResponse:
+    """Proxy-stream a Douyin CDN audio URL with Range support for inline auditioning."""
+    safe_url = _validate_public_media_url(url, require_douyin_host=True)
+    upstream_headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        ),
+        "Referer": "https://www.douyin.com/",
+    }
+    range_header = request.headers.get("range")
+    if range_header:
+        upstream_headers["Range"] = range_header
+
+    client = httpx.Client(timeout=30.0, follow_redirects=True)
+    try:
+        req = client.build_request("GET", safe_url, headers=upstream_headers)
+        upstream = client.send(req, stream=True)
+    except httpx.HTTPError as exc:
+        client.close()
+        raise HTTPException(status_code=502, detail=f"抖音音频试听连接失败：{exc}") from exc
+
+    ct = (upstream.headers.get("content-type") or "").lower()
+    if upstream.status_code >= 400 or "text/html" in ct:
+        status_code = upstream.status_code
+        upstream.close()
+        client.close()
+        raise HTTPException(status_code=502, detail=f"抖音音频链接可能已过期（HTTP {status_code}），请点击重新同步。")
+
+    response_headers: dict[str, str] = {"Accept-Ranges": "bytes"}
+    for key in ("content-length", "content-range"):
+        val = upstream.headers.get(key)
+        if val:
+            response_headers[key.title()] = val
+
+    media_type = ct.split(";")[0].strip() if ct.startswith(("audio/", "video/")) else "audio/mpeg"
+
+    def _iter_stream():
+        try:
+            for chunk in upstream.iter_bytes(chunk_size=32768):
+                yield chunk
+        finally:
+            upstream.close()
+            client.close()
+
+    return StreamingResponse(
+        _iter_stream(),
+        status_code=upstream.status_code,
+        media_type=media_type,
+        headers=response_headers,
+    )
+
+
+@router.post("/import-url", response_model=BgmImportResult)
+def import_bgm_from_url(payload: BgmImportUrlRequest) -> BgmImportResult:
+    """Download a direct/Douyin media URL, transcode to MP3/WAV, and optionally save with deduplication."""
+    settings = get_settings()
+    source_key = payload.source_key.strip()[:160]
+
+    # Deduplicate against already-saved clips in the persistent BGM library
+    if payload.save_to_library and payload.dedupe_by_source and source_key:
+        with _LOCK:
+            existing = next(
+                (
+                    item
+                    for item in _load_records(settings)
+                    if item.get("source_name") == source_key and Path(str(item["file_path"])).is_file()
+                ),
+                None,
+            )
+        if existing is not None:
+            saved = _to_public_record(existing)
+            existing_ext = Path(saved.file_path).suffix.lower().lstrip(".")
+            out_fmt: AudioTargetFormat = "wav" if existing_ext == "wav" else "mp3"
+            return BgmImportResult(
+                name=saved.name,
+                title=payload.title.strip() or saved.name,
+                artist=payload.artist.strip(),
+                source_format=existing_ext or out_fmt,
+                output_format=out_fmt,
+                duration_seconds=saved.duration_seconds,
+                file_size_bytes=saved.file_size_bytes,
+                file_path=saved.file_path,
+                audio_url=saved.audio_url,
+                saved_clip=saved,
+            )
+
+    candidate_urls = [payload.url] + [u for u in payload.backup_urls if u and u != payload.url]
+    raw_bytes, source_ext = _download_media_from_urls(candidate_urls, referer=payload.referer)
+
+    title = payload.title.strip() or "抖音收藏配乐"
+    artist = payload.artist.strip()
+    display_name = f"{title} - {artist}" if artist and artist not in title else title
+    display_name = display_name[:120]
+
+    try:
+        converted_bytes = transcode_audio_bytes(
+            raw_bytes,
+            source_ext,
+            payload.output_format,
+            ffmpeg_path=settings.ffmpeg_path,
+            title=title,
+            artist=artist,
+        )
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    ext = f".{payload.output_format}"
+    if payload.save_to_library:
+        saved = _persist_library_clip(
+            settings,
+            audio_bytes=converted_bytes,
+            ext=ext,
+            name=display_name,
+            source_name=source_key or payload.source_label or "douyin:bgm",
+            source_type="douyin",
+        )
+        return BgmImportResult(
+            name=saved.name,
+            title=title,
+            artist=artist,
+            source_format=source_ext,
+            output_format=payload.output_format,
+            duration_seconds=saved.duration_seconds,
+            file_size_bytes=saved.file_size_bytes,
+            file_path=saved.file_path,
+            audio_url=saved.audio_url,
+            saved_clip=saved,
+        )
+
+    cache_dir = settings.bgm_dir / "_cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cache_id = f"dy-{uuid.uuid4().hex[:12]}{ext}"
+    target_path = cache_dir / cache_id
+    target_path.write_bytes(converted_bytes)
+    _prune_cache_dir(cache_dir)
+    duration = _probe_duration(target_path, settings.ffmpeg_path)
+
+    return BgmImportResult(
+        name=display_name,
+        title=title,
+        artist=artist,
+        source_format=source_ext,
+        output_format=payload.output_format,
+        duration_seconds=duration,
+        file_size_bytes=len(converted_bytes),
+        file_path=str(target_path),
+        audio_url=f"/v1/bgm/cache/{cache_id}",
+        saved_clip=None,
+    )
+
+
 @router.post("/download", response_model=BgmImportResult)
 def download_online_bgm(payload: BgmDownloadRequest) -> BgmImportResult:
     settings = get_settings()
@@ -522,6 +897,7 @@ def download_online_bgm(payload: BgmDownloadRequest) -> BgmImportResult:
             ext=ext,
             name=display_name,
             source_name=f"{payload.source}:{payload.track_id}",
+            source_type=payload.source,
         )
         return BgmImportResult(
             name=saved.name,
@@ -615,6 +991,7 @@ async def convert_ncm_upload(
             ext=ext,
             name=display_name,
             source_name=file.filename or f"{decoded.title}.ncm",
+            source_type="ncm",
             fallback_duration=fallback_dur,
         )
         return BgmImportResult(
@@ -666,6 +1043,186 @@ def stream_converted_bgm_file(file_name: str) -> FileResponse:
 
 
 # ---------------------------------------------------------------------------
+# Library Management, Batch Operations & Portable ZIP Backup/Restore
+# (Declared BEFORE /{clip_id} so static paths always match first.)
+# ---------------------------------------------------------------------------
+
+@router.get("/library/info", response_model=BgmLibraryInfoResponse)
+def get_bgm_library_info() -> BgmLibraryInfoResponse:
+    settings = get_settings()
+    with _LOCK:
+        records = _load_records(settings)
+        live_records = [item for item in records if Path(str(item["file_path"])).is_file()]
+        if len(live_records) != len(records):
+            _save_records(settings, live_records)
+    clips = [_to_public_record(item) for item in live_records]
+    source_counts: dict[str, int] = {}
+    tag_set: dict[str, str] = {}
+    total_bytes = 0
+    favorite_count = 0
+    for clip in clips:
+        total_bytes += max(0, clip.file_size_bytes)
+        if clip.favorite:
+            favorite_count += 1
+        source_counts[clip.source_type] = source_counts.get(clip.source_type, 0) + 1
+        for tag in clip.tags:
+            tag_set.setdefault(tag.casefold(), tag)
+    return BgmLibraryInfoResponse(
+        clip_count=len(clips),
+        favorite_count=favorite_count,
+        total_bytes=total_bytes,
+        bgm_dir=str(settings.bgm_dir),
+        library_file=str(settings.bgm_library_file),
+        all_tags=sorted(tag_set.values()),
+        source_counts=source_counts,
+    )
+
+
+@router.post("/batch-delete", response_model=BgmBatchDeleteResponse)
+def batch_delete_bgm_clips(payload: BgmBatchDeleteRequest) -> BgmBatchDeleteResponse:
+    target_ids = {clip_id.strip() for clip_id in payload.clip_ids if clip_id and clip_id.strip()}
+    if not target_ids:
+        raise HTTPException(status_code=400, detail="请至少选择一条要删除的配乐。")
+    settings = get_settings()
+    removed_records: list[dict] = []
+    with _LOCK:
+        records = _load_records(settings)
+        remaining: list[dict] = []
+        for item in records:
+            if item.get("id") in target_ids:
+                removed_records.append(item)
+            else:
+                remaining.append(item)
+        if removed_records:
+            _save_records(settings, remaining)
+
+    for item in removed_records:
+        file_path = Path(str(item.get("file_path") or ""))
+        if file_path.is_file() and _safe_within(file_path, settings.bgm_dir):
+            try:
+                file_path.unlink()
+            except OSError:
+                pass
+    deleted_ids = [str(item["id"]) for item in removed_records]
+    return BgmBatchDeleteResponse(deleted_ids=deleted_ids, deleted_count=len(deleted_ids))
+
+
+@router.post("/backup/export", response_model=BgmBackupExportResponse)
+def export_bgm_backup(payload: BgmBackupExportRequest) -> BgmBackupExportResponse:
+    settings = get_settings()
+    with _LOCK:
+        records = _load_records(settings)
+        live_records = [item for item in records if Path(str(item["file_path"])).is_file()]
+        if payload.clip_ids:
+            wanted = {cid.strip() for cid in payload.clip_ids if cid and cid.strip()}
+            selected = [item for item in live_records if item.get("id") in wanted]
+            if not selected:
+                raise HTTPException(status_code=404, detail="未找到可备份的选中配乐。")
+        else:
+            selected = live_records
+
+        zip_path, clip_count, total_bytes, computed_hashes = create_bgm_backup_package(
+            records=selected,
+            settings=settings,
+            archive_name=payload.archive_name,
+        )
+        if computed_hashes:
+            changed = False
+            for item in live_records:
+                cid = str(item.get("id") or "")
+                if cid in computed_hashes and not item.get("sha256"):
+                    item["sha256"] = computed_hashes[cid]
+                    changed = True
+            if changed:
+                _save_records(settings, live_records)
+
+    return BgmBackupExportResponse(
+        file_name=zip_path.name,
+        export_path=str(zip_path),
+        download_url=f"/v1/bgm/backup/download/{quote(zip_path.name, safe='')}",
+        clip_count=clip_count,
+        total_bytes=total_bytes,
+    )
+
+
+@router.get("/backup/download/{file_name}")
+def download_bgm_backup_file(file_name: str) -> FileResponse:
+    if not file_name or "/" in file_name or "\\" in file_name or ".." in file_name:
+        raise HTTPException(status_code=400, detail="无效的备份文件名。")
+    settings = get_settings()
+    export_dir = settings.bgm_dir / "_exports"
+    target = export_dir / file_name
+    if not _safe_within(target, export_dir) or not target.is_file():
+        raise HTTPException(status_code=404, detail="配乐备份文件不存在或已过期。")
+    return FileResponse(path=target, media_type="application/zip", filename=target.name)
+
+
+@router.post("/backup/import", response_model=BgmBackupImportResponse)
+def import_bgm_backup(payload: BgmBackupImportRequest) -> BgmBackupImportResponse:
+    settings = get_settings()
+    with _LOCK:
+        records = _load_records(settings)
+        outcome = import_bgm_backup_package(
+            package_path=Path(payload.package_path),
+            existing_records=records,
+            settings=settings,
+            duplicate_strategy=payload.duplicate_strategy,
+            probe_duration_fn=_probe_duration,
+        )
+        next_records = outcome["records"]
+        assert isinstance(next_records, list)
+        _save_records(settings, next_records)
+        imported_raw = outcome["imported"]
+        assert isinstance(imported_raw, list)
+        return BgmBackupImportResponse(
+            imported=[_to_public_record(item) for item in imported_raw],
+            imported_count=int(outcome["imported_count"]),
+            skipped_count=int(outcome["skipped_count"]),
+            updated_count=int(outcome["updated_count"]),
+            warnings=list(outcome["warnings"]),
+        )
+
+
+@router.post("/backup/import-upload", response_model=BgmBackupImportResponse)
+async def import_bgm_backup_upload(
+    file: UploadFile = File(...),
+    duplicate_strategy: Literal["skip", "overwrite", "keep_both"] = Form(default="skip"),
+) -> BgmBackupImportResponse:
+    settings = get_settings()
+    raw_bytes = await file.read()
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="上传的备份文件为空。")
+    cache_dir = settings.bgm_dir / "_cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    tmp_zip = cache_dir / f"import-{uuid.uuid4().hex[:12]}.zip"
+    try:
+        tmp_zip.write_bytes(raw_bytes)
+        with _LOCK:
+            records = _load_records(settings)
+            outcome = import_bgm_backup_package(
+                package_path=tmp_zip,
+                existing_records=records,
+                settings=settings,
+                duplicate_strategy=duplicate_strategy,
+                probe_duration_fn=_probe_duration,
+            )
+            next_records = outcome["records"]
+            assert isinstance(next_records, list)
+            _save_records(settings, next_records)
+            imported_raw = outcome["imported"]
+            assert isinstance(imported_raw, list)
+            return BgmBackupImportResponse(
+                imported=[_to_public_record(item) for item in imported_raw],
+                imported_count=int(outcome["imported_count"]),
+                skipped_count=int(outcome["skipped_count"]),
+                updated_count=int(outcome["updated_count"]),
+                warnings=list(outcome["warnings"]),
+            )
+    finally:
+        tmp_zip.unlink(missing_ok=True)
+
+
+# ---------------------------------------------------------------------------
 # Saved BGM Clip Library CRUD
 # ---------------------------------------------------------------------------
 
@@ -687,6 +1244,10 @@ async def save_bgm_clip(
     file: UploadFile = File(...),
     name: str = Form(...),
     source_name: str = Form(default=""),
+    source_type: str = Form(default=""),
+    favorite: bool = Form(default=False),
+    tags: str = Form(default=""),
+    note: str = Form(default=""),
     duration_seconds: float = Form(default=0.0),
     source_trim_start_seconds: float | None = Form(default=None),
     source_trim_end_seconds: float | None = Form(default=None),
@@ -713,6 +1274,10 @@ async def save_bgm_clip(
         ext=ext,
         name=clean_name,
         source_name=source_name,
+        source_type=source_type,
+        favorite=favorite,
+        tags=normalize_bgm_tags(tags),
+        note=note,
         fallback_duration=float(duration_seconds or 0.0),
         source_trim_start_seconds=source_trim_start_seconds,
         source_trim_end_seconds=source_trim_end_seconds,
@@ -720,17 +1285,30 @@ async def save_bgm_clip(
 
 
 @router.patch("/{clip_id}", response_model=BgmClipRecord)
-def rename_bgm_clip(clip_id: str, payload: BgmClipUpdateRequest) -> BgmClipRecord:
-    clean_name = payload.name.strip()
-    if not clean_name:
-        raise HTTPException(status_code=400, detail="配乐名称不能为空。")
+def update_bgm_clip(clip_id: str, payload: BgmClipUpdateRequest) -> BgmClipRecord:
+    changes = payload.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(status_code=400, detail="未提供需要修改的字段。")
+    if "name" in changes:
+        clean_name = (changes["name"] or "").strip()
+        if not clean_name:
+            raise HTTPException(status_code=400, detail="配乐名称不能为空。")
+        changes["name"] = clean_name[:120]
+    if "tags" in changes:
+        changes["tags"] = normalize_bgm_tags(changes["tags"])
+    if "note" in changes:
+        changes["note"] = (changes["note"] or "").strip()[:400]
+    if "favorite" in changes:
+        changes["favorite"] = bool(changes["favorite"])
+
     settings = get_settings()
     with _LOCK:
         records = _load_records(settings)
         target = next((item for item in records if item.get("id") == clip_id), None)
         if target is None:
             raise HTTPException(status_code=404, detail="配乐片段不存在。")
-        target["name"] = clean_name[:120]
+        target.update(changes)
+        target["updated_at"] = _now_iso()
         _save_records(settings, records)
         return _to_public_record(target)
 
