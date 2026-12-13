@@ -121,6 +121,7 @@ class _ManagedVoxCpm2Runtime:
         self._prompt_cache: OrderedDict[tuple[str, str, bool], dict] = OrderedDict()
         self._prompt_cache_hits = 0
         self._prompt_cache_misses = 0
+        self._stream_warmed = False
         self._infer_lock = threading.Lock()
         self._load_lock = threading.Lock()
         self._cancel_lock = threading.Lock()
@@ -538,6 +539,7 @@ class _ManagedVoxCpm2Runtime:
                         wav_chunk = item[0] if isinstance(item, tuple) else item
                         pcm = self._chunk_to_pcm16(wav_chunk)
                         if pcm:
+                            self._stream_warmed = True
                             yield pcm
                         if cancel_event is not None and cancel_event.is_set():
                             return
@@ -613,6 +615,81 @@ class _ManagedVoxCpm2Runtime:
                 if cancel_event is not None and cancel_event.is_set():
                     return
                 yield frames
+
+    def warmup_reference(
+        self,
+        *,
+        prompt_audio_bytes: bytes | None = None,
+        prompt_audio_suffix: str = ".wav",
+        prompt_text: str | None = None,
+        inference_timesteps: int = 6,
+    ) -> dict[str, object]:
+        """Pre-build Prompt Cache and finish one-time streaming JIT warmup on the GPU thread."""
+        import time
+
+        started = time.perf_counter()
+        if not self.ready or self.model is None:
+            if self.error:
+                raise RuntimeError(f"VoxCPM2 模型加载失败：{self.error}")
+            raise RuntimeError("VoxCPM2 模型仍在预热中，请稍候。")
+
+        cleaned_prompt_text = (prompt_text or "").strip()
+        has_audio = bool(prompt_audio_bytes)
+        is_ultimate = bool(has_audio and cleaned_prompt_text)
+        audio_sha256 = hashlib.sha256(prompt_audio_bytes).hexdigest() if prompt_audio_bytes else ""
+        cache_key = (audio_sha256, cleaned_prompt_text if is_ultimate else "", is_ultimate)
+
+        if self._stream_warmed and (not has_audio or cache_key in self._prompt_cache):
+            return {
+                "warmed": True,
+                "cached": True,
+                "stream_warmed": True,
+                "elapsed_ms": round((time.perf_counter() - started) * 1000.0, 1),
+            }
+
+        if self._stream_warmed and has_audio and self._can_use_prompt_cache_streaming(denoise=False):
+            with self._infer_lock:
+                self._get_or_build_prompt_cache(
+                    audio_sha256=audio_sha256,
+                    prompt_audio_bytes=prompt_audio_bytes,
+                    prompt_audio_suffix=prompt_audio_suffix,
+                    prompt_audio_path=None,
+                    cleaned_prompt_text=cleaned_prompt_text,
+                    is_ultimate_clone=is_ultimate,
+                )
+            return {
+                "warmed": True,
+                "cached": False,
+                "stream_warmed": True,
+                "elapsed_ms": round((time.perf_counter() - started) * 1000.0, 1),
+            }
+
+        cancel_ev = threading.Event()
+        stream = self.stream_pcm16(
+            text="你好",
+            prompt_audio_bytes=prompt_audio_bytes,
+            prompt_audio_suffix=prompt_audio_suffix,
+            prompt_text=cleaned_prompt_text or None,
+            cfg_value=2.0,
+            inference_timesteps=max(4, min(15, int(inference_timesteps))),
+            normalize=True,
+            denoise=False,
+            cancel_event=cancel_ev,
+        )
+        try:
+            for _chunk in stream:
+                cancel_ev.set()
+                break
+        finally:
+            close = getattr(stream, "close", None)
+            if callable(close):
+                close()
+        return {
+            "warmed": True,
+            "cached": False,
+            "stream_warmed": self._stream_warmed,
+            "elapsed_ms": round((time.perf_counter() - started) * 1000.0, 1),
+        }
 
 
 def create_server_app(runtime: _ManagedVoxCpm2Runtime) -> FastAPI:
@@ -692,6 +769,38 @@ def create_server_app(runtime: _ManagedVoxCpm2Runtime) -> FastAPI:
     @app.post("/tts/cancel/{request_id}")
     async def cancel_tts(request_id: str) -> dict:
         return {"cancelled": runtime.cancel_request(request_id), "request_id": request_id}
+
+    @app.post("/tts/warmup")
+    async def warmup_tts(
+        prompt_text: str | None = Form(default=None),
+        inference_timesteps: int = Form(default=6),
+        prompt_audio: UploadFile | None = File(default=None),
+    ) -> dict:
+        try:
+            raw_audio: bytes | None = None
+            audio_suffix = ".wav"
+            if prompt_audio is not None:
+                audio_suffix = Path(prompt_audio.filename or "prompt.wav").suffix or ".wav"
+                raw = await prompt_audio.read()
+                if raw:
+                    raw_audio = raw
+            loop = asyncio.get_running_loop()
+            return await loop.run_in_executor(
+                runtime._gpu_executor,
+                lambda: runtime.warmup_reference(
+                    prompt_audio_bytes=raw_audio,
+                    prompt_audio_suffix=audio_suffix,
+                    prompt_text=prompt_text,
+                    inference_timesteps=inference_timesteps,
+                ),
+            )
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"VoxCPM2 音色预热失败：{exc}") from exc
+        finally:
+            if prompt_audio is not None:
+                await prompt_audio.close()
 
     @app.post("/tts/stream")
     async def synthesize_tts_stream(

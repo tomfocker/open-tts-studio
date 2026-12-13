@@ -483,6 +483,165 @@ def test_truncate_interrupted_text_never_commits_full_reply_after_single_early_c
     assert realtime._truncate_interrupted_text(long_reply, played_ms=9800, total_audio_ms=10000, tts_finished=True) == long_reply
 
 
+def test_breeze_and_voxcpm2_tts_warmup_endpoints_cache_reference(tmp_path):
+    from tools import breeze_tts2_server, voxcpm2_server
+
+    # 1) Breeze /tts/warmup populates _codec_warmed and _ref_code_cache, 2nd call hits cache.
+    stream_calls = 0
+
+    class FakeBreezeStreamRuntime:
+        sample_rate = 24_000
+
+        def iter_audio_chunks(self, inputs, request_id=None):
+            nonlocal stream_calls
+            stream_calls += 1
+            for _ in range(3):
+                yield SimpleNamespace(audio=np.full(1200, 0.1, dtype=np.float32))
+
+    breeze_rt = breeze_tts2_server.BreezeTts2Runtime(tmp_path, fast_mode="eager")
+    breeze_rt._loaded = (object(), object(), object(), FakeBreezeStreamRuntime(), object())
+    breeze_rt._sample_rate = 24_000
+
+    class FakeTemplates:
+        @staticmethod
+        def select_template_name(_req):
+            return "ref"
+
+        @staticmethod
+        def get_template(_name):
+            return "tpl"
+
+        @staticmethod
+        def prepare_inputs(_tok, audio_tokenizer, _mod, reqs, _tpl, **_kw):
+            encode_fn = getattr(FakeTemplates, "_encode_prompt_audio", None)
+            if callable(encode_fn) and reqs[0].get("ref_audio_path"):
+                encode_fn(audio_tokenizer, reqs[0]["ref_audio_path"])
+            return {"req": reqs[0]}
+
+        @staticmethod
+        def _encode_prompt_audio(_audio_tokenizer, _path):
+            return [1, 2, 3]
+
+    import sys
+
+    prev_tpl = sys.modules.get("breeze_infer.templates")
+    sys.modules["breeze_infer.templates"] = FakeTemplates  # type: ignore[assignment]
+    try:
+        app = breeze_tts2_server.create_server_app(breeze_rt)
+        app.router.lifespan_context = lambda _a: _null_async_cm()  # type: ignore[assignment]
+        with TestClient(app) as client:
+            r1 = client.post(
+                "/tts/warmup",
+                data={"ref_text": "你好参考"},
+                files={"ref_audio": ("ref.wav", b"RIFFfakewavbytes", "audio/wav")},
+            )
+            assert r1.status_code == 200
+            assert r1.json()["warmed"] is True
+            assert r1.json()["cached"] is False
+            assert stream_calls == 1
+
+            r2 = client.post(
+                "/tts/warmup",
+                data={"ref_text": "你好参考"},
+                files={"ref_audio": ("ref.wav", b"RIFFfakewavbytes", "audio/wav")},
+            )
+            assert r2.status_code == 200
+            assert r2.json()["warmed"] is True
+            assert r2.json()["cached"] is True
+            assert stream_calls == 1
+    finally:
+        if prev_tpl is None:
+            sys.modules.pop("breeze_infer.templates", None)
+        else:
+            sys.modules["breeze_infer.templates"] = prev_tpl
+
+    # 2) VoxCPM2 /tts/warmup populates _stream_warmed and _prompt_cache, 2nd call hits cache.
+    vox_cache_builds = 0
+
+    class FakeVoxTtsModel:
+        sample_rate = 48_000
+
+        def build_prompt_cache(self, **_kw):
+            nonlocal vox_cache_builds
+            vox_cache_builds += 1
+            return {"tokens": [7, 8]}
+
+        def generate_with_prompt_cache(self, **_kw):
+            return (np.zeros(480, dtype=np.float32), None, None)
+
+        def generate_with_prompt_cache_streaming(self, **_kw):
+            for _ in range(3):
+                yield (np.full(1200, 0.1, dtype=np.float32), None, None)
+
+    vox_rt = voxcpm2_server._ManagedVoxCpm2Runtime(str(tmp_path), device="cpu", optimize=False)
+    vox_rt.model = SimpleNamespace(tts_model=FakeVoxTtsModel(), denoiser=None)
+    vox_rt.ready = True
+    vox_rt.sample_rate = 48_000
+
+    vox_app = voxcpm2_server.create_server_app(vox_rt)
+    vox_app.router.lifespan_context = lambda _a: _null_async_cm()  # type: ignore[assignment]
+    with TestClient(vox_app) as client:
+        vr1 = client.post(
+            "/tts/warmup",
+            data={"prompt_text": "参考文本", "inference_timesteps": "6"},
+            files={"prompt_audio": ("ref.wav", b"RIFFvoxwavbytes", "audio/wav")},
+        )
+        assert vr1.status_code == 200
+        assert vr1.json()["warmed"] is True
+        assert vr1.json()["cached"] is False
+        assert vox_cache_builds == 1
+
+        vr2 = client.post(
+            "/tts/warmup",
+            data={"prompt_text": "参考文本", "inference_timesteps": "6"},
+            files={"prompt_audio": ("ref.wav", b"RIFFvoxwavbytes", "audio/wav")},
+        )
+        assert vr2.status_code == 200
+        assert vr2.json()["warmed"] is True
+        assert vr2.json()["cached"] is True
+        assert vox_cache_builds == 1
+
+
+class _null_async_cm:
+    async def __aenter__(self):
+        return None
+
+    async def __aexit__(self, *_args):
+        return False
+
+
+def test_realtime_vad_threshold_live_update_and_llm_test_validation(monkeypatch):
+    monkeypatch.setattr(realtime, "_is_engine_ready", lambda _s, _m: (True, None))
+
+    fake_vad = SimpleNamespace(
+        config=VADConfig(threshold=0.5, min_silence_ms=550),
+        turn_detector=None,
+        speaking=False,
+        generating=False,
+        reset=lambda: None,
+    )
+    monkeypatch.setattr(realtime, "_create_vad_session", lambda **_kw: fake_vad)
+
+    with TestClient(create_app()) as client:
+        bad_llm = client.post("/v1/realtime/llm/test", json={"llm_base_url": "http://127.0.0.1:11434/v1", "llm_model": ""})
+        assert bad_llm.status_code == 400
+
+        with client.websocket_connect("/v1/realtime") as ws:
+            assert ws.receive_json()["type"] == "server.ready"
+            ws.send_json({
+                "type": "session.configure",
+                "llm_base_url": "http://127.0.0.1:11434/v1",
+                "llm_model": "qwen3:4b",
+                "tts_enabled": False,
+                "tts_engine": "breeze_tts2",
+                "vad_threshold": 0.72,
+            })
+            ready = ws.receive_json()
+            assert ready["type"] == "session.ready"
+            assert ready["vad_threshold"] == pytest.approx(0.72)
+            assert fake_vad.config.threshold == pytest.approx(0.72)
+
+
 def test_realtime_asr_pinned_to_sensevoice_even_when_global_asr_is_qwen3(monkeypatch):
     calls: list[str] = []
 

@@ -48,6 +48,7 @@ from tts_api.adapters.realtime_tts import (
     RealtimeTtsUnavailable,
     stream_breeze_tts2_pcm16,
     stream_voxcpm2_pcm16,
+    warmup_realtime_voice_sync,
 )
 from tts_api.adapters.sensevoice import SenseVoiceTranscriber
 from tts_api.adapters.voxcpm2 import (
@@ -103,6 +104,12 @@ PCM_CHUNK_FRAMES = 2_048
 MAX_PENDING_TURNS = 3
 MAX_QUEUED_TTS_SEGMENTS = 6
 DEFAULT_SILENCE_MS = 550
+DEFAULT_VAD_THRESHOLD = 0.5
+SMART_TURN_MODEL_FILENAME = "smart-turn-v3.2-cpu.onnx"
+SMART_TURN_DOWNLOAD_URLS = (
+    "https://hf-mirror.com/pipecat-ai/smart-turn-v3/resolve/main/smart-turn-v3.2-cpu.onnx",
+    "https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/main/smart-turn-v3.2-cpu.onnx",
+)
 # Legacy seam filter constants kept for backward compatibility & unit tests.
 SEAM_LEADING_LOOKAHEAD_SECONDS = 0.14
 SEAM_MAX_LEADING_SILENCE_SECONDS = 0.12
@@ -341,6 +348,12 @@ def prewarm_realtime_runtime_worker(payload: dict | None = Body(default=None)) -
             }
         return prewarm_realtime_asr(settings, prefer_cpu=(asr_device != "gpu"))
 
+    raw_voice_id = (payload or {}).get("voice_id") if isinstance(payload, dict) else None
+    voice_id = str(raw_voice_id).strip() if raw_voice_id else None
+    vox_steps_raw = (payload or {}).get("voxcpm_steps") if isinstance(payload, dict) else None
+    vox_steps = max(4, min(15, int(vox_steps_raw))) if isinstance(vox_steps_raw, (int, float)) else REALTIME_VOXCPM2_DEFAULT_STEPS
+    voice_warmup: dict[str, object] | None = None
+
     try:
         with local_gpu_generation_lock:
             release_conflicting_runtimes(resolved_engine, settings, preserve_realtime_pair=True)
@@ -352,6 +365,18 @@ def prewarm_realtime_runtime_worker(payload: dict | None = Body(default=None)) -
                 vox_mgr = get_voxcpm2_service_manager(settings)
                 vox_mgr.ensure_started()
                 worker_status = get_voxcpm2_status(settings, probe_timeout_seconds=1.0)
+            if voice_id is not None:
+                try:
+                    ref_audio, ref_text = _resolve_realtime_voice(settings, voice_id, tts_engine=resolved_engine)
+                    voice_warmup = warmup_realtime_voice_sync(
+                        settings,
+                        engine=resolved_engine,
+                        reference_audio=ref_audio,
+                        reference_text=ref_text,
+                        inference_steps=vox_steps,
+                    )
+                except Exception:
+                    voice_warmup = {"warmed": False, "reason": "voice_unavailable"}
             asr_result = _prewarm_asr_cpu_safe()
             smart_turn = _get_smart_turn_detector(settings)
     except Exception as exc:
@@ -363,11 +388,182 @@ def prewarm_realtime_runtime_worker(payload: dict | None = Body(default=None)) -
         "ready": True,
         "engine": resolved_engine,
         "worker": worker_status,
+        "voice_warmup": voice_warmup,
         "asr": asr_result,
         "smart_turn": {
             "available": smart_turn is not None,
             "model": smart_turn.model_path.name if smart_turn is not None else None,
         },
+    }
+
+
+@router.post("/v1/realtime/runtime/warmup-voice")
+def warmup_realtime_voice_endpoint(payload: dict | None = Body(default=None)) -> dict:
+    """Warm up the reference audio cache and first-call streaming kernels for the chosen voice."""
+    settings = resolve_runtime_settings(get_settings())
+    requested_engine = (payload or {}).get("engine") if isinstance(payload, dict) else None
+    resolved_engine = _resolve_preferred_tts_engine(
+        settings,
+        str(requested_engine) if requested_engine else get_reserved_realtime_tts_engine(),
+    )
+    if resolved_engine not in {"breeze_tts2", "voxcpm2"}:
+        return {"warmed": False, "engine": resolved_engine, "reason": "unsupported_engine"}
+    raw_voice_id = (payload or {}).get("voice_id") if isinstance(payload, dict) else None
+    voice_id = str(raw_voice_id).strip() if raw_voice_id else None
+    vox_steps_raw = (payload or {}).get("voxcpm_steps") if isinstance(payload, dict) else None
+    vox_steps = max(4, min(15, int(vox_steps_raw))) if isinstance(vox_steps_raw, (int, float)) else REALTIME_VOXCPM2_DEFAULT_STEPS
+
+    ref_audio: str | None = None
+    ref_text: str | None = None
+    if voice_id:
+        try:
+            ref_audio, ref_text = _resolve_realtime_voice(settings, voice_id, tts_engine=resolved_engine)
+        except Exception as exc:
+            return {"warmed": False, "engine": resolved_engine, "reason": str(exc)}
+
+    if not local_gpu_generation_lock.acquire(blocking=True, timeout=1.5):
+        return {"warmed": False, "engine": resolved_engine, "reason": "gpu_busy"}
+    try:
+        result = warmup_realtime_voice_sync(
+            settings,
+            engine=resolved_engine,
+            reference_audio=ref_audio,
+            reference_text=ref_text,
+            inference_steps=vox_steps,
+        )
+        return {"engine": resolved_engine, "voice_id": voice_id, **result}
+    finally:
+        local_gpu_generation_lock.release()
+
+
+def _resolve_smart_turn_install_dir(settings: Settings) -> Path:
+    if os.environ.get("OPEN_TTS_MODEL_STORE_ROOT", "").strip():
+        return MODEL_STORE_ROOT / "realtime"
+    return settings.storage_root / "models" / "realtime"
+
+
+@router.post("/v1/realtime/smart-turn/download")
+def download_smart_turn_model() -> dict:
+    """Download the 8 MB int8 CPU Pipecat Smart Turn v3.2 ONNX model (BSD-2-Clause)."""
+    settings = resolve_runtime_settings(get_settings())
+    existing = resolve_smart_turn_model_path(settings)
+    if existing is not None:
+        detector = _get_smart_turn_detector(settings)
+        return {
+            "available": detector is not None,
+            "downloaded": False,
+            "model": existing.name,
+            "size_bytes": existing.stat().st_size,
+        }
+
+    target_dir = _resolve_smart_turn_install_dir(settings)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    dest = target_dir / SMART_TURN_MODEL_FILENAME
+    tmp = dest.with_suffix(".onnx.part")
+    last_error: str | None = None
+
+    for url in SMART_TURN_DOWNLOAD_URLS:
+        try:
+            total = 0
+            with httpx.Client(
+                follow_redirects=True,
+                timeout=httpx.Timeout(connect=15.0, read=60.0, write=15.0, pool=15.0),
+            ) as client:
+                with client.stream("GET", url) as response:
+                    response.raise_for_status()
+                    with tmp.open("wb") as handle:
+                        for chunk in response.iter_bytes(65_536):
+                            handle.write(chunk)
+                            total += len(chunk)
+            if total < 1_000_000:
+                raise RuntimeError(f"下载文件不完整（仅 {total} 字节）。")
+            tmp.replace(dest)
+            detector = SmartTurnDetector(dest)
+            _smart_turn_cache[str(dest.resolve())] = detector
+            return {
+                "available": True,
+                "downloaded": True,
+                "model": dest.name,
+                "size_bytes": total,
+            }
+        except Exception as exc:
+            last_error = str(exc)
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)
+
+    raise HTTPException(
+        status_code=502,
+        detail=f"无法下载 Smart Turn v3 模型（约 8 MB）：{last_error or '网络不可达'}",
+    )
+
+
+@router.post("/v1/realtime/llm/test")
+async def test_realtime_llm(payload: dict = Body(...)) -> dict:
+    """Quick connectivity & first-token latency (TTFT) probe for the configured LLM."""
+    try:
+        base_url = _normalise_llm_endpoint(payload.get("llm_base_url"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    model = str(payload.get("llm_model") or "").strip()
+    api_key = str(payload.get("llm_api_key") or "")
+    if not base_url or not model:
+        raise HTTPException(status_code=400, detail="请先填写 LLM 地址和模型名。")
+
+    endpoint = f"{base_url}/chat/completions"
+    headers = {"Accept": "text/event-stream"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    body = {
+        "model": model,
+        "messages": [{"role": "user", "content": "hi"}],
+        "stream": True,
+        "max_tokens": 8,
+        "temperature": 0.1,
+    }
+    started = perf_counter()
+    ttft_ms: float | None = None
+    client = _get_llm_async_client()
+    try:
+        async with client.stream(
+            "POST",
+            endpoint,
+            json=body,
+            headers=headers,
+            timeout=httpx.Timeout(connect=10.0, read=25.0, write=10.0, pool=10.0),
+        ) as response:
+            if response.status_code >= 400:
+                detail = (await response.aread()).decode("utf-8", errors="replace").strip()[:300]
+                raise HTTPException(
+                    status_code=502,
+                    detail=f"LLM 返回 HTTP {response.status_code}{': ' + detail if detail else ''}",
+                )
+            async for line in response.aiter_lines():
+                if not line:
+                    continue
+                value = line[5:].strip() if line.startswith("data:") else line.strip()
+                if value == "[DONE]":
+                    break
+                try:
+                    item = json.loads(value)
+                except json.JSONDecodeError:
+                    continue
+                choices = item.get("choices") if isinstance(item, dict) else None
+                if isinstance(choices, list) and choices:
+                    delta = choices[0].get("delta") if isinstance(choices[0], dict) else None
+                    if isinstance(delta, dict) and (delta.get("content") or delta.get("reasoning_content")):
+                        ttft_ms = round((perf_counter() - started) * 1000.0, 1)
+                        break
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"LLM 连接失败：{exc}") from exc
+
+    elapsed_ms = round((perf_counter() - started) * 1000.0, 1)
+    return {
+        "ok": True,
+        "model": model,
+        "ttft_ms": ttft_ms if ttft_ms is not None else elapsed_ms,
+        "elapsed_ms": elapsed_ms,
     }
 
 
@@ -404,6 +600,7 @@ class RealtimeOptions:
     asr_backend: str = "auto"
     smart_turn_enabled: bool = True
     silence_ms: int = DEFAULT_SILENCE_MS
+    vad_threshold: float = DEFAULT_VAD_THRESHOLD
 
 
 @dataclass
@@ -456,12 +653,16 @@ def _create_vad_session(
     *,
     silence_ms: int = DEFAULT_SILENCE_MS,
     smart_turn_enabled: bool = True,
+    vad_threshold: float = DEFAULT_VAD_THRESHOLD,
 ) -> WhisperaRealtimeSession:
     settings = get_settings()
     turn_detector = _get_smart_turn_detector(settings) if smart_turn_enabled else None
     return WhisperaRealtimeSession(
         str(_resolve_vad_model_path(settings)),
-        VADConfig(min_silence_ms=max(250, min(2000, int(silence_ms)))),
+        VADConfig(
+            threshold=max(0.2, min(0.85, float(vad_threshold))),
+            min_silence_ms=max(250, min(2000, int(silence_ms))),
+        ),
         turn_detector=turn_detector,
     )
 
@@ -1576,12 +1777,24 @@ async def realtime_websocket(websocket: WebSocket) -> None:
                         conversation.options.voxcpm_steps = max(4, min(15, int(payload["voxcpm_steps"])))
                     if "asr_language" in payload and payload.get("asr_language"):
                         conversation.options.asr_language = str(payload.get("asr_language")).strip() or "auto"
+                    if "vad_threshold" in payload and payload.get("vad_threshold") is not None:
+                        vad_threshold = max(0.2, min(0.85, float(payload["vad_threshold"])))
+                        conversation.options.vad_threshold = vad_threshold
+                        if conversation.vad is not None:
+                            conversation.vad.config.threshold = vad_threshold
                     if "smart_turn_enabled" in payload or "silence_ms" in payload:
                         smart_turn_enabled = bool(payload.get("smart_turn_enabled", conversation.options.smart_turn_enabled))
                         silence_ms = max(250, min(2000, int(payload.get("silence_ms", conversation.options.silence_ms))))
+                        needs_smart_turn_attach = (
+                            smart_turn_enabled
+                            and conversation.vad is not None
+                            and conversation.vad.turn_detector is None
+                            and resolve_smart_turn_model_path(resolve_runtime_settings(get_settings())) is not None
+                        )
                         if (
                             smart_turn_enabled != conversation.options.smart_turn_enabled
                             or silence_ms != conversation.options.silence_ms
+                            or needs_smart_turn_attach
                         ):
                             conversation.options.smart_turn_enabled = smart_turn_enabled
                             conversation.options.silence_ms = silence_ms
@@ -1590,6 +1803,7 @@ async def realtime_websocket(websocket: WebSocket) -> None:
                                     conversation.vad = _create_vad_session(
                                         silence_ms=silence_ms,
                                         smart_turn_enabled=smart_turn_enabled,
+                                        vad_threshold=conversation.options.vad_threshold,
                                     )
                     if not conversation.options.llm_model:
                         raise ValueError("请填写 LLM 模型名。")
@@ -1611,6 +1825,7 @@ async def realtime_websocket(websocket: WebSocket) -> None:
                     voxcpm_steps=conversation.options.voxcpm_steps,
                     asr_backend=asr_caps.backend,
                     turn_detector="smart-turn-v3" if (conversation.vad and conversation.vad.turn_detector) else "silero-silence",
+                    vad_threshold=conversation.options.vad_threshold,
                     api_key_persisted=False,
                 )
                 continue

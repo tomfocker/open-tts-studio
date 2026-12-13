@@ -4,11 +4,14 @@ import {
   Bot,
   CircleAlert,
   Cpu,
+  Download,
+  Gauge,
   KeyRound,
   Loader2,
   Mic,
   MicOff,
   Radio,
+  RefreshCw,
   Send,
   ShieldCheck,
   Sparkles,
@@ -17,13 +20,17 @@ import {
   UserRound,
   Volume2,
   Wifi,
-  WifiOff
+  WifiOff,
+  Zap
 } from "lucide-react";
 
 import {
+  downloadRealtimeSmartTurn,
   fetchRealtimeCapabilities,
   fetchVoices,
   getApiBase,
+  testRealtimeLlm,
+  warmupRealtimeVoice,
   type RealtimeCapabilities,
   type RealtimeEngineId
 } from "./api";
@@ -173,7 +180,23 @@ export function RealtimeWorkspace({
   const [micMode, setMicMode] = useState<MicMode>(() => (
     window.localStorage.getItem("opentts-realtime-mic-mode") === "ptt" ? "ptt" : "vad"
   ));
+  const [vadThreshold, setVadThreshold] = useState<number>(() => {
+    const raw = Number(window.localStorage.getItem("opentts-realtime-vad-threshold"));
+    return Number.isFinite(raw) && raw >= 0.25 && raw <= 0.85 ? raw : 0.5;
+  });
+  const [micDevices, setMicDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedMicId, setSelectedMicId] = useState<string>(() => (
+    window.localStorage.getItem("opentts-realtime-mic-device") || ""
+  ));
+  const [micLevel, setMicLevel] = useState<number>(0);
   const [pttHolding, setPttHolding] = useState(false);
+  const [voiceWarmupState, setVoiceWarmupState] = useState<"idle" | "warming" | "ready" | "error">("idle");
+  const [voiceWarmupNote, setVoiceWarmupNote] = useState("");
+  const [smartTurnDownloading, setSmartTurnDownloading] = useState(false);
+  const [llmTestState, setLlmTestState] = useState<{ status: "idle" | "testing" | "ok" | "error"; note: string }>({
+    status: "idle",
+    note: ""
+  });
   const [allVoices, setAllVoices] = useState<VoiceInfo[]>([]);
   const [voiceId, setVoiceId] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -199,6 +222,9 @@ export function RealtimeWorkspace({
   const captureNodeRef = useRef<AudioWorkletNode | null>(null);
   const captureWorkletUrlRef = useRef<string | null>(null);
   const capturePcmRef = useRef(new Int16Array(0));
+  const micLevelTickRef = useRef(0);
+  const micLevelSmoothRef = useRef(0);
+  const selectedMicIdRef = useRef(selectedMicId);
   const pttHoldingRef = useRef(false);
   const micModeRef = useRef<MicMode>(micMode);
   const playerRef = useRef<RealtimeAecAudioPlayer | null>(null);
@@ -222,6 +248,39 @@ export function RealtimeWorkspace({
   useEffect(() => {
     window.localStorage.setItem("opentts-realtime-vox-steps", String(voxcpmSteps));
   }, [voxcpmSteps]);
+
+  useEffect(() => {
+    window.localStorage.setItem("opentts-realtime-vad-threshold", vadThreshold.toFixed(2));
+  }, [vadThreshold]);
+
+  useEffect(() => {
+    selectedMicIdRef.current = selectedMicId;
+    window.localStorage.setItem("opentts-realtime-mic-device", selectedMicId);
+  }, [selectedMicId]);
+
+  const refreshMicDevices = useCallback(async () => {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const list = await navigator.mediaDevices.enumerateDevices();
+      const inputs = list.filter((device) => device.kind === "audioinput");
+      setMicDevices(inputs);
+      setSelectedMicId((current) => {
+        if (!current) return "";
+        return inputs.some((device) => device.deviceId === current) ? current : "";
+      });
+    } catch {
+      // Permission not yet granted or environment does not expose device list.
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshMicDevices();
+    const media = navigator.mediaDevices;
+    if (!media?.addEventListener) return;
+    const onChange = () => void refreshMicDevices();
+    media.addEventListener("devicechange", onChange);
+    return () => media.removeEventListener("devicechange", onChange);
+  }, [refreshMicDevices]);
 
   useEffect(() => {
     setActiveServerEngine(resolvedEngine);
@@ -393,8 +452,9 @@ export function RealtimeWorkspace({
     tts_backend: ttsBackend,
     voxcpm_steps: voxcpmSteps,
     asr_language: "auto",
-    smart_turn_enabled: true
-  }), [llmApiKey, llmBaseUrl, llmModel, preferredEngine, systemPrompt, ttsBackend, ttsEnabled, voiceId, voxcpmSteps]);
+    smart_turn_enabled: true,
+    vad_threshold: vadThreshold
+  }), [llmApiKey, llmBaseUrl, llmModel, preferredEngine, systemPrompt, ttsBackend, ttsEnabled, vadThreshold, voiceId, voxcpmSteps]);
 
   const configureOpenSession = useCallback(() => {
     const socket = socketRef.current;
@@ -690,16 +750,14 @@ export function RealtimeWorkspace({
     captureContextRef.current = null;
     if (context && context.state !== "closed") await context.close();
     capturePcmRef.current = new Int16Array(0);
+    micLevelSmoothRef.current = 0;
+    setMicLevel(0);
     setMicrophoneActive(false);
     setVadSpeaking(false);
     setPartialTranscript("");
   }, []);
 
-  const startMicrophone = useCallback(async () => {
-    if (microphoneActive) {
-      await stopMicrophone();
-      return;
-    }
+  const openMicrophoneStream = useCallback(async (overrideDeviceId?: string) => {
     void activatePlayback().catch(() => {
       setPlaybackError("无法激活系统音频输出；请检查应用音量和默认播放设备。");
     });
@@ -710,10 +768,19 @@ export function RealtimeWorkspace({
       return;
     }
     try {
+      const wantedId = overrideDeviceId !== undefined ? overrideDeviceId : selectedMicIdRef.current;
+      const audioConstraints: MediaTrackConstraints = {
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        ...(wantedId ? { deviceId: { ideal: wantedId } } : {})
+      };
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        audio: audioConstraints,
         video: false
       });
+      void refreshMicDevices();
       const context = new AudioContext();
       const workletUrl = createCaptureWorkletUrl();
       await context.audioWorklet.addModule(workletUrl);
@@ -724,10 +791,26 @@ export function RealtimeWorkspace({
         channelCount: 1
       });
       node.port.onmessage = (event: MessageEvent<Float32Array>) => {
+        const samples = event.data;
+        if (samples && samples.length) {
+          let sumSq = 0;
+          for (let i = 0; i < samples.length; i += 1) {
+            sumSq += samples[i] * samples[i];
+          }
+          const rms = Math.sqrt(sumSq / samples.length);
+          const db = 20 * Math.log10(Math.max(rms, 1e-5));
+          const normalized = Math.max(0, Math.min(100, ((db + 58) / 48) * 100));
+          micLevelSmoothRef.current = micLevelSmoothRef.current * 0.65 + normalized * 0.35;
+          const now = performance.now();
+          if (now - micLevelTickRef.current >= 55) {
+            micLevelTickRef.current = now;
+            setMicLevel(Math.round(micLevelSmoothRef.current));
+          }
+        }
         const socket = socketRef.current;
         if (socket?.readyState !== WebSocket.OPEN) return;
         if (micModeRef.current === "ptt" && !pttHoldingRef.current) return;
-        const converted = new Int16Array(downsamplePcm16AntiAliased(event.data, context.sampleRate));
+        const converted = new Int16Array(downsamplePcm16AntiAliased(samples, context.sampleRate));
         if (!converted.length) return;
         const pending = capturePcmRef.current;
         const combined = new Int16Array(pending.length + converted.length);
@@ -754,7 +837,102 @@ export function RealtimeWorkspace({
       await stopMicrophone();
       setStatusText(error instanceof Error ? `无法启用麦克风：${error.message}` : "无法启用麦克风，请检查系统权限。");
     }
-  }, [activatePlayback, connect, microphoneActive, stopMicrophone]);
+  }, [activatePlayback, connect, refreshMicDevices, stopMicrophone]);
+
+  const startMicrophone = useCallback(async () => {
+    if (microphoneActive) {
+      await stopMicrophone();
+      return;
+    }
+    await openMicrophoneStream();
+  }, [microphoneActive, openMicrophoneStream, stopMicrophone]);
+
+  const handleSelectMicDevice = useCallback(async (nextId: string) => {
+    setSelectedMicId(nextId);
+    selectedMicIdRef.current = nextId;
+    if (microphoneActive) {
+      await stopMicrophone();
+      await openMicrophoneStream(nextId);
+    }
+  }, [microphoneActive, openMicrophoneStream, stopMicrophone]);
+
+  const handleDownloadSmartTurn = useCallback(async () => {
+    if (smartTurnDownloading) return;
+    setSmartTurnDownloading(true);
+    setStatusText("正在下载 Pipecat Smart Turn v3 语义停顿模型（约 8 MB）…");
+    try {
+      const result = await downloadRealtimeSmartTurn();
+      const refreshed = await fetchRealtimeCapabilities().catch(() => null);
+      if (refreshed) setCapabilities(refreshed);
+      if (result.available) {
+        setServerTurnDetector("smart-turn-v3");
+        configureOpenSession();
+        setStatusText("Smart Turn v3 已就绪（约 250ms 快速确认停顿，思考停顿不抢话）。");
+      }
+    } catch (error) {
+      setStatusText(error instanceof Error ? error.message : "下载 Smart Turn v3 模型失败。");
+    } finally {
+      setSmartTurnDownloading(false);
+    }
+  }, [configureOpenSession, smartTurnDownloading]);
+
+  const handleTestLlm = useCallback(async () => {
+    if (!llmBaseUrl.trim() || !llmModel.trim()) {
+      setLlmTestState({ status: "error", note: "请先填写 LLM 地址和模型名" });
+      return;
+    }
+    setLlmTestState({ status: "testing", note: "正在测速…" });
+    try {
+      const res = await testRealtimeLlm({ llmBaseUrl, llmModel, llmApiKey });
+      setLlmTestState({ status: "ok", note: `连通 · 首字 ${Math.round(res.ttft_ms)}ms` });
+    } catch (error) {
+      setLlmTestState({
+        status: "error",
+        note: error instanceof Error ? error.message : "LLM 连接失败"
+      });
+    }
+  }, [llmApiKey, llmBaseUrl, llmModel]);
+
+  useEffect(() => {
+    if (!ttsEnabled || runtimeState !== "ready") {
+      setVoiceWarmupState("idle");
+      setVoiceWarmupNote("");
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setVoiceWarmupState("warming");
+      setVoiceWarmupNote("正在预热音色缓存…");
+      void warmupRealtimeVoice({
+        engine: effectiveEngine,
+        voiceId: voiceId || null,
+        voxcpmSteps
+      })
+        .then((res) => {
+          if (cancelled) return;
+          if (res.warmed) {
+            setVoiceWarmupState("ready");
+            setVoiceWarmupNote(
+              res.cached
+                ? "音色热缓存命中（首句即播）"
+                : `音色已预热（${Math.round(res.elapsed_ms ?? 0)}ms）`
+            );
+          } else {
+            setVoiceWarmupState("idle");
+            setVoiceWarmupNote("");
+          }
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setVoiceWarmupState("error");
+          setVoiceWarmupNote("音色预热跳过（将在首句自动编码）");
+        });
+    }, 280);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [effectiveEngine, runtimeState, ttsEnabled, voiceId, voxcpmSteps]);
 
   const beginPttTalk = useCallback(() => {
     if (!microphoneActive || micModeRef.current !== "ptt" || pttHoldingRef.current) return;
@@ -937,7 +1115,15 @@ export function RealtimeWorkspace({
         )}
 
         <label className="realtimeField">
-          <span>回答音色</span>
+          <div className="realtimeFieldRow">
+            <span>回答音色</span>
+            {ttsEnabled && voiceWarmupState !== "idle" && (
+              <span className={`realtimeWarmupTag ${voiceWarmupState}`}>
+                {voiceWarmupState === "warming" ? <Loader2 className="spin" size={11} /> : <Zap size={11} />}
+                {voiceWarmupNote}
+              </span>
+            )}
+          </div>
           <select value={voiceId} onChange={(event) => setVoiceId(event.target.value)} disabled={!ttsEnabled}>
             <option value="">{effectiveEngine === "breeze_tts2" ? "Breeze 默认音色" : "VoxCPM2 默认音色"}</option>
             {compatibleVoices.map((voice) => <option key={voice.id} value={voice.id}>{voice.name}</option>)}
@@ -950,6 +1136,41 @@ export function RealtimeWorkspace({
             </small>
           )}
         </label>
+
+        <div className="realtimeField">
+          <div className="realtimeFieldRow">
+            <span><Mic size={13} /> 麦克风设备</span>
+            <button
+              type="button"
+              className="realtimeMiniLink"
+              onClick={() => void refreshMicDevices()}
+              title="刷新麦克风列表"
+            >
+              <RefreshCw size={11} /> 刷新
+            </button>
+          </div>
+          <select
+            value={selectedMicId}
+            onChange={(event) => void handleSelectMicDevice(event.target.value)}
+            aria-label="选择麦克风设备"
+          >
+            <option value="">系统默认麦克风</option>
+            {micDevices.map((device, index) => (
+              <option key={device.deviceId || `mic-${index}`} value={device.deviceId}>
+                {device.label || `麦克风设备 ${index + 1}`}
+              </option>
+            ))}
+          </select>
+          <div className="realtimeLevelMeterWrap" aria-label={`当前麦克风音量 ${micLevel}%`}>
+            <div className="realtimeLevelMeter">
+              <div
+                className={`realtimeLevelFill ${vadSpeaking ? "speaking" : ""} ${microphoneActive ? "active" : ""}`}
+                style={{ width: `${microphoneActive ? Math.max(2, micLevel) : 0}%` }}
+              />
+            </div>
+            <span className="realtimeLevelValue">{microphoneActive ? `${micLevel}%` : "未开麦"}</span>
+          </div>
+        </div>
 
         <div className="realtimeField">
           <span>拾音模式</span>
@@ -970,6 +1191,26 @@ export function RealtimeWorkspace({
             </button>
           </div>
         </div>
+
+        {micMode === "vad" && (
+          <label className="realtimeField">
+            <div className="realtimeFieldRow">
+              <span><Gauge size={13} /> VAD 触发灵敏度</span>
+              <span className="realtimeWarmupTag idle">
+                {vadThreshold.toFixed(2)} · {vadThreshold <= 0.4 ? "高灵敏" : vadThreshold >= 0.65 ? "抗噪防误触" : "均衡"}
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0.25}
+              max={0.85}
+              step={0.05}
+              value={vadThreshold}
+              onChange={(event) => setVadThreshold(Number(event.target.value))}
+            />
+            <small>数值越低越容易触发；环境吵或外放易误打断时请往右调高。</small>
+          </label>
+        )}
 
         <div className="realtimeField">
           <div className="realtimeFieldRow">
@@ -1005,10 +1246,24 @@ export function RealtimeWorkspace({
           )}
         </div>
 
-        <label className="realtimeField">
-          <span>全局 LLM 地址</span>
+        <div className="realtimeField">
+          <div className="realtimeFieldRow">
+            <span>全局 LLM 地址</span>
+            <button
+              type="button"
+              className="realtimeMiniLink"
+              onClick={() => void handleTestLlm()}
+              disabled={llmTestState.status === "testing"}
+            >
+              {llmTestState.status === "testing" ? <Loader2 className="spin" size={11} /> : <Zap size={11} />}
+              {llmTestState.status === "testing" ? "测速中…" : "测试连通"}
+            </button>
+          </div>
           <input value={llmBaseUrl} onChange={(event) => setLlmBaseUrl(event.target.value)} placeholder="http://127.0.0.1:11434/v1" />
-        </label>
+          {llmTestState.note && (
+            <small className={`realtimeLlmNote ${llmTestState.status}`}>{llmTestState.note}</small>
+          )}
+        </div>
         <label className="realtimeField">
           <span>全局 LLM 模型</span>
           <input value={llmModel} onChange={(event) => setLlmModel(event.target.value)} placeholder="例如 qwen3:4b / deepseek-chat" />
@@ -1096,7 +1351,20 @@ export function RealtimeWorkspace({
             <Cpu size={13} /> {runtimeStatusLabel}
           </span>
           <span><Mic size={13} /> {asrLabel}</span>
-          <span><Activity size={13} /> {turnDetectorLabel}</span>
+          {serverTurnDetector === "smart-turn-v3" ? (
+            <span className="active"><Activity size={13} /> {turnDetectorLabel}</span>
+          ) : (
+            <button
+              type="button"
+              className="realtimeDockAction"
+              onClick={() => void handleDownloadSmartTurn()}
+              disabled={smartTurnDownloading}
+              title="下载 8 MB 本地 ONNX 模型，启用语义停顿防抢话"
+            >
+              {smartTurnDownloading ? <Loader2 className="spin" size={12} /> : <Download size={12} />}
+              <span>{smartTurnDownloading ? "正在下载 Smart Turn v3…" : "启用 Smart Turn v3 (8MB)"}</span>
+            </button>
+          )}
           {aecActive && <span className="active"><ShieldCheck size={13} /> AEC3 回声消除</span>}
           {playbackError && <span className="error"><CircleAlert size={13} /> {playbackError}</span>}
         </div>

@@ -268,6 +268,102 @@
   box-shadow: 0 0 0 6px var(--accent-soft);
 }
 
+.realtimeLevelMeterWrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.realtimeLevelMeter {
+  flex: 1;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--surface-well);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.realtimeLevelFill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--text-muted);
+  transition: width 55ms linear, background-color 120ms ease;
+}
+
+.realtimeLevelFill.active {
+  background: var(--accent);
+}
+
+.realtimeLevelFill.speaking {
+  background: #1c9b5d;
+}
+
+.realtimeLevelValue {
+  flex-shrink: 0;
+  min-width: 38px;
+  text-align: right;
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.realtimeWarmupTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.realtimeWarmupTag.ready {
+  color: #1c9b5d;
+}
+
+.realtimeWarmupTag.warming {
+  color: var(--accent-dark);
+}
+
+.realtimeWarmupTag.error {
+  color: #cf6b1d;
+}
+
+.realtimeLlmNote.ok {
+  color: #1c9b5d;
+  font-weight: 600;
+}
+
+.realtimeLlmNote.error {
+  color: #c93b3b;
+  font-weight: 600;
+}
+
+.realtimeDockAction {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px dashed var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.realtimeDockAction:hover:not(:disabled) {
+  filter: brightness(0.97);
+}
+
+.realtimeDockAction:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
 .realtimeSwitch {
   display: flex;
   align-items: center;

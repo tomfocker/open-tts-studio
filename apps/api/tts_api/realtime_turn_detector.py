@@ -149,6 +149,7 @@ def resolve_smart_turn_model_path(settings: Settings | None = None) -> Path | No
 
     search_dirs: list[Path] = [MODEL_STORE_ROOT / "realtime"]
     if settings is not None:
+        search_dirs.append(settings.storage_root / "models" / "realtime")
         search_dirs.append(settings.workspace_root / "models" / "realtime")
 
     preferred_names = (

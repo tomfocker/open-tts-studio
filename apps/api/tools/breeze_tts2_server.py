@@ -146,6 +146,7 @@ class BreezeTts2Runtime:
         self._ref_code_cache: OrderedDict[str, object] = OrderedDict()
         self._ref_cache_hits = 0
         self._ref_cache_misses = 0
+        self._codec_warmed = False
         self._state_lock = Lock()
         self._infer_lock = Lock()
         self._cancel_lock = Lock()
@@ -554,6 +555,7 @@ class BreezeTts2Runtime:
                         pcm = self._audio_to_pcm16(chunk.audio)
                         if pcm:
                             emitted_any = True
+                            self._codec_warmed = True
                             yield pcm
                         if cancel_event is not None and cancel_event.is_set():
                             return
@@ -573,6 +575,94 @@ class BreezeTts2Runtime:
                 )
                 fallback_runtime = self._fallback_to_eager_runtime()
                 yield from _iter_once(fallback_runtime)
+
+    def warmup_reference(
+        self,
+        *,
+        ref_text: str | None = None,
+        reference_bytes: bytes | None = None,
+        reference_filename: str | None = None,
+    ) -> dict[str, object]:
+        """Pre-encode reference audio into the LRU cache and warm streaming codec kernels."""
+        import time
+
+        started = time.perf_counter()
+        with self._state_lock:
+            loaded = self._loaded
+            error = self._error
+        if loaded is None:
+            raise HTTPException(status_code=503, detail=error or "Breeze TTS 2 正在加载模型。")
+
+        cleaned_ref_text = (ref_text or "").strip() or None
+        has_ref = bool(reference_bytes and cleaned_ref_text)
+        ref_sha256 = hashlib.sha256(reference_bytes).hexdigest() if has_ref and reference_bytes else None
+        if self._codec_warmed and (not has_ref or (ref_sha256 is not None and ref_sha256 in self._ref_code_cache)):
+            return {
+                "warmed": True,
+                "cached": True,
+                "codec_warmed": True,
+                "elapsed_ms": round((time.perf_counter() - started) * 1000.0, 1),
+            }
+
+        if self._codec_warmed and has_ref and reference_bytes and cleaned_ref_text:
+            templates_mod = _import_submodule("breeze_infer.templates")
+            tokenizer, model, audio_tokenizer, _runtime, _soundfile = loaded
+            with self._infer_lock, tempfile.TemporaryDirectory(prefix="opentts-breeze-warm-") as directory:
+                ref_path = Path(directory) / f"reference{_safe_reference_suffix(reference_filename)}"
+                ref_path.write_bytes(reference_bytes)
+                req = {
+                    "id": f"warmup-{uuid4().hex[:8]}",
+                    "speaker": "S0",
+                    "text": "你好",
+                    "ref_text": cleaned_ref_text,
+                    "ref_audio_path": str(ref_path),
+                }
+                template = templates_mod.get_template(templates_mod.select_template_name(req))
+                with self._scoped_reference_code_cache(templates_mod, str(ref_path), ref_sha256):
+                    templates_mod.prepare_inputs(
+                        tokenizer,
+                        audio_tokenizer,
+                        model,
+                        [req],
+                        template,
+                        guidance_scale=1.0,
+                        guidance_scale_ref=None,
+                        guidance_scale_ins=None,
+                    )
+            return {
+                "warmed": True,
+                "cached": False,
+                "codec_warmed": True,
+                "elapsed_ms": round((time.perf_counter() - started) * 1000.0, 1),
+            }
+
+        # First-time streaming warmup: emit 1 chunk and stop immediately so both
+        # _ref_code_cache and streaming codec/SDPA kernels are ready before turn 1.
+        req = {"id": f"warmup-{uuid4().hex[:8]}", "speaker": "S0", "text": "你好"}
+        if has_ref and cleaned_ref_text:
+            req["ref_text"] = cleaned_ref_text
+        cancel_ev = Event()
+        stream = self.stream_pcm16(
+            req,
+            1.0,
+            reference_bytes if has_ref else None,
+            reference_filename if has_ref else None,
+            cancel_event=cancel_ev,
+        )
+        try:
+            for _chunk in stream:
+                cancel_ev.set()
+                break
+        finally:
+            close = getattr(stream, "close", None)
+            if callable(close):
+                close()
+        return {
+            "warmed": True,
+            "cached": False,
+            "codec_warmed": self._codec_warmed,
+            "elapsed_ms": round((time.perf_counter() - started) * 1000.0, 1),
+        }
 
 
 def create_server_app(runtime: BreezeTts2Runtime) -> FastAPI:
@@ -640,6 +730,38 @@ def create_server_app(runtime: BreezeTts2Runtime) -> FastAPI:
     @app.post("/tts/cancel/{request_id}")
     async def cancel_tts(request_id: str) -> dict:
         return {"cancelled": runtime.cancel_request(request_id), "request_id": request_id}
+
+    @app.post("/tts/warmup")
+    async def warmup_tts(
+        ref_text: str | None = Form(None),
+        ref_audio: UploadFile | None = File(None),
+    ) -> dict:
+        try:
+            cleaned_ref_text = (ref_text or "").strip() or None
+            ref_bytes: bytes | None = None
+            ref_name: str | None = None
+            if ref_audio is not None:
+                ref_bytes = await ref_audio.read()
+                ref_name = ref_audio.filename
+                if not ref_bytes:
+                    ref_bytes = None
+            loop = asyncio.get_running_loop()
+            return await loop.run_in_executor(
+                runtime._stream_executor,
+                lambda: runtime.warmup_reference(
+                    ref_text=cleaned_ref_text,
+                    reference_bytes=ref_bytes,
+                    reference_filename=ref_name,
+                ),
+            )
+        except HTTPException:
+            raise
+        except Exception as exc:
+            LOGGER.warning("Breeze TTS 2 音色预热失败：%s", exc)
+            raise HTTPException(status_code=500, detail=f"Breeze TTS 2 音色预热失败：{exc}") from exc
+        finally:
+            if ref_audio is not None:
+                await ref_audio.close()
 
     @app.post("/tts/stream")
     async def tts_stream(

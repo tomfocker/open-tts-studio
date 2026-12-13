@@ -270,3 +270,57 @@ async def stream_voxcpm2_pcm16(
         manager.finish_request()
         if owns_client:
             await active_client.aclose()
+
+
+def warmup_realtime_voice_sync(
+    settings: Settings,
+    *,
+    engine: str,
+    reference_audio: str | None = None,
+    reference_text: str | None = None,
+    inference_steps: int = REALTIME_VOXCPM2_DEFAULT_STEPS,
+) -> dict[str, object]:
+    """Synchronously warm up ref/prompt cache & first-call streaming kernels on a running worker."""
+    cleaned_ref_audio = (reference_audio or "").strip() or None
+    cleaned_ref_text = (reference_text or "").strip() or None
+    if engine == "breeze_tts2":
+        manager = get_breeze_tts2_service_manager(settings)
+        if not manager.is_ready(timeout_seconds=1.5):
+            return {"warmed": False, "reason": "worker_not_ready"}
+        data: dict[str, str] = {}
+        files: dict[str, tuple[str, bytes, str]] | None = None
+        if cleaned_ref_audio and cleaned_ref_text:
+            ref_path = Path(cleaned_ref_audio)
+            if ref_path.is_file():
+                data["ref_text"] = cleaned_ref_text
+                files = {"ref_audio": (ref_path.name, ref_path.read_bytes(), "application/octet-stream")}
+        url = f"{manager.api_base}/tts/warmup"
+    elif engine == "voxcpm2":
+        manager = get_voxcpm2_service_manager(settings)
+        if not manager.is_ready(timeout_seconds=1.5):
+            return {"warmed": False, "reason": "worker_not_ready"}
+        data = {"inference_timesteps": str(max(4, min(15, int(inference_steps))))}
+        files = None
+        if cleaned_ref_audio:
+            ref_path = Path(cleaned_ref_audio)
+            if ref_path.is_file():
+                files = {"prompt_audio": (ref_path.name, ref_path.read_bytes(), "application/octet-stream")}
+                if cleaned_ref_text:
+                    data["prompt_text"] = cleaned_ref_text
+        url = f"{manager.api_base}/tts/warmup"
+    else:
+        return {"warmed": False, "reason": "unsupported_engine"}
+
+    manager.begin_request()
+    try:
+        with httpx.Client(trust_env=False, timeout=httpx.Timeout(connect=5.0, read=60.0, write=30.0, pool=10.0)) as client:
+            response = client.post(url, data=data, files=files)
+            if response.status_code == 404:
+                return {"warmed": False, "reason": "endpoint_unsupported"}
+            response.raise_for_status()
+            payload = response.json()
+            return payload if isinstance(payload, dict) else {"warmed": True}
+    except Exception as exc:
+        return {"warmed": False, "reason": str(exc)}
+    finally:
+        manager.finish_request()
