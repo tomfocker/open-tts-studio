@@ -776,3 +776,62 @@ def test_is_manager_hot_fast_path_skips_redundant_health_probes():
     assert _is_manager_hot(dead) is False
     asyncio.run(_ensure_manager_started_fast(dead, "Breeze TTS 2.0"))
     assert start_calls["n"] == 2
+
+
+def test_breeze_warmup_reference_warms_ref_streaming_path_after_plain_codec_warmup(tmp_path: Path):
+    runtime = breeze_server.BreezeTts2Runtime(tmp_path)
+    stream_calls: list[dict] = []
+
+    class FakeStreamingRuntime:
+        sample_rate = 24_000
+
+        def iter_audio_chunks(self, inputs, request_id: str):
+            stream_calls.append({"inputs": inputs, "request_id": request_id})
+            yield SimpleNamespace(audio=np.full(1200, 0.1, dtype=np.float32))
+
+    runtime._loaded = (object(), object(), object(), FakeStreamingRuntime(), SimpleNamespace())
+    runtime._sample_rate = 24_000
+    runtime._fast_active = False
+
+    def fake_prepare(_tok, audio_tok, _model, reqs, _tpl, **_kw):
+        ref_path = reqs[0].get("ref_audio_path")
+        if ref_path:
+            fake_templates._encode_prompt_audio(audio_tok, ref_path)
+        return {"has_ref": bool(ref_path)}
+
+    fake_templates = SimpleNamespace(
+        select_template_name=lambda req: "tts_ref" if req.get("ref_audio_path") else "tts_plain",
+        get_template=lambda name: name,
+        prepare_inputs=fake_prepare,
+        _encode_prompt_audio=lambda *_a, **_kw: "encoded-ref",
+    )
+    import sys
+
+    prev = sys.modules.get("breeze_infer.templates")
+    sys.modules["breeze_infer.templates"] = fake_templates  # type: ignore[assignment]
+    try:
+        # 1) Plain warmup without reference audio warms default codec only.
+        r1 = runtime.warmup_reference()
+        assert r1["warmed"] is True
+        assert runtime._codec_warmed is True
+        assert runtime._ref_stream_warmed is False
+        assert len(stream_calls) == 1
+
+        # 2) First warmup WITH reference audio must still run 1 streaming chunk to warm tts_ref prefill!
+        r2 = runtime.warmup_reference(ref_text="你好世界", reference_bytes=b"RIFFref-bytes", reference_filename="ref.wav")
+        assert r2["warmed"] is True
+        assert r2["cached"] is False
+        assert runtime._ref_stream_warmed is True
+        assert len(stream_calls) == 2
+        assert stream_calls[1]["inputs"]["has_ref"] is True
+
+        # 3) Repeated warmup with the same reference audio hits cache with zero extra streaming runs.
+        r3 = runtime.warmup_reference(ref_text="你好世界", reference_bytes=b"RIFFref-bytes", reference_filename="ref.wav")
+        assert r3["warmed"] is True
+        assert r3["cached"] is True
+        assert len(stream_calls) == 2
+    finally:
+        if prev is None:
+            sys.modules.pop("breeze_infer.templates", None)
+        else:
+            sys.modules["breeze_infer.templates"] = prev

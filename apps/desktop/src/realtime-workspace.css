@@ -51,48 +51,48 @@
   overflow: hidden;
 }
 
-/* 随状态平滑呼吸的柔光环境背景 */
+/* 随状态平滑呼吸的柔光环境背景（纯径向渐变，零 GPU blur 着色器抢占 CUDA） */
 .siriAmbientGlow {
   position: absolute;
-  top: 44%;
+  top: 42%;
   left: 50%;
-  width: min(560px, 78vw);
-  height: min(440px, 68vh);
+  width: min(620px, 84vw);
+  height: min(460px, 70vh);
   transform: translate(-50%, -50%);
   border-radius: 999px;
   pointer-events: none;
   z-index: 0;
-  opacity: 0.52;
-  filter: blur(56px);
-  background: radial-gradient(circle, rgba(96, 134, 255, 0.22), rgba(154, 102, 255, 0.11) 48%, transparent 72%);
-  transition: opacity 420ms ease, background 520ms ease, transform 520ms ease;
+  opacity: 0.68;
+  background:
+    radial-gradient(closest-side, rgba(84, 152, 255, 0.2), rgba(154, 96, 255, 0.1) 44%, rgba(236, 86, 198, 0.03) 68%, transparent 100%);
+  transition: opacity 420ms ease, transform 420ms ease;
 }
 
 .realtimeSiriWorkspace.mode-user_speaking .siriAmbientGlow {
-  opacity: 0.85;
-  transform: translate(-50%, -50%) scale(1.09);
-  background: radial-gradient(circle, rgba(46, 220, 198, 0.28), rgba(62, 174, 255, 0.14) 50%, transparent 72%);
+  opacity: 0.92;
+  transform: translate(-50%, -50%) scale(1.08);
+  background: radial-gradient(closest-side, rgba(32, 232, 198, 0.24), rgba(54, 168, 255, 0.11) 48%, transparent 100%);
 }
 
 .realtimeSiriWorkspace.mode-assistant_speaking .siriAmbientGlow {
-  opacity: 0.9;
-  transform: translate(-50%, -50%) scale(1.12);
-  background: radial-gradient(circle, rgba(242, 98, 186, 0.28), rgba(132, 98, 255, 0.16) 50%, transparent 72%);
+  opacity: 0.94;
+  transform: translate(-50%, -50%) scale(1.1);
+  background: radial-gradient(closest-side, rgba(246, 78, 178, 0.24), rgba(128, 86, 255, 0.12) 48%, transparent 100%);
 }
 
 .realtimeSiriWorkspace.mode-thinking .siriAmbientGlow {
-  opacity: 0.78;
-  background: radial-gradient(circle, rgba(168, 104, 255, 0.28), rgba(244, 118, 194, 0.14) 50%, transparent 72%);
+  opacity: 0.84;
+  background: radial-gradient(closest-side, rgba(162, 92, 255, 0.24), rgba(244, 98, 186, 0.11) 48%, transparent 100%);
 }
 
 .realtimeSiriWorkspace.mode-prewarming .siriAmbientGlow {
-  opacity: 0.74;
-  background: radial-gradient(circle, rgba(82, 178, 255, 0.26), rgba(142, 104, 255, 0.16) 50%, transparent 72%);
+  opacity: 0.8;
+  background: radial-gradient(closest-side, rgba(64, 184, 255, 0.22), rgba(138, 96, 255, 0.11) 48%, transparent 100%);
 }
 
 .realtimeSiriWorkspace.mode-error .siriAmbientGlow {
-  opacity: 0.65;
-  background: radial-gradient(circle, rgba(240, 92, 92, 0.24), rgba(255, 146, 98, 0.11) 52%, transparent 72%);
+  opacity: 0.72;
+  background: radial-gradient(closest-side, rgba(242, 82, 92, 0.22), rgba(255, 140, 88, 0.09) 48%, transparent 100%);
 }
 
 /* 光球交互容器 */
@@ -105,10 +105,29 @@
   margin-top: auto;
 }
 
+.siriOrbHero::after {
+  content: "";
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  width: 124px;
+  height: 18px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: radial-gradient(closest-side, rgba(38, 48, 96, 0.24), transparent 100%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+:root[data-theme="dark"] .siriOrbHero::after {
+  background: radial-gradient(closest-side, rgba(68, 124, 255, 0.26), transparent 100%);
+}
+
 .siriOrbButton {
   position: relative;
-  width: 280px;
-  height: 280px;
+  z-index: 1;
+  width: 256px;
+  height: 256px;
   padding: 0;
   border: 0;
   border-radius: 999px;
@@ -116,7 +135,7 @@
   cursor: pointer;
   display: grid;
   place-items: center;
-  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), filter 240ms ease;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -138,8 +157,8 @@
 }
 
 .siriOrbCanvas {
-  width: 280px;
-  height: 280px;
+  width: 256px;
+  height: 256px;
   display: block;
   pointer-events: none;
 }
@@ -216,8 +235,7 @@
   padding: 3px;
   border-radius: 999px;
   border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--surface-well) 82%, transparent);
-  backdrop-filter: blur(12px);
+  background: var(--surface-well);
 }
 
 .siriQuickEnginePill > button {
@@ -535,27 +553,26 @@
   cursor: wait;
 }
 
-/* 三键液态玻璃胶囊坞 */
+/* 三键液态玻璃胶囊坞（零 backdrop-filter，避免 60fps 帧缓冲回读抢占本地 CUDA 显存与算力） */
 .siriGlassDock {
   display: inline-flex;
   align-items: center;
   gap: 12px;
   padding: 7px 11px;
   border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--line) 85%, rgba(255, 255, 255, 0.35));
-  background: color-mix(in srgb, var(--panel-strong) 78%, transparent);
-  backdrop-filter: blur(18px) saturate(145%);
+  border: 1px solid color-mix(in srgb, var(--line) 85%, rgba(255, 255, 255, 0.55));
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.94), rgba(244, 247, 254, 0.92));
   box-shadow:
-    0 14px 36px -14px rgba(15, 23, 42, 0.24),
-    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+    0 14px 34px -14px rgba(15, 23, 42, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
 }
 
 :root[data-theme="dark"] .siriGlassDock {
-  border-color: rgba(255, 255, 255, 0.12);
-  background: rgba(24, 28, 48, 0.72);
+  border-color: rgba(255, 255, 255, 0.13);
+  background: linear-gradient(180deg, rgba(28, 33, 56, 0.94), rgba(18, 22, 38, 0.94));
   box-shadow:
-    0 18px 40px -14px rgba(0, 0, 0, 0.62),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    0 18px 38px -14px rgba(0, 0, 0, 0.64),
+    inset 0 1px 0 rgba(255, 255, 255, 0.13);
 }
 
 .siriDockCircle {
@@ -673,13 +690,12 @@
   position: absolute;
   inset: 0;
   z-index: 10;
-  background: rgba(9, 13, 24, 0.26);
-  backdrop-filter: blur(3px);
-  animation: siriFadeIn 180ms ease;
+  background: rgba(9, 13, 24, 0.22);
+  animation: siriFadeIn 160ms ease;
 }
 
 :root[data-theme="dark"] .siriDrawerBackdrop {
-  background: rgba(4, 6, 14, 0.48);
+  background: rgba(4, 6, 14, 0.44);
 }
 
 .siriDrawer {
@@ -693,20 +709,19 @@
   flex-direction: column;
   border-radius: 16px;
   border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--panel-strong) 94%, transparent);
-  backdrop-filter: blur(22px) saturate(140%);
-  box-shadow: -12px 18px 44px -16px rgba(15, 23, 42, 0.34);
+  background: var(--panel-strong);
+  box-shadow: -12px 18px 42px -16px rgba(15, 23, 42, 0.32);
   transform: translateX(calc(100% + 22px));
   opacity: 0;
   pointer-events: none;
-  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
   overflow: hidden;
 }
 
 :root[data-theme="dark"] .siriDrawer {
-  background: rgba(18, 22, 38, 0.92);
-  border-color: rgba(255, 255, 255, 0.11);
-  box-shadow: -16px 20px 52px -12px rgba(0, 0, 0, 0.72);
+  background: rgba(17, 21, 36, 0.97);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: -16px 20px 50px -12px rgba(0, 0, 0, 0.74);
 }
 
 .siriDrawer.open {
@@ -1345,8 +1360,8 @@
 
   .siriOrbButton,
   .siriOrbCanvas {
-    width: 236px;
-    height: 236px;
+    width: 224px;
+    height: 224px;
   }
 
   .siriSubArea {

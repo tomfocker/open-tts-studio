@@ -1283,6 +1283,7 @@ export function RealtimeWorkspace({
           <SiriVoiceOrb
             mode={orbMode}
             progress={prewarmPercent}
+            paused={activeDrawer !== "none"}
             readAudio={readOrbAudio}
             onClick={handleOrbClick}
             onMouseDown={isPttOrb ? beginPttTalk : undefined}
@@ -1616,7 +1617,12 @@ export function RealtimeWorkspace({
             {lastMetrics.totalFirstAudioMs != null && <strong>首音 {formatMs(lastMetrics.totalFirstAudioMs)}</strong>}
             {lastMetrics.ttsTtfaMs != null && <span>TTS {formatMs(lastMetrics.ttsTtfaMs)}</span>}
             {lastMetrics.ttsRtf != null && (
-              <span className={lastMetrics.ttsRtf < 1 ? "good" : "warn"}>
+              <span
+                className={lastMetrics.ttsRtf < 1 ? "good" : "warn"}
+                title={lastMetrics.ttsRtf >= 1 && effectiveEngine === "breeze_tts2"
+                  ? "RTF ≥ 1.0 多见于显存偏紧或参考音频较长，可切 VoxCPM2 6步或换 5–8 秒参考音色"
+                  : "实时率 < 1.0 表示生成快于播放"}
+              >
                 RTF {lastMetrics.ttsRtf.toFixed(2)}
               </span>
             )}

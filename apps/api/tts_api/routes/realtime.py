@@ -560,7 +560,7 @@ def prewarm_realtime_runtime_worker(payload: dict | None = Body(default=None)) -
         "[realtime] prewarm ready engine=%s elapsed=%.2fs asr=%s smart_turn=%s voice_warmed=%s",
         resolved_engine,
         total_prewarm_s,
-        asr_result.get("backend") if isinstance(asr_result, dict) else "unknown",
+        (asr_result.get("backend") or "sensevoice_cpu") if isinstance(asr_result, dict) else "unknown",
         bool(smart_turn is not None),
         bool(voice_warmup and voice_warmup.get("warmed")),
     )

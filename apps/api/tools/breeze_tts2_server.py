@@ -147,6 +147,7 @@ class BreezeTts2Runtime:
         self._ref_cache_hits = 0
         self._ref_cache_misses = 0
         self._codec_warmed = False
+        self._ref_stream_warmed = False
         self._state_lock = Lock()
         self._infer_lock = Lock()
         self._cancel_lock = Lock()
@@ -556,6 +557,8 @@ class BreezeTts2Runtime:
                         if pcm:
                             emitted_any = True
                             self._codec_warmed = True
+                            if reference_bytes:
+                                self._ref_stream_warmed = True
                             yield pcm
                         if cancel_event is not None and cancel_event.is_set():
                             return
@@ -596,7 +599,10 @@ class BreezeTts2Runtime:
         cleaned_ref_text = (ref_text or "").strip() or None
         has_ref = bool(reference_bytes and cleaned_ref_text)
         ref_sha256 = hashlib.sha256(reference_bytes).hexdigest() if has_ref and reference_bytes else None
-        if self._codec_warmed and (not has_ref or (ref_sha256 is not None and ref_sha256 in self._ref_code_cache)):
+        if self._codec_warmed and (
+            not has_ref
+            or (self._ref_stream_warmed and ref_sha256 is not None and ref_sha256 in self._ref_code_cache)
+        ):
             return {
                 "warmed": True,
                 "cached": True,
@@ -604,7 +610,7 @@ class BreezeTts2Runtime:
                 "elapsed_ms": round((time.perf_counter() - started) * 1000.0, 1),
             }
 
-        if self._codec_warmed and has_ref and reference_bytes and cleaned_ref_text:
+        if self._codec_warmed and self._ref_stream_warmed and has_ref and reference_bytes and cleaned_ref_text:
             templates_mod = _import_submodule("breeze_infer.templates")
             tokenizer, model, audio_tokenizer, _runtime, _soundfile = loaded
             with self._infer_lock, tempfile.TemporaryDirectory(prefix="opentts-breeze-warm-") as directory:
