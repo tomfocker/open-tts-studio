@@ -61,6 +61,10 @@ class VADConfig:
     sample_rate: int = 16000
     threshold: float = 0.5
     min_speech_ms: int = 128
+    # Stricter gating while the assistant is generating/speaking so brief room noise
+    # or faint speaker leakage never triggers false barge-in oscillation loops.
+    barge_in_threshold_delta: float = 0.18
+    barge_in_min_speech_ms: int = 320
     min_silence_ms: int = 800
     chunk_window: int = 1024
     preroll_ms: int = 1000
@@ -94,6 +98,10 @@ class RealtimeSession:
         self.vad = SileroVAD(vad_path)
         self.turn_detector = turn_detector
         self.min_speech = int(self.config.sample_rate * self.config.min_speech_ms / 1000)
+        self.barge_in_min_speech = max(
+            self.min_speech,
+            int(self.config.sample_rate * self.config.barge_in_min_speech_ms / 1000),
+        )
         self.min_silence = int(self.config.sample_rate * self.config.min_silence_ms / 1000)
         self.smart_turn_min_silence = int(self.config.sample_rate * self.config.smart_turn_min_silence_ms / 1000)
         self.smart_turn_recheck = max(
@@ -192,7 +200,13 @@ class RealtimeSession:
             self._input_buffer = self._input_buffer[window:]
             probability = self.vad(frame, self.config.sample_rate)
             frame_processed_at = perf_counter()
-            if probability > self.config.threshold:
+            active_threshold = (
+                min(0.88, max(0.72, self.config.threshold + self.config.barge_in_threshold_delta))
+                if (self.generating and not self.speaking)
+                else self.config.threshold
+            )
+            active_min_speech = self.barge_in_min_speech if (self.generating and not self.speaking) else self.min_speech
+            if probability > active_threshold:
                 self.silence_samples = 0
                 self.tail_silence = 0
                 self._next_turn_check_silence = self.smart_turn_min_silence
@@ -201,7 +215,7 @@ class RealtimeSession:
                 self._last_speech_at = frame_processed_at
                 self.speech_samples += len(frame)
                 self.buffer.append(frame)
-                if self.speech_samples >= self.min_speech and not self.speaking:
+                if self.speech_samples >= active_min_speech and not self.speaking:
                     self.speaking = True
                     self.buffer = list(self.ring) + self.buffer
                     self.ring.clear()

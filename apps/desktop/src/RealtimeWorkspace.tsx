@@ -49,6 +49,7 @@ type ConnectionState = "offline" | "connecting" | "ready" | "error";
 type ChatRole = "user" | "assistant" | "system";
 type RealtimeRuntimeState = "idle" | "reserving" | "ready" | "error";
 type MicMode = "vad" | "ptt";
+type EchoGuardMode = "half_duplex" | "full_duplex";
 type ActiveDrawer = "none" | "settings" | "transcript";
 
 type RealtimeWorkspaceProps = {
@@ -210,6 +211,9 @@ export function RealtimeWorkspace({
   const [micMode, setMicMode] = useState<MicMode>(() => (
     window.localStorage.getItem("opentts-realtime-mic-mode") === "ptt" ? "ptt" : "vad"
   ));
+  const [echoGuardMode, setEchoGuardMode] = useState<EchoGuardMode>(() => (
+    window.localStorage.getItem("opentts-realtime-echo-guard") === "full_duplex" ? "full_duplex" : "half_duplex"
+  ));
   const [vadThreshold, setVadThreshold] = useState<number>(() => {
     const raw = Number(window.localStorage.getItem("opentts-realtime-vad-threshold"));
     return Number.isFinite(raw) && raw >= 0.25 && raw <= 0.85 ? raw : 0.5;
@@ -260,9 +264,13 @@ export function RealtimeWorkspace({
   const selectedMicIdRef = useRef(selectedMicId);
   const pttHoldingRef = useRef(false);
   const micModeRef = useRef<MicMode>(micMode);
+  const echoGuardModeRef = useRef<EchoGuardMode>(echoGuardMode);
+  const echoGuardUntilRef = useRef<number>(0);
+  const echoGatedRef = useRef<boolean>(false);
   const microphoneActiveRef = useRef(false);
   const micOpeningRef = useRef(false);
   const sendingRef = useRef(false);
+  const assistantSpeakingRef = useRef(false);
   const playerRef = useRef<RealtimeAecAudioPlayer | null>(null);
   const messageListRef = useRef<HTMLDivElement | null>(null);
   const settingsSaveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
@@ -285,9 +293,18 @@ export function RealtimeWorkspace({
   }, [sending]);
 
   useEffect(() => {
+    assistantSpeakingRef.current = assistantSpeaking;
+  }, [assistantSpeaking]);
+
+  useEffect(() => {
     micModeRef.current = micMode;
     window.localStorage.setItem("opentts-realtime-mic-mode", micMode);
   }, [micMode]);
+
+  useEffect(() => {
+    echoGuardModeRef.current = echoGuardMode;
+    window.localStorage.setItem("opentts-realtime-echo-guard", echoGuardMode);
+  }, [echoGuardMode]);
 
   useEffect(() => {
     window.localStorage.setItem("opentts-realtime-vox-steps", String(voxcpmSteps));
@@ -516,6 +533,7 @@ export function RealtimeWorkspace({
   }, []);
 
   const stopPlayback = useCallback((): number => {
+    assistantSpeakingRef.current = false;
     setAssistantSpeaking(false);
     return playerRef.current?.stop() ?? 0;
   }, []);
@@ -670,6 +688,7 @@ export function RealtimeWorkspace({
           return;
         }
         if (type === "asr.started") {
+          sendingRef.current = true;
           setSending(true);
           return;
         }
@@ -679,6 +698,7 @@ export function RealtimeWorkspace({
         }
         if (type === "asr.empty") {
           setPartialTranscript("");
+          sendingRef.current = false;
           setSending(false);
           return;
         }
@@ -691,6 +711,7 @@ export function RealtimeWorkspace({
         if (type === "assistant.started") {
           const turnId = String(payload.turn_id || crypto.randomUUID());
           playerRef.current?.beginTurn();
+          sendingRef.current = true;
           setSending(true);
           appendMessage({ id: turnId, role: "assistant", text: "", pending: true });
           return;
@@ -708,6 +729,7 @@ export function RealtimeWorkspace({
           playerRef.current?.beginSegment(String(payload.audio_id || crypto.randomUUID()));
           (socket as WebSocket & { __openTtsSampleRate?: number }).__openTtsSampleRate = sampleRate;
           setPlaybackError(null);
+          assistantSpeakingRef.current = true;
           setAssistantSpeaking(true);
           return;
         }
@@ -741,8 +763,10 @@ export function RealtimeWorkspace({
           return;
         }
         if (type === "assistant.completed") {
+          sendingRef.current = false;
           setSending(false);
           if (Boolean(payload.interrupted)) {
+            assistantSpeakingRef.current = false;
             setAssistantSpeaking(false);
           }
           return;
@@ -812,6 +836,8 @@ export function RealtimeWorkspace({
     captureContextRef.current = null;
     if (context && context.state !== "closed") await context.close();
     capturePcmRef.current = new Int16Array(0);
+    echoGatedRef.current = false;
+    echoGuardUntilRef.current = 0;
     micLevelSmoothRef.current = 0;
     micBandsRef.current = [0, 0, 0, 0];
     setMicLevel(0);
@@ -892,6 +918,26 @@ export function RealtimeWorkspace({
         const socket = socketRef.current;
         if (socket?.readyState !== WebSocket.OPEN) return;
         if (micModeRef.current === "ptt" && !pttHoldingRef.current) return;
+        if (micModeRef.current === "vad" && echoGuardModeRef.current === "half_duplex") {
+          const nowMs = performance.now();
+          const aiBusy = sendingRef.current
+            || assistantSpeakingRef.current
+            || Boolean(playerRef.current?.isActivelyPlaying());
+          if (aiBusy) {
+            echoGuardUntilRef.current = nowMs + 420;
+            capturePcmRef.current = new Int16Array(0);
+            if (!echoGatedRef.current) {
+              echoGatedRef.current = true;
+              socket.send(JSON.stringify({ type: "vad.reset" }));
+            }
+            return;
+          }
+          if (nowMs < echoGuardUntilRef.current) {
+            capturePcmRef.current = new Int16Array(0);
+            return;
+          }
+          echoGatedRef.current = false;
+        }
         const converted = new Int16Array(downsamplePcm16AntiAliased(samples, context.sampleRate));
         if (!converted.length) return;
         const pending = capturePcmRef.current;
@@ -1090,9 +1136,13 @@ export function RealtimeWorkspace({
 
   const requestInterrupt = useCallback(() => {
     const playedMs = stopPlayback();
+    echoGuardUntilRef.current = performance.now() + 120;
+    echoGatedRef.current = false;
+    capturePcmRef.current = new Int16Array(0);
     const socket = socketRef.current;
     if (socket?.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify({ type: "interrupt", played_ms: playedMs }));
+      socket.send(JSON.stringify({ type: "vad.reset" }));
     }
   }, [stopPlayback]);
 
@@ -1201,7 +1251,9 @@ export function RealtimeWorkspace({
     if (connectionState === "connecting") return "正在建立实时连接…";
     if (pttHolding) return "正在聆听 · 松开即发送";
     if (vadSpeaking) return "正在聆听…";
-    if (assistantSpeaking) return "正在回复 · 开口可打断";
+    if (assistantSpeaking) {
+      return echoGuardMode === "full_duplex" ? "正在回复 · 开口可打断" : "正在回复 · 点击光球可打断";
+    }
     if (sending) return "正在思考…";
     if (microphoneActive) {
       return micMode === "ptt" ? "按住空格或光球说话" : "聆听中 · 直接开口说话";
@@ -1210,6 +1262,7 @@ export function RealtimeWorkspace({
   }, [
     assistantSpeaking,
     connectionState,
+    echoGuardMode,
     llmConfigured,
     micMode,
     microphoneActive,
@@ -1426,7 +1479,11 @@ export function RealtimeWorkspace({
               ) : (
                 <p className="siriQuietHint">
                   {microphoneActive
-                    ? (micMode === "ptt" ? "按住空格键或光球说话，松开 0 延迟识别" : "首句即播 · 回答时直接开口即可随时软打断")
+                    ? (micMode === "ptt"
+                      ? "按住空格键或光球说话，松开 0 延迟识别"
+                      : echoGuardMode === "full_duplex"
+                        ? "耳机全双工 · 回答时开口可随时软打断"
+                        : "外放防回声已开启 · 回答完毕自动继续聆听，点击光球可随时打断")
                     : "点击中央光球或下方麦克风即可开始自然语音对话"}
                 </p>
               )}
@@ -1461,6 +1518,12 @@ export function RealtimeWorkspace({
                     {smartTurnDownloading ? <Loader2 size={11} className="spin" /> : <Download size={11} />}
                     <span>{smartTurnDownloading ? "下载 Smart Turn…" : "启用 Smart Turn"}</span>
                   </button>
+                </>
+              )}
+              {micMode === "vad" && (
+                <>
+                  <span className="siriMetaDot">·</span>
+                  <span>{echoGuardMode === "full_duplex" ? "耳机全双工" : "外放防回声"}</span>
                 </>
               )}
               {aecActive && (
@@ -1849,23 +1912,50 @@ export function RealtimeWorkspace({
             </div>
 
             {micMode === "vad" && (
-              <label className="realtimeField">
-                <div className="realtimeFieldRow">
-                  <span><Gauge size={13} /> VAD 触发灵敏度</span>
-                  <span className="realtimeWarmupTag idle">
-                    {vadThreshold.toFixed(2)} · {vadThreshold <= 0.4 ? "高灵敏" : vadThreshold >= 0.65 ? "抗噪防误触" : "均衡"}
-                  </span>
+              <>
+                <div className="realtimeField">
+                  <span>防回声与打断策略</span>
+                  <div className="realtimeSegmented" role="radiogroup" aria-label="防回声与打断策略">
+                    <button
+                      type="button"
+                      className={echoGuardMode === "half_duplex" ? "active" : ""}
+                      onClick={() => setEchoGuardMode("half_duplex")}
+                    >
+                      外放防回声（推荐）
+                    </button>
+                    <button
+                      type="button"
+                      className={echoGuardMode === "full_duplex" ? "active" : ""}
+                      onClick={() => setEchoGuardMode("full_duplex")}
+                    >
+                      开口打断（戴耳机）
+                    </button>
+                  </div>
+                  <small>
+                    {echoGuardMode === "half_duplex"
+                      ? "AI 回答期间自动暂停送麦并在播完留 0.4s 余韵缓冲，彻底杜绝外放/远程桌面自听回声反复横跳；点击光球或红钮可随时打断。"
+                      : "允许回答时直接开口软打断，仅建议佩戴耳机时使用（外放容易触发回声循环）。"}
+                  </small>
                 </div>
-                <input
-                  type="range"
-                  min={0.25}
-                  max={0.85}
-                  step={0.05}
-                  value={vadThreshold}
-                  onChange={(event) => setVadThreshold(Number(event.target.value))}
-                />
-                <small>数值越低越容易触发；环境吵或外放易误打断时请往右调高。</small>
-              </label>
+
+                <label className="realtimeField">
+                  <div className="realtimeFieldRow">
+                    <span><Gauge size={13} /> VAD 触发灵敏度</span>
+                    <span className="realtimeWarmupTag idle">
+                      {vadThreshold.toFixed(2)} · {vadThreshold <= 0.4 ? "高灵敏" : vadThreshold >= 0.65 ? "抗噪防误触" : "均衡"}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.25}
+                    max={0.85}
+                    step={0.05}
+                    value={vadThreshold}
+                    onChange={(event) => setVadThreshold(Number(event.target.value))}
+                  />
+                  <small>数值越低越容易触发；环境吵时请往右调高。</small>
+                </label>
+              </>
             )}
 
             <div className="siriCapabilitiesRow">

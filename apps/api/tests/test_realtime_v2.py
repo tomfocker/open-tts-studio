@@ -840,3 +840,45 @@ def test_breeze_warmup_reference_warms_ref_streaming_path_after_plain_codec_warm
             sys.modules.pop("breeze_infer.templates", None)
         else:
             sys.modules["breeze_infer.templates"] = prev
+
+
+def test_barge_in_requires_higher_confidence_and_duration_and_self_echo_filter(monkeypatch):
+    class FixedProbVAD:
+        def __init__(self, _path: str):
+            self.prob = 0.62
+
+        def reset(self) -> None:
+            pass
+
+        def __call__(self, _chunk: np.ndarray, _sr: int) -> float:
+            return self.prob
+
+    fake_vad = FixedProbVAD("unused.onnx")
+    monkeypatch.setattr(realtime_vad, "SileroVAD", lambda _p: fake_vad)
+    session = RealtimeSession(
+        "unused.onnx",
+        VADConfig(threshold=0.5, min_speech_ms=128, barge_in_threshold_delta=0.18, barge_in_min_speech_ms=320),
+    )
+    session.generating = True
+
+    # Faint 0.62-prob speaker echo must NOT interrupt while assistant is generating (requires >= 0.72).
+    for _ in range(8):
+        assert session.push_chunk(np.full(1024, 0.1, dtype=np.float32)) == "listening"
+    assert session.speaking is False
+
+    # Brief 128ms burst even at 0.90 must NOT interrupt yet (requires 320ms = 5 frames).
+    fake_vad.prob = 0.90
+    assert session.push_chunk(np.full(1024, 0.2, dtype=np.float32)) == "listening"
+    assert session.push_chunk(np.full(1024, 0.2, dtype=np.float32)) == "listening"
+    assert session.speaking is False
+    # Sustained real human barge-in (>= 320ms = 5 frames) triggers interrupt cleanly.
+    assert session.push_chunk(np.full(1024, 0.2, dtype=np.float32)) == "listening"
+    assert session.push_chunk(np.full(1024, 0.2, dtype=np.float32)) == "listening"
+    assert session.push_chunk(np.full(1024, 0.2, dtype=np.float32)) == "interrupt"
+
+    # Self-echo acoustic text filter catches recent assistant phrases but passes fresh user speech.
+    spoken = "今天天气真不错，适合出去走走散散心。"
+    assert realtime._is_probable_self_echo("适合出去走走散散心", spoken, elapsed_since_spoken=1.2) is True
+    assert realtime._is_probable_self_echo("今天天气真不错适合出去", spoken, elapsed_since_spoken=2.0) is True
+    assert realtime._is_probable_self_echo("那晚上吃什么好呢", spoken, elapsed_since_spoken=1.0) is False
+    assert realtime._is_probable_self_echo("适合出去走走散散心", spoken, elapsed_since_spoken=8.0) is False

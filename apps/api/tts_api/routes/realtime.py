@@ -1221,6 +1221,36 @@ def _truncate_interrupted_text(
     return f"{cleaned[:char_count].rstrip()}……（被打断）"
 
 
+def _normalize_echo_text(text: str) -> str:
+    cleaned = sanitize_for_speech(text, preserve_vocal_events=False)
+    return "".join(ch.lower() for ch in cleaned if ch.isalnum() or ("\u4e00" <= ch <= "\u9fff"))
+
+
+def _is_probable_self_echo(
+    asr_text: str,
+    last_spoken_text: str,
+    elapsed_since_spoken: float,
+    *,
+    window_seconds: float = 5.0,
+) -> bool:
+    """Detect when ASR accidentally transcribed the assistant's own recent speaker output."""
+    if elapsed_since_spoken < 0 or elapsed_since_spoken > window_seconds:
+        return False
+    norm_asr = _normalize_echo_text(asr_text)
+    norm_spoken = _normalize_echo_text(last_spoken_text)
+    if len(norm_asr) < 3 or len(norm_spoken) < 3:
+        return False
+    if norm_asr in norm_spoken:
+        return True
+    # Check character-bigram overlap so slight ASR mishearings of speaker echo are also caught.
+    if len(norm_asr) >= 5:
+        asr_bigrams = {norm_asr[i : i + 2] for i in range(len(norm_asr) - 1)}
+        spoken_bigrams = {norm_spoken[i : i + 2] for i in range(len(norm_spoken) - 1)}
+        if asr_bigrams and (len(asr_bigrams & spoken_bigrams) / len(asr_bigrams)) >= 0.65:
+            return True
+    return False
+
+
 @router.websocket("/v1/realtime")
 async def realtime_websocket(websocket: WebSocket) -> None:
     await websocket.accept()
@@ -1240,6 +1270,8 @@ async def realtime_websocket(websocket: WebSocket) -> None:
     send_lock = asyncio.Lock()
     active_task: asyncio.Task[None] | None = None
     active_turn: ActiveTurnState | None = None
+    last_assistant_spoken_text = ""
+    last_assistant_spoken_at = 0.0
     closed = False
 
     async def send_event(event_type: str, **payload: object) -> None:
@@ -1636,6 +1668,7 @@ async def realtime_websocket(websocket: WebSocket) -> None:
             audio_queue = asyncio.Queue(maxsize=MAX_QUEUED_TTS_SEGMENTS)
 
             async def synthesize_queued_audio() -> None:
+                nonlocal last_assistant_spoken_text, last_assistant_spoken_at
                 assert audio_queue is not None
                 while True:
                     segment = await audio_queue.get()
@@ -1643,7 +1676,10 @@ async def realtime_websocket(websocket: WebSocket) -> None:
                         if segment is None or cancel_event.is_set():
                             return
                         turn_state.spoken_segments.append(segment)
+                        last_assistant_spoken_text = f"{last_assistant_spoken_text} {segment}".strip()[-240:]
+                        last_assistant_spoken_at = perf_counter()
                         await emit_audio(turn_state, segment, turn_options, resolved_engine, metrics)
+                        last_assistant_spoken_at = perf_counter()
                     except asyncio.CancelledError:
                         raise
                     except Exception as exc:
@@ -1808,6 +1844,10 @@ async def realtime_websocket(websocket: WebSocket) -> None:
         if not cleaned_text:
             await send_event("asr.empty", turn_id=turn_id, asr_ms=round(asr_ms, 1))
             return
+        if _is_probable_self_echo(cleaned_text, last_assistant_spoken_text, perf_counter() - last_assistant_spoken_at):
+            LOGGER.info("[realtime] suppressed probable self-echo asr_len=%d", len(cleaned_text))
+            await send_event("asr.empty", turn_id=turn_id, asr_ms=round(asr_ms, 1), reason="echo_suppressed")
+            return
         await send_event("asr.completed", turn_id=turn_id, text=cleaned_text, asr_ms=round(asr_ms, 1))
         await run_text_turn(cleaned_text, turn_state, vad_timing=vad_timing, asr_ms=asr_ms)
 
@@ -1933,6 +1973,7 @@ async def realtime_websocket(websocket: WebSocket) -> None:
                     if partial:
                         await send_event("asr.partial", text=partial)
                 if transition == "interrupt" and active_turn is not None and not active_turn.cancel_event.is_set():
+                    conversation.pending_turns.clear()
                     await interrupt("vad_barge_in")
                 if transition == "speech_end":
                     await dispatch_completed_speech(vad)
@@ -2037,6 +2078,12 @@ async def realtime_websocket(websocket: WebSocket) -> None:
                 vad = conversation.vad
                 if vad is not None and vad.force_end_speech():
                     await dispatch_completed_speech(vad)
+                continue
+            if message_type == "vad.reset":
+                if conversation.vad is not None:
+                    conversation.vad.reset()
+                asr_stream.reset()
+                await send_event("vad", speaking=False, transition="reset")
                 continue
             if message_type == "text.input":
                 user_text = str(payload.get("text") or "").strip()
