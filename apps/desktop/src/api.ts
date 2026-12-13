@@ -925,10 +925,37 @@ export type RealtimeRuntimePrewarm = {
   };
 };
 
+export type RealtimePrewarmStep = {
+  id: string;
+  label: string;
+  status: "pending" | "running" | "done" | "error";
+  detail?: string;
+};
+
+export type RealtimePrewarmStatus = {
+  active: boolean;
+  stage: "idle" | "releasing" | "loading_models" | "warming_voice" | "ready" | "error";
+  percent: number;
+  label: string;
+  detail: string;
+  engine: string;
+  elapsed_seconds: number;
+  steps: RealtimePrewarmStep[];
+  error?: string | null;
+};
+
 export async function fetchRealtimeCapabilities(): Promise<RealtimeCapabilities> {
   const response = await fetchWithTimeout(`${getApiBase()}/v1/realtime/capabilities`, undefined, 5_000);
   if (!response.ok) {
     throw new Error(`无法读取实时语音能力信息（HTTP ${response.status}）`);
+  }
+  return response.json();
+}
+
+export async function fetchRealtimePrewarmStatus(): Promise<RealtimePrewarmStatus> {
+  const response = await fetchWithTimeout(`${getApiBase()}/v1/realtime/runtime/prewarm-status`, undefined, 3_000);
+  if (!response.ok) {
+    throw new Error(`无法读取实时预热进度（HTTP ${response.status}）`);
   }
   return response.json();
 }

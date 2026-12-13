@@ -102,9 +102,11 @@ import {
   getApiBase,
   importSettingsBackup,
   importVoicePackage,
+  fetchRealtimePrewarmStatus,
   inspectModelPackage,
   prewarmRealtimeRuntime,
   type RealtimeEngineId,
+  type RealtimePrewarmStatus,
   polishVoicePrompt,
   pauseDoubaoPrefetch,
   resumeDoubaoPrefetch,
@@ -578,11 +580,15 @@ export function App() {
   const [realtimeEntryConfirmOpen, setRealtimeEntryConfirmOpen] = useState(false);
   const [realtimeRuntimeState, setRealtimeRuntimeState] = useState<"idle" | "reserving" | "ready" | "error">("idle");
   const [realtimeRuntimeMessage, setRealtimeRuntimeMessage] = useState("");
+  const [realtimePrewarmStatus, setRealtimePrewarmStatus] = useState<RealtimePrewarmStatus | null>(null);
   const [realtimeEngine, setRealtimeEngine] = useState<RealtimeEngineId>(() => {
     const saved = window.localStorage.getItem("opentts-realtime-engine");
     return saved === "breeze_tts2" || saved === "voxcpm2" || saved === "auto" ? saved : "auto";
   });
-  const [realtimeResolvedEngine, setRealtimeResolvedEngine] = useState<"breeze_tts2" | "voxcpm2">("breeze_tts2");
+  const [realtimeResolvedEngine, setRealtimeResolvedEngine] = useState<"breeze_tts2" | "voxcpm2">(() => (
+    window.localStorage.getItem("opentts-realtime-engine") === "voxcpm2" ? "voxcpm2" : "breeze_tts2"
+  ));
+  const realtimeReservedRef = useRef(false);
   const workbenchNavRef = useRef<HTMLDivElement>(null);
   const workspaceFocusTargetRef = useRef<PrimaryWorkspace | null>(null);
   const [activeWorkspace, setActiveWorkspace] = useState<PrimaryWorkspace>("creation");
@@ -2820,6 +2826,39 @@ export function App() {
     reserveRealtimeRuntimeReservation();
   }
 
+  useEffect(() => {
+    if (realtimeRuntimeState !== "reserving") {
+      return;
+    }
+    let cancelled = false;
+    const poll = () => {
+      void fetchRealtimePrewarmStatus()
+        .then((status) => {
+          if (!cancelled) {
+            setRealtimePrewarmStatus(status);
+          }
+        })
+        .catch(() => undefined);
+    };
+    poll();
+    const timer = window.setInterval(poll, 420);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [realtimeRuntimeState]);
+
+  function selectRealtimeEngine(nextEngine: RealtimeEngineId) {
+    setRealtimeEngine(nextEngine);
+    window.localStorage.setItem("opentts-realtime-engine", nextEngine);
+    if (nextEngine === "breeze_tts2" || nextEngine === "voxcpm2") {
+      setRealtimeResolvedEngine(nextEngine);
+    }
+    if (realtimeRuntimeState !== "idle") {
+      reserveRealtimeRuntimeReservation(nextEngine);
+    }
+  }
+
   function reserveRealtimeRuntimeReservation(engineOverride?: RealtimeEngineId) {
     const targetEngine = engineOverride ?? realtimeEngine;
     if (engineOverride) {
@@ -2831,8 +2870,10 @@ export function App() {
       : targetEngine === "breeze_tts2"
         ? "Breeze TTS 2.0 纯克隆流式"
         : "实时流式语音引擎（优先 Breeze TTS 2.0）";
+    realtimeReservedRef.current = true;
+    setRealtimePrewarmStatus(null);
     setRealtimeRuntimeState("reserving");
-    setRealtimeRuntimeMessage(`正在预约显存并预热 ${targetLabel} + CPU 零显存 ASR…`);
+    setRealtimeRuntimeMessage(`正在整理显存并并行预热 ${targetLabel} + CPU 零显存 ASR…`);
     realtimeRuntimeSyncRef.current = realtimeRuntimeSyncRef.current
       .catch(() => undefined)
       .then(async () => {
@@ -2844,10 +2885,18 @@ export function App() {
           .map((modelId) => models.find((model) => model.id === modelId)?.display_name ?? modelId)
           .join("、");
         setRealtimeRuntimeMessage(releasedNames
-          ? `已释放 ${releasedNames}，正在预热 ${engineName} 与 CPU 零显存 ASR…`
-          : `显存已预约，正在预热 ${engineName} 与 CPU 零显存 ASR…`
+          ? `已释放 ${releasedNames}，正在并行加载 ${engineName}（GPU）与 CPU 识别进程…`
+          : `正在并行加载 ${engineName}（GPU）与 CPU 零显存 ASR…`
         );
-        const prewarm = await prewarmRealtimeRuntime({ engine: activeEngine, asrDevice: "cpu" });
+        const savedRealtime = await window.desktopRealtimeSettings?.load().catch(() => null);
+        const savedStepsRaw = Number(window.localStorage.getItem("opentts-realtime-vox-steps"));
+        const savedSteps = Number.isFinite(savedStepsRaw) && savedStepsRaw >= 4 && savedStepsRaw <= 10 ? savedStepsRaw : 6;
+        const prewarm = await prewarmRealtimeRuntime({
+          engine: activeEngine,
+          asrDevice: "cpu",
+          voiceId: savedRealtime?.voiceId || null,
+          voxcpmSteps: savedSteps
+        });
         if (!prewarm.worker?.loaded || !prewarm.asr?.worker?.loaded) {
           throw new Error(`${engineName} 或 CPU 实时 ASR 未能完成预热。`);
         }
@@ -2862,6 +2911,7 @@ export function App() {
       })
       .catch(async (err) => {
         const message = err instanceof Error ? err.message : "无法预约实时语音所需的显存。";
+        realtimeReservedRef.current = false;
         await releaseRealtimeRuntime({ keepTtsWarm: true }).catch(() => undefined);
         setRealtimeRuntimeState("error");
         setRealtimeRuntimeMessage(message);
@@ -2874,8 +2924,14 @@ export function App() {
   }
 
   function releaseRealtimeRuntimeReservation(forceReleaseTts = false) {
+    const hadReservation = realtimeReservedRef.current;
+    realtimeReservedRef.current = false;
+    setRealtimePrewarmStatus(null);
     setRealtimeRuntimeState("idle");
     setRealtimeRuntimeMessage("");
+    if (!forceReleaseTts && !hadReservation) {
+      return;
+    }
     realtimeRuntimeSyncRef.current = realtimeRuntimeSyncRef.current
       .catch(() => undefined)
       .then(async () => {
@@ -8387,18 +8443,18 @@ export function App() {
                 </div>
               ) : activeWorkspace === "realtime" ? (
                 <div className="realtimeDedicatedScreen">
-                  <header className="realtimeUnifiedHeader">
+                  <header className={realtimeProviderTab === "local" ? "realtimeUnifiedHeader compact" : "realtimeUnifiedHeader"}>
                     <div className="realtimeUnifiedTitle">
-                      <span className="realtimeUnifiedIcon">
-                        <Radio size={18} strokeWidth={1.9} />
-                      </span>
+                      {realtimeProviderTab === "cloud" && (
+                        <span className="realtimeUnifiedIcon">
+                          <Radio size={18} strokeWidth={1.9} />
+                        </span>
+                      )}
                       <div>
                         <strong>实时语音对话</strong>
-                        <span>
-                          {realtimeProviderTab === "local"
-                            ? "本地流式全双工 · Breeze 纯克隆 / VoxCPM2 流式 + CPU 零显存 ASR + AEC3"
-                            : "云端免显存对话 · 全局 LLM + 豆包语音合成"}
-                        </span>
+                        {realtimeProviderTab === "cloud" && (
+                          <span>云端免显存对话 · 全局 LLM + 豆包语音合成</span>
+                        )}
                       </div>
                     </div>
 
@@ -8411,7 +8467,7 @@ export function App() {
                         onClick={() => selectRealtimeProviderTab("local")}
                       >
                         <Cpu size={15} strokeWidth={1.9} />
-                        <span>本地流式实时</span>
+                        <span>本地流式</span>
                       </button>
                       <button
                         type="button"
@@ -8421,32 +8477,29 @@ export function App() {
                         onClick={() => selectRealtimeProviderTab("cloud")}
                       >
                         <Cloud size={15} strokeWidth={1.9} />
-                        <span>云端实时对话</span>
+                        <span>云端对话</span>
                       </button>
                     </div>
 
                     <div className="realtimeUnifiedActions">
                       {realtimeProviderTab === "local" ? (
                         <>
-                          <span className={`realtimeEngineState ${realtimeRuntimeState}`}>
-                            {realtimeRuntimeState === "idle" ? "待预热" : realtimeEngineStatus}
-                          </span>
-                          {realtimeRuntimeState === "idle" || realtimeRuntimeState === "error" ? (
-                            <button
-                              type="button"
-                              className="primaryAction realtimeHeaderAction"
-                              onClick={openRealtimeWorkspace}
-                            >
-                              <Radio size={14} strokeWidth={1.9} />
-                              <span>{realtimeRuntimeState === "error" ? "重新预热" : "启动本地引擎"}</span>
-                            </button>
-                          ) : (
+                          {realtimeRuntimeState !== "idle" && (
+                            <span className={`realtimeEngineState ${realtimeRuntimeState}`}>
+                              {realtimeRuntimeState === "ready"
+                                ? `${realtimeResolvedEngine === "breeze_tts2" ? "Breeze" : "VoxCPM2"} · 就绪`
+                                : realtimeRuntimeState === "reserving"
+                                  ? `预热中 ${realtimePrewarmStatus?.percent ?? 10}%`
+                                  : "预热失败"}
+                            </span>
+                          )}
+                          {(realtimeRuntimeState === "ready" || realtimeRuntimeState === "reserving") && (
                             <button
                               type="button"
                               className="secondaryAction realtimeHeaderAction"
                               onClick={() => releaseRealtimeRuntimeReservation(true)}
                             >
-                              <Pause size={14} strokeWidth={1.9} />
+                              <Pause size={13} strokeWidth={1.9} />
                               <span>释放显存</span>
                             </button>
                           )}
@@ -8493,49 +8546,17 @@ export function App() {
                           navigateSettingsSection("common", "#settings-global-llm");
                         }}
                       />
-                    ) : realtimeRuntimeState === "idle" ? (
-                      <section className="realtimeIdleGate" aria-label="本地实时引擎准备">
-                        <div className="realtimeIdleGateCard">
-                          <span className="realtimeIdleGateBadge">LOCAL REALTIME v2 · BREEZE / VOXCPM2 + CPU ASR</span>
-                          <div className="realtimeIdleGateIcon">
-                            <Radio size={30} strokeWidth={1.8} />
-                          </div>
-                          <h2>启动本地流式实时对话</h2>
-                          <p>
-                            直接复用本机托管的 Breeze TTS 2.0（纯克隆首选）或 VoxCPM2（6 步极速流式），并在 CPU 侧运行零显存实时识别与 Smart Turn 语义停顿，支持首句即播、步间软打断与外放 AEC3。
-                          </p>
-                          <div className="realtimeIdleGateHighlights">
-                            <span><Cpu size={14} /> GPU 流式发声 + CPU 零显存 ASR</span>
-                            <span><Waves size={14} /> 首句即播 + 步间软打断</span>
-                            <span><ShieldCheck size={14} /> Smart Turn v3 + 外放 AEC3</span>
-                          </div>
-                          <div className="realtimeIdleGateButtons">
-                            <button
-                              type="button"
-                              className="primaryAction realtimeGatePrimary"
-                              onClick={openRealtimeWorkspace}
-                            >
-                              <Radio size={16} strokeWidth={1.9} />
-                              <span>预热本地实时引擎</span>
-                            </button>
-                            <button
-                              type="button"
-                              className="secondaryAction realtimeGateSecondary"
-                              onClick={() => selectRealtimeProviderTab("cloud")}
-                            >
-                              <Cloud size={16} strokeWidth={1.9} />
-                              <span>改用云端实时对话（免显存）</span>
-                            </button>
-                          </div>
-                        </div>
-                      </section>
                     ) : (
                       <RealtimeWorkspace
                         runtimeState={realtimeRuntimeState}
                         runtimeMessage={realtimeRuntimeMessage}
+                        prewarmStatus={realtimePrewarmStatus}
                         preferredEngine={realtimeEngine}
                         resolvedEngine={realtimeResolvedEngine}
-                        onSelectEngine={(nextEngine) => reserveRealtimeRuntimeReservation(nextEngine)}
+                        onSelectEngine={selectRealtimeEngine}
+                        onStartPrewarm={confirmRealtimeWorkspace}
+                        onReleaseRuntime={() => releaseRealtimeRuntimeReservation(true)}
+                        onSwitchToCloud={() => selectRealtimeProviderTab("cloud")}
                       />
                     )}
                   </div>

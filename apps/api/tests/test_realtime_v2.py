@@ -666,3 +666,113 @@ def test_realtime_asr_pinned_to_sensevoice_even_when_global_asr_is_qwen3(monkeyp
         assert pinned.sensevoice_device == "cpu"
     finally:
         runtime_memory.release_realtime_asr()
+
+
+def test_parallel_prewarm_runs_tts_and_cpu_asr_concurrently_and_exposes_progress(monkeypatch):
+    barrier = threading.Barrier(2, timeout=3.0)
+    concurrent_ok = {"tts": False, "asr": False}
+
+    class FakeBreezeMgr:
+        def __init__(self) -> None:
+            self.process = SimpleNamespace(poll=lambda: None)
+            self._ready = False
+
+        def ensure_started(self) -> None:
+            barrier.wait()
+            concurrent_ok["tts"] = True
+            self._ready = True
+
+    fake_mgr = FakeBreezeMgr()
+
+    def fake_prewarm_asr(_settings, *, prefer_cpu: bool = True):
+        assert prefer_cpu is True
+        barrier.wait()
+        concurrent_ok["asr"] = True
+        return {
+            "ready": True,
+            "backend": "sensevoice_cpu",
+            "device": "cpu",
+            "worker": {"loaded": True, "managed": True, "state": "loaded", "device": "cpu"},
+        }
+
+    monkeypatch.setattr(realtime, "_is_engine_ready", lambda _s, _m: (True, None))
+    monkeypatch.setattr(realtime, "release_conflicting_runtimes", lambda *_a, **_kw: [])
+    monkeypatch.setattr(runtime_memory, "release_conflicting_runtimes", lambda *_a, **_kw: [])
+    monkeypatch.setattr(realtime, "get_breeze_tts2_service_manager", lambda _s: fake_mgr)
+    monkeypatch.setattr(
+        realtime,
+        "get_breeze_tts2_status",
+        lambda _s, probe_timeout_seconds=1.0: {"loaded": True, "state": "loaded", "managed": True},
+    )
+    monkeypatch.setattr(realtime, "get_sherpa_holder", lambda _s: None)
+    monkeypatch.setattr(realtime, "prewarm_realtime_asr", fake_prewarm_asr)
+    monkeypatch.setattr(realtime, "_get_smart_turn_detector", lambda _s: None)
+    monkeypatch.setattr(
+        realtime,
+        "warmup_realtime_voice_sync",
+        lambda *_a, **_kw: {"warmed": True, "cached": False, "elapsed_ms": 120.0},
+    )
+    monkeypatch.setattr(realtime, "release_realtime_asr", lambda: False)
+
+    try:
+        with TestClient(create_app()) as client:
+            reserve = client.post("/v1/realtime/runtime/reserve", json={"engine": "breeze_tts2"})
+            assert reserve.status_code == 200
+
+            prewarm = client.post(
+                "/v1/realtime/runtime/prewarm",
+                json={"engine": "breeze_tts2", "asr_device": "cpu"},
+            )
+            assert prewarm.status_code == 200
+            body = prewarm.json()
+            assert body["ready"] is True
+            assert body["engine"] == "breeze_tts2"
+            assert body["elapsed_seconds"] >= 0
+            assert concurrent_ok == {"tts": True, "asr": True}
+
+            status = client.get("/v1/realtime/runtime/prewarm-status")
+            assert status.status_code == 200
+            st = status.json()
+            assert st["active"] is False
+            assert st["stage"] == "ready"
+            assert st["percent"] == 100
+            assert len(st["steps"]) == 4
+            assert all(step["status"] == "done" for step in st["steps"])
+
+            rel = client.post("/v1/realtime/runtime/release", json={"keep_tts_warm": True})
+            assert rel.status_code == 200
+            st_after = client.get("/v1/realtime/runtime/prewarm-status").json()
+            assert st_after["stage"] == "idle"
+            assert st_after["percent"] == 0
+    finally:
+        runtime_memory.release_realtime_runtime_reservation()
+
+
+def test_is_manager_hot_fast_path_skips_redundant_health_probes():
+    from tts_api.adapters.realtime_tts import _ensure_manager_started_fast, _is_manager_hot
+
+    start_calls = {"n": 0}
+
+    class FakeHotManager:
+        def __init__(self, alive: bool, ready: bool) -> None:
+            self.process = SimpleNamespace(poll=lambda: None if alive else 1) if alive is not None else None
+            self._ready = ready
+
+        def ensure_started(self) -> None:
+            start_calls["n"] += 1
+            self._ready = True
+
+    hot = FakeHotManager(alive=True, ready=True)
+    assert _is_manager_hot(hot) is True
+    asyncio.run(_ensure_manager_started_fast(hot, "Breeze TTS 2.0"))
+    assert start_calls["n"] == 0
+
+    cold = FakeHotManager(alive=True, ready=False)
+    assert _is_manager_hot(cold) is False
+    asyncio.run(_ensure_manager_started_fast(cold, "Breeze TTS 2.0"))
+    assert start_calls["n"] == 1
+
+    dead = FakeHotManager(alive=False, ready=True)
+    assert _is_manager_hot(dead) is False
+    asyncio.run(_ensure_manager_started_fast(dead, "Breeze TTS 2.0"))
+    assert start_calls["n"] == 2

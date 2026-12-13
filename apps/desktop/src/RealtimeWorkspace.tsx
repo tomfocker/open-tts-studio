@@ -2,18 +2,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   Bot,
+  Check,
   CircleAlert,
+  Cloud,
   Cpu,
   Download,
   Gauge,
   KeyRound,
   Loader2,
+  MessageSquare,
   Mic,
-  MicOff,
+  Pause,
   Radio,
   RefreshCw,
   Send,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Trash2,
@@ -21,6 +25,7 @@ import {
   Volume2,
   Wifi,
   WifiOff,
+  X,
   Zap
 } from "lucide-react";
 
@@ -32,8 +37,10 @@ import {
   testRealtimeLlm,
   warmupRealtimeVoice,
   type RealtimeCapabilities,
-  type RealtimeEngineId
+  type RealtimeEngineId,
+  type RealtimePrewarmStatus
 } from "./api";
+import { SiriVoiceOrb, type OrbAudioSample, type SiriOrbMode } from "./components/SiriVoiceOrb";
 import type { GlobalLlmSettings, VoiceInfo } from "./types";
 import { downsamplePcm16AntiAliased, RealtimeAecAudioPlayer } from "./utils/realtimeAudio";
 import "./realtime-workspace.css";
@@ -42,13 +49,18 @@ type ConnectionState = "offline" | "connecting" | "ready" | "error";
 type ChatRole = "user" | "assistant" | "system";
 type RealtimeRuntimeState = "idle" | "reserving" | "ready" | "error";
 type MicMode = "vad" | "ptt";
+type ActiveDrawer = "none" | "settings" | "transcript";
 
 type RealtimeWorkspaceProps = {
   runtimeState?: RealtimeRuntimeState;
   runtimeMessage?: string;
+  prewarmStatus?: RealtimePrewarmStatus | null;
   preferredEngine?: RealtimeEngineId;
   resolvedEngine?: "breeze_tts2" | "voxcpm2";
   onSelectEngine?: (engine: RealtimeEngineId) => void;
+  onStartPrewarm?: () => void;
+  onReleaseRuntime?: () => void;
+  onSwitchToCloud?: () => void;
 };
 
 type RealtimeSessionSettings = {
@@ -134,6 +146,13 @@ const DEFAULT_LLM_SETTINGS: GlobalLlmSettings = {
   maxTokens: 512
 };
 
+const FALLBACK_PREWARM_STEPS: RealtimePrewarmStatus["steps"] = [
+  { id: "reserve", label: "显存整理", status: "running" },
+  { id: "tts", label: "GPU 发声", status: "pending" },
+  { id: "asr", label: "CPU 识别", status: "pending" },
+  { id: "voice", label: "音色缓存", status: "pending" }
+];
+
 function toRealtimeUrl(apiBase: string): string {
   const url = new URL(apiBase);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
@@ -157,15 +176,26 @@ function createCaptureWorkletUrl(): string {
   return URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
 }
 
+function formatMs(ms?: number | null): string {
+  if (ms == null || !Number.isFinite(ms)) return "--";
+  if (ms >= 1000) return `${(ms / 1000).toFixed(2)}s`;
+  return `${Math.round(ms)}ms`;
+}
+
 export function RealtimeWorkspace({
   runtimeState = "ready",
   runtimeMessage = "",
+  prewarmStatus = null,
   preferredEngine = "auto",
   resolvedEngine = "breeze_tts2",
-  onSelectEngine
+  onSelectEngine,
+  onStartPrewarm,
+  onReleaseRuntime,
+  onSwitchToCloud
 }: RealtimeWorkspaceProps) {
   const [connectionState, setConnectionState] = useState<ConnectionState>("offline");
-  const [statusText, setStatusText] = useState("正在恢复上次的实时会话设置…");
+  const [statusText, setStatusText] = useState("");
+  const [activeDrawer, setActiveDrawer] = useState<ActiveDrawer>("none");
   const [llmBaseUrl, setLlmBaseUrl] = useState(DEFAULT_LLM_BASE_URL);
   const [llmModel, setLlmModel] = useState("");
   const [llmApiKey, setLlmApiKey] = useState("");
@@ -205,6 +235,7 @@ export function RealtimeWorkspace({
   const [microphoneActive, setMicrophoneActive] = useState(false);
   const [vadSpeaking, setVadSpeaking] = useState(false);
   const [sending, setSending] = useState(false);
+  const [assistantSpeaking, setAssistantSpeaking] = useState(false);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [aecActive, setAecActive] = useState(false);
   const [capabilities, setCapabilities] = useState<RealtimeCapabilities | null>(null);
@@ -212,6 +243,7 @@ export function RealtimeWorkspace({
   const [serverAsrBackend, setServerAsrBackend] = useState<string>("sensevoice_cpu");
   const [activeServerEngine, setActiveServerEngine] = useState<string>(resolvedEngine);
   const [lastMetrics, setLastMetrics] = useState<TurnMetrics | null>(null);
+  const [localPrewarmElapsed, setLocalPrewarmElapsed] = useState(0);
   const [settingsReady, setSettingsReady] = useState(() => typeof window === "undefined" || !window.desktopRealtimeSettings);
 
   const socketRef = useRef<WebSocket | null>(null);
@@ -224,9 +256,12 @@ export function RealtimeWorkspace({
   const capturePcmRef = useRef(new Int16Array(0));
   const micLevelTickRef = useRef(0);
   const micLevelSmoothRef = useRef(0);
+  const micBandsRef = useRef<[number, number, number, number]>([0, 0, 0, 0]);
   const selectedMicIdRef = useRef(selectedMicId);
   const pttHoldingRef = useRef(false);
   const micModeRef = useRef<MicMode>(micMode);
+  const microphoneActiveRef = useRef(false);
+  const sendingRef = useRef(false);
   const playerRef = useRef<RealtimeAecAudioPlayer | null>(null);
   const messageListRef = useRef<HTMLDivElement | null>(null);
   const settingsSaveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
@@ -239,6 +274,14 @@ export function RealtimeWorkspace({
   if (playerRef.current === null) {
     playerRef.current = new RealtimeAecAudioPlayer();
   }
+
+  useEffect(() => {
+    microphoneActiveRef.current = microphoneActive;
+  }, [microphoneActive]);
+
+  useEffect(() => {
+    sendingRef.current = sending;
+  }, [sending]);
 
   useEffect(() => {
     micModeRef.current = micMode;
@@ -257,6 +300,49 @@ export function RealtimeWorkspace({
     selectedMicIdRef.current = selectedMicId;
     window.localStorage.setItem("opentts-realtime-mic-device", selectedMicId);
   }, [selectedMicId]);
+
+  useEffect(() => {
+    if (runtimeState !== "reserving") {
+      setLocalPrewarmElapsed(0);
+      return;
+    }
+    const startedAt = performance.now();
+    const timer = window.setInterval(() => {
+      setLocalPrewarmElapsed((performance.now() - startedAt) / 1000);
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [runtimeState]);
+
+  useEffect(() => {
+    if (!assistantSpeaking) return;
+    let quietCount = 0;
+    const timer = window.setInterval(() => {
+      const playing = playerRef.current?.isActivelyPlaying() ?? false;
+      if (playing || sendingRef.current) {
+        quietCount = 0;
+        return;
+      }
+      quietCount += 1;
+      if (quietCount >= 3) {
+        setAssistantSpeaking(false);
+      }
+    }, 110);
+    return () => window.clearInterval(timer);
+  }, [assistantSpeaking]);
+
+  useEffect(() => {
+    if (activeDrawer === "none") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        event.stopPropagation();
+        setActiveDrawer("none");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [activeDrawer]);
 
   const refreshMicDevices = useCallback(async () => {
     if (!navigator.mediaDevices?.enumerateDevices) return;
@@ -315,16 +401,15 @@ export function RealtimeWorkspace({
 
   useEffect(() => {
     const list = messageListRef.current;
-    if (list) {
+    if (list && activeDrawer === "transcript") {
       list.scrollTop = list.scrollHeight;
     }
-  }, [messages, partialTranscript]);
+  }, [messages, partialTranscript, activeDrawer]);
 
   useEffect(() => {
     const legacyBridge = window.desktopRealtimeSettings;
     const llmBridge = window.desktopLlmSettings;
     if (!legacyBridge && !llmBridge) {
-      setStatusText("填写本地或云端 LLM 后连接。");
       setSettingsReady(true);
       return;
     }
@@ -358,10 +443,6 @@ export function RealtimeWorkspace({
         if (!globalSettings && llmBridge && (legacy?.llmModel || legacy?.llmApiKey)) {
           void llmBridge.save(global);
         }
-        setStatusText(global.baseUrl && global.model
-          ? "已恢复上次的模型配置，点击麦克风即可开聊。"
-          : "填写本地或云端 LLM 后连接。"
-        );
       })
       .finally(() => {
         if (!cancelled) setSettingsReady(true);
@@ -382,7 +463,6 @@ export function RealtimeWorkspace({
         setLlmBaseUrl(settings.baseUrl || DEFAULT_LLM_BASE_URL);
         setLlmModel(settings.model);
         setLlmApiKey(settings.apiKey);
-        setStatusText(settings.baseUrl && settings.model ? "全局 LLM 设置已更新。" : "填写本地或云端 LLM 后连接。");
       }).catch(() => undefined);
     };
     window.addEventListener("opentts:llm-settings-changed", listener);
@@ -435,6 +515,7 @@ export function RealtimeWorkspace({
   }, []);
 
   const stopPlayback = useCallback((): number => {
+    setAssistantSpeaking(false);
     return playerRef.current?.stop() ?? 0;
   }, []);
 
@@ -485,6 +566,7 @@ export function RealtimeWorkspace({
     setVadSpeaking(false);
     setPartialTranscript("");
     setSending(false);
+    setAssistantSpeaking(false);
   }, [clearHeartbeat]);
 
   const connect = useCallback(async (): Promise<boolean> => {
@@ -496,13 +578,14 @@ export function RealtimeWorkspace({
     if (connectionPromiseRef.current) return connectionPromiseRef.current;
     if (!llmBaseUrl.trim() || !llmModel.trim()) {
       setConnectionState("error");
-      setStatusText("请先填写 OpenAI 兼容 LLM 地址和模型名。");
+      setStatusText("请先在设置中填写 OpenAI 兼容 LLM 地址和模型名。");
+      setActiveDrawer("settings");
       return false;
     }
     if (ttsEnabled && runtimeState !== "ready") {
       setConnectionState(runtimeState === "error" ? "error" : "offline");
       setStatusText(runtimeMessage || (runtimeState === "reserving"
-        ? "正在预热实时流式语音模型与 CPU 零显存 ASR，请稍候。"
+        ? "正在并行预热实时语音模型与 CPU 零显存 ASR，请稍候。"
         : "实时语音尚未完成模型预热。"));
       return false;
     }
@@ -536,15 +619,14 @@ export function RealtimeWorkspace({
           }
         }, 25_000);
         setConnectionState("ready");
-        setStatusText("已连接，等待你说话或输入文字。");
+        setStatusText("");
         settle(true);
       };
       socket.onmessage = (event) => {
         if (event.data instanceof ArrayBuffer) {
           const sampleRate = (socket as WebSocket & { __openTtsSampleRate?: number }).__openTtsSampleRate ?? 24_000;
           void playerRef.current?.pushPcm16(event.data, sampleRate).catch(() => {
-            setPlaybackError("系统阻止了音频播放；请再点击一次麦克风或发送按钮后重试。");
-            setStatusText("音频播放初始化失败，文字回复仍可使用。");
+            setPlaybackError("系统阻止了音频播放；请再点击一次光球或麦克风重试。");
           });
           return;
         }
@@ -563,7 +645,7 @@ export function RealtimeWorkspace({
           if (typeof caps.asr === "string") setServerAsrBackend(caps.asr);
           if (typeof caps.recommended_tts_engine === "string") setActiveServerEngine(caps.recommended_tts_engine);
           if (payload.vad_error) {
-            setStatusText(`文字对话可用；麦克风暂不可用：${String(payload.vad_error)}`);
+            setStatusText(`麦克风检测暂不可用：${String(payload.vad_error)}（仍可在右侧记录栏文字输入）`);
           }
           return;
         }
@@ -572,14 +654,7 @@ export function RealtimeWorkspace({
           setActiveServerEngine(engine);
           if (typeof payload.asr_backend === "string") setServerAsrBackend(payload.asr_backend);
           if (typeof payload.turn_detector === "string") setServerTurnDetector(payload.turn_detector);
-          const engineLabel = engine === "breeze_tts2"
-            ? "Breeze TTS 2.0 纯克隆流式"
-            : engine === "voxcpm2"
-              ? `VoxCPM2 ${String(payload.voxcpm_steps ?? voxcpmSteps)}步流式`
-              : "流式语音";
-          setStatusText(Boolean(payload.tts_enabled)
-            ? `会话已就绪（${engineLabel}），首句即刻起播，回答时开口可软打断。`
-            : "会话已就绪，当前仅输出文字。");
+          setStatusText("");
           return;
         }
         if (type === "vad") {
@@ -588,17 +663,12 @@ export function RealtimeWorkspace({
           const transition = String(payload.transition || "");
           if (transition === "speech_start") {
             setPartialTranscript("");
-            setStatusText("正在聆听…");
-          }
-          if (transition === "speech_end") {
-            setStatusText("停顿已确认，正在用 CPU 实时识别语音…");
+            setStatusText("");
           }
           return;
         }
         if (type === "asr.started") {
           setSending(true);
-          const backend = String(payload.backend || serverAsrBackend);
-          setStatusText(backend === "sherpa_onnx" ? "正在完成流式识别…" : "正在用 CPU 零显存 SenseVoice 识别语音…");
           return;
         }
         if (type === "asr.partial") {
@@ -608,14 +678,12 @@ export function RealtimeWorkspace({
         if (type === "asr.empty") {
           setPartialTranscript("");
           setSending(false);
-          setStatusText("未检测到清晰语音，继续聆听…");
           return;
         }
         if (type === "asr.completed") {
           const text = String(payload.text || "");
           setPartialTranscript("");
           if (text) appendMessage({ id: `user-${Date.now()}`, role: "user", text });
-          setStatusText("识别完成，正在流式生成回复与首句语音…");
           return;
         }
         if (type === "assistant.started") {
@@ -633,31 +701,22 @@ export function RealtimeWorkspace({
           )));
           return;
         }
-        if (type === "assistant.audio.generating") {
-          setStatusText("正在边生成边合成语音…");
-          return;
-        }
-        if (type === "assistant.audio.preparing") {
-          setStatusText(String(payload.message || "正在准备实时流式语音…"));
-          return;
-        }
         if (type === "assistant.audio.start") {
           const sampleRate = Number(payload.sample_rate) || 24_000;
           playerRef.current?.beginSegment(String(payload.audio_id || crypto.randomUUID()));
           (socket as WebSocket & { __openTtsSampleRate?: number }).__openTtsSampleRate = sampleRate;
           setPlaybackError(null);
-          setStatusText("正在流式播放，开口即可随时软打断。");
+          setAssistantSpeaking(true);
           return;
         }
         if (type === "assistant.audio.completed") {
           void playerRef.current?.flushPending().catch(() => {
-            setPlaybackError("系统阻止了音频播放；请再点击一次麦克风或发送按钮后重试。");
-            setStatusText("音频播放初始化失败，文字回复仍可使用。");
+            setPlaybackError("系统阻止了音频播放；请再点击一次光球重试。");
           });
           return;
         }
         if (type === "assistant.audio.error") {
-          setStatusText(`本句语音未能生成：${String(payload.message || "TTS 返回了错误")}；文字回复仍可继续。`);
+          setStatusText(`本句语音未能生成：${String(payload.message || "TTS 返回了错误")}`);
           return;
         }
         if (type === "assistant.audio.fallback") {
@@ -681,12 +740,13 @@ export function RealtimeWorkspace({
         }
         if (type === "assistant.completed") {
           setSending(false);
-          setStatusText(Boolean(payload.interrupted) ? "已软打断，模型保持热驻留，可立刻继续对话。" : "本轮对话完成。");
+          if (Boolean(payload.interrupted)) {
+            setAssistantSpeaking(false);
+          }
           return;
         }
         if (type === "interrupt.ack") {
           stopPlayback();
-          setStatusText("已软打断播放，正在切换到你的新输入。");
           return;
         }
         if (type === "turn.dropped") {
@@ -695,6 +755,7 @@ export function RealtimeWorkspace({
         }
         if (type === "asr.error" || type === "assistant.error" || type === "error") {
           setSending(false);
+          setAssistantSpeaking(false);
           setPartialTranscript("");
           setConnectionState(type === "error" ? "error" : "ready");
           setStatusText(String(payload.message || "实时会话发生错误。"));
@@ -703,7 +764,7 @@ export function RealtimeWorkspace({
       socket.onerror = () => {
         clearHeartbeat();
         setConnectionState("error");
-        setStatusText("无法连接本地实时后端，请确认 OpenTTS 后端在线。");
+        setStatusText("无法连接本地实时后端，请确认 OpenTTS 服务在线。");
         settle(false);
       };
       socket.onclose = () => {
@@ -713,6 +774,7 @@ export function RealtimeWorkspace({
         setVadSpeaking(false);
         setPartialTranscript("");
         setSending(false);
+        setAssistantSpeaking(false);
         setConnectionState((state) => (state === "error" ? "error" : "offline"));
         settle(false);
       };
@@ -728,11 +790,9 @@ export function RealtimeWorkspace({
     llmModel,
     runtimeMessage,
     runtimeState,
-    serverAsrBackend,
     sessionPayload,
     stopPlayback,
-    ttsEnabled,
-    voxcpmSteps
+    ttsEnabled
   ]);
 
   const stopMicrophone = useCallback(async () => {
@@ -751,6 +811,7 @@ export function RealtimeWorkspace({
     if (context && context.state !== "closed") await context.close();
     capturePcmRef.current = new Int16Array(0);
     micLevelSmoothRef.current = 0;
+    micBandsRef.current = [0, 0, 0, 0];
     setMicLevel(0);
     setMicrophoneActive(false);
     setVadSpeaking(false);
@@ -764,7 +825,7 @@ export function RealtimeWorkspace({
     const connected = await connect();
     if (!connected) return;
     if (!navigator.mediaDevices?.getUserMedia) {
-      setStatusText("当前运行环境不支持麦克风采集。仍可使用文字对话。");
+      setStatusText("当前运行环境不支持麦克风采集，可在对话抽屉中使用文字输入。");
       return;
     }
     try {
@@ -794,13 +855,29 @@ export function RealtimeWorkspace({
         const samples = event.data;
         if (samples && samples.length) {
           let sumSq = 0;
+          let diffSq = 0;
+          let prev = samples[0];
           for (let i = 0; i < samples.length; i += 1) {
-            sumSq += samples[i] * samples[i];
+            const v = samples[i];
+            sumSq += v * v;
+            const d = v - prev;
+            diffSq += d * d;
+            prev = v;
           }
           const rms = Math.sqrt(sumSq / samples.length);
+          const hfRms = Math.sqrt(diffSq / samples.length);
           const db = 20 * Math.log10(Math.max(rms, 1e-5));
           const normalized = Math.max(0, Math.min(100, ((db + 58) / 48) * 100));
           micLevelSmoothRef.current = micLevelSmoothRef.current * 0.65 + normalized * 0.35;
+          const lvl = micLevelSmoothRef.current / 100;
+          const brightness = Math.min(1, hfRms / Math.max(rms * 1.4, 1e-4));
+          const b = micBandsRef.current;
+          micBandsRef.current = [
+            b[0] * 0.6 + Math.min(1, lvl * (1.15 - brightness * 0.3)) * 0.4,
+            b[1] * 0.6 + Math.min(1, lvl * 1.05) * 0.4,
+            b[2] * 0.6 + Math.min(1, lvl * (0.65 + brightness * 0.65)) * 0.4,
+            b[3] * 0.6 + Math.min(1, lvl * (0.35 + brightness * 0.85)) * 0.4
+          ];
           const now = performance.now();
           if (now - micLevelTickRef.current >= 55) {
             micLevelTickRef.current = now;
@@ -830,9 +907,7 @@ export function RealtimeWorkspace({
       captureNodeRef.current = node;
       captureWorkletUrlRef.current = workletUrl;
       setMicrophoneActive(true);
-      setStatusText(micModeRef.current === "ptt"
-        ? "按键通话已开启：按住空格键或下方话筒按钮说话，松开立刻发送。"
-        : "自由麦已开启：已启用 AEC3 回声消除，停顿自动识别，回答时开口可随时软打断。");
+      setStatusText("");
     } catch (error) {
       await stopMicrophone();
       setStatusText(error instanceof Error ? `无法启用麦克风：${error.message}` : "无法启用麦克风，请检查系统权限。");
@@ -859,7 +934,7 @@ export function RealtimeWorkspace({
   const handleDownloadSmartTurn = useCallback(async () => {
     if (smartTurnDownloading) return;
     setSmartTurnDownloading(true);
-    setStatusText("正在下载 Pipecat Smart Turn v3 语义停顿模型（约 8 MB）…");
+    setStatusText("正在下载 Smart Turn v3 语义停顿模型（约 8 MB）…");
     try {
       const result = await downloadRealtimeSmartTurn();
       const refreshed = await fetchRealtimeCapabilities().catch(() => null);
@@ -867,7 +942,7 @@ export function RealtimeWorkspace({
       if (result.available) {
         setServerTurnDetector("smart-turn-v3");
         configureOpenSession();
-        setStatusText("Smart Turn v3 已就绪（约 250ms 快速确认停顿，思考停顿不抢话）。");
+        setStatusText("Smart Turn v3 已启用，思考停顿不再抢话。");
       }
     } catch (error) {
       setStatusText(error instanceof Error ? error.message : "下载 Smart Turn v3 模型失败。");
@@ -902,7 +977,7 @@ export function RealtimeWorkspace({
     let cancelled = false;
     const timer = window.setTimeout(() => {
       setVoiceWarmupState("warming");
-      setVoiceWarmupNote("正在预热音色缓存…");
+      setVoiceWarmupNote("音色预热中…");
       void warmupRealtimeVoice({
         engine: effectiveEngine,
         voiceId: voiceId || null,
@@ -914,8 +989,8 @@ export function RealtimeWorkspace({
             setVoiceWarmupState("ready");
             setVoiceWarmupNote(
               res.cached
-                ? "音色热缓存命中（首句即播）"
-                : `音色已预热（${Math.round(res.elapsed_ms ?? 0)}ms）`
+                ? "热缓存命中"
+                : `已预热 ${Math.round(res.elapsed_ms ?? 0)}ms`
             );
           } else {
             setVoiceWarmupState("idle");
@@ -925,7 +1000,7 @@ export function RealtimeWorkspace({
         .catch(() => {
           if (cancelled) return;
           setVoiceWarmupState("error");
-          setVoiceWarmupNote("音色预热跳过（将在首句自动编码）");
+          setVoiceWarmupNote("首句自动编码");
         });
     }, 280);
     return () => {
@@ -945,7 +1020,6 @@ export function RealtimeWorkspace({
     pttHoldingRef.current = true;
     setPttHolding(true);
     setVadSpeaking(true);
-    setStatusText("按键通话中…松开立刻识别并回答");
   }, [microphoneActive, sending, stopPlayback]);
 
   const endPttTalk = useCallback(() => {
@@ -960,7 +1034,6 @@ export function RealtimeWorkspace({
         capturePcmRef.current = new Int16Array(0);
       }
       socket.send(JSON.stringify({ type: "audio.commit" }));
-      setStatusText("已松开，正在 0 尾延迟识别…");
     }
   }, []);
 
@@ -1005,7 +1078,7 @@ export function RealtimeWorkspace({
     socket.send(JSON.stringify({ type: "text.input", text, played_ms: playedMs }));
     setDraft("");
     setSending(true);
-    setStatusText("正在流式生成回复与首句语音…");
+    setStatusText("");
   }, [activatePlayback, appendMessage, connect, draft, sending, stopPlayback]);
 
   const requestInterrupt = useCallback(() => {
@@ -1024,7 +1097,7 @@ export function RealtimeWorkspace({
     setPartialTranscript("");
     setLastMetrics(null);
     setSending(false);
-    setStatusText("已清除本次会话上下文。");
+    setStatusText("");
   }, [stopPlayback]);
 
   useEffect(() => {
@@ -1037,12 +1110,38 @@ export function RealtimeWorkspace({
     configureOpenSession();
   }, [configureOpenSession]);
 
+  useEffect(() => {
+    if (runtimeState === "idle") {
+      void stopMicrophone();
+      disconnect();
+    }
+  }, [disconnect, runtimeState, stopMicrophone]);
+
   useEffect(() => () => {
     void stopMicrophone();
     disconnect();
     void playerRef.current?.dispose();
   }, [disconnect, stopMicrophone]);
 
+  const readOrbAudio = useCallback((): OrbAudioSample => {
+    const player = playerRef.current;
+    if (player?.isActivelyPlaying()) {
+      return {
+        level: player.getOutputLevel(),
+        bands: player.getOutputBands()
+      };
+    }
+    if (microphoneActiveRef.current) {
+      const level = micLevelSmoothRef.current / 100;
+      return {
+        level: Math.min(1, level * 1.15),
+        bands: micBandsRef.current
+      };
+    }
+    return { level: 0, bands: [0, 0, 0, 0] };
+  }, []);
+
+  const llmConfigured = Boolean(llmBaseUrl.trim() && llmModel.trim());
   const activeVoice = compatibleVoices.find((voice) => voice.id === voiceId);
   const statusClass = connectionState === "ready"
     ? "ready"
@@ -1051,363 +1150,493 @@ export function RealtimeWorkspace({
       : connectionState === "error"
         ? "error"
         : "offline";
-  const engineDisplayName = !ttsEnabled
-    ? "纯文字回复"
-    : activeServerEngine === "breeze_tts2"
-      ? "Breeze TTS 2.0 · 纯克隆"
-      : `VoxCPM2 · ${voxcpmSteps}步流式`;
-  const runtimeStatusLabel = runtimeState === "ready"
-    ? "GPU 语音 + CPU ASR 已就绪"
+
+  const orbMode: SiriOrbMode = useMemo(() => {
+    if (runtimeState === "idle") return "idle";
+    if (runtimeState === "reserving") return "prewarming";
+    if (runtimeState === "error" || connectionState === "error") return "error";
+    if (pttHolding || vadSpeaking) return "user_speaking";
+    if (assistantSpeaking) return "assistant_speaking";
+    if (sending) return "thinking";
+    if (microphoneActive) return "listening";
+    return "idle";
+  }, [assistantSpeaking, connectionState, microphoneActive, pttHolding, runtimeState, sending, vadSpeaking]);
+
+  const prewarmPercent = prewarmStatus && prewarmStatus.stage !== "idle"
+    ? prewarmStatus.percent
+    : Math.min(88, Math.max(8, Math.round(localPrewarmElapsed * 4.5)));
+  const prewarmElapsedDisplay = Math.max(
+    localPrewarmElapsed,
+    prewarmStatus && prewarmStatus.stage !== "idle" ? prewarmStatus.elapsed_seconds : 0
+  );
+  const prewarmSteps = prewarmStatus?.steps?.length ? prewarmStatus.steps : FALLBACK_PREWARM_STEPS;
+
+  const latestCaption = useMemo(() => {
+    if (partialTranscript.trim()) {
+      return { role: "user" as const, text: partialTranscript.trim(), live: true };
+    }
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const item = messages[i];
+      if (item.text.trim()) {
+        return { role: item.role, text: item.text.trim(), live: false };
+      }
+    }
+    return null;
+  }, [messages, partialTranscript]);
+
+  const stageTitle = useMemo(() => {
+    if (runtimeState === "idle") return "点击光球，开启实时语音";
+    if (runtimeState === "reserving") {
+      return prewarmStatus?.label || "正在并行预热实时语音模型…";
+    }
+    if (runtimeState === "error") return "实时引擎未能启动";
+    if (!llmConfigured) return "请先配置全局 LLM";
+    if (connectionState === "connecting") return "正在建立实时连接…";
+    if (pttHolding) return "正在聆听 · 松开即发送";
+    if (vadSpeaking) return "正在聆听…";
+    if (assistantSpeaking) return "正在回复 · 开口可打断";
+    if (sending) return "正在思考…";
+    if (microphoneActive) {
+      return micMode === "ptt" ? "按住空格或光球说话" : "聆听中 · 直接开口说话";
+    }
+    return "点击光球开始对话";
+  }, [
+    assistantSpeaking,
+    connectionState,
+    llmConfigured,
+    micMode,
+    microphoneActive,
+    prewarmStatus?.label,
+    pttHolding,
+    runtimeState,
+    sending,
+    vadSpeaking
+  ]);
+
+  const isPttOrb = runtimeState === "ready" && microphoneActive && micMode === "ptt";
+
+  const handleOrbClick = useCallback(() => {
+    if (runtimeState === "reserving") return;
+    if (runtimeState === "idle" || runtimeState === "error") {
+      onStartPrewarm?.();
+      return;
+    }
+    if (!llmConfigured) {
+      setActiveDrawer("settings");
+      return;
+    }
+    if (isPttOrb) return;
+    if (assistantSpeaking || sending) {
+      requestInterrupt();
+      return;
+    }
+    void startMicrophone();
+  }, [
+    assistantSpeaking,
+    isPttOrb,
+    llmConfigured,
+    onStartPrewarm,
+    requestInterrupt,
+    runtimeState,
+    sending,
+    startMicrophone
+  ]);
+
+  const orbAriaLabel = runtimeState === "idle"
+    ? "点击启动本地实时语音引擎"
     : runtimeState === "reserving"
-      ? "正在预热实时模型…"
+      ? `实时引擎预热中 ${prewarmPercent}%`
       : runtimeState === "error"
-        ? "实时预热失败"
-        : "待预热";
-  const turnDetectorLabel = serverTurnDetector === "smart-turn-v3" ? "Smart Turn v3" : "Silero VAD";
-  const asrLabel = serverAsrBackend === "sherpa_onnx" ? "sherpa-onnx 流式" : "SenseVoice CPU";
+        ? "重试预热本地实时语音引擎"
+        : isPttOrb
+          ? "按住说话，松开立刻发送"
+          : (assistantSpeaking || sending)
+            ? "点击软打断当前回复"
+            : microphoneActive
+              ? "点击暂停麦克风聆听"
+              : "点击开启麦克风开始实时对话";
+
+  const engineShortLabel = !ttsEnabled
+    ? "纯文字"
+    : activeServerEngine === "breeze_tts2"
+      ? "Breeze 纯克隆"
+      : `VoxCPM2 · ${voxcpmSteps}步`;
+  const voiceShortLabel = activeVoice?.name || (effectiveEngine === "breeze_tts2" ? "Breeze 默认音色" : "VoxCPM2 默认音色");
+  const metricsTooltip = lastMetrics
+    ? [
+        lastMetrics.totalFirstAudioMs != null ? `首音 ${formatMs(lastMetrics.totalFirstAudioMs)}` : "",
+        lastMetrics.asrMs != null ? `ASR ${formatMs(lastMetrics.asrMs)}` : "",
+        lastMetrics.llmTtftMs != null ? `LLM首字 ${formatMs(lastMetrics.llmTtftMs)}` : "",
+        lastMetrics.ttsTtfaMs != null ? `TTS首包 ${formatMs(lastMetrics.ttsTtfaMs)}` : "",
+        lastMetrics.ttsRtf != null ? `RTF ${lastMetrics.ttsRtf.toFixed(2)}` : "",
+        lastMetrics.vadTailMs != null ? `停顿 ${formatMs(lastMetrics.vadTailMs)}` : ""
+      ].filter(Boolean).join(" · ")
+    : "";
 
   return (
-    <section className="realtimeWorkspace" aria-label="实时语音交互">
-      <aside className="realtimeSettingsPanel">
-        <div className="realtimePanelHeading">
-          <div className="realtimeIcon"><Radio size={18} strokeWidth={2} /></div>
-          <div><span>实时语音交互</span><strong>Realtime Voice v2</strong></div>
+    <section className={`realtimeSiriWorkspace mode-${orbMode}`} aria-label="实时语音交互">
+      {/* 极简全画幅中心光球主舞台 */}
+      <div className="siriStage">
+        <div className="siriAmbientGlow" aria-hidden="true" />
+
+        <div className="siriOrbHero">
+          <SiriVoiceOrb
+            mode={orbMode}
+            progress={prewarmPercent}
+            readAudio={readOrbAudio}
+            onClick={handleOrbClick}
+            onMouseDown={isPttOrb ? beginPttTalk : undefined}
+            onMouseUp={isPttOrb ? endPttTalk : undefined}
+            onMouseLeave={isPttOrb ? endPttTalk : undefined}
+            onTouchStart={isPttOrb ? beginPttTalk : undefined}
+            onTouchEnd={isPttOrb ? endPttTalk : undefined}
+            disabled={runtimeState === "reserving"}
+            ariaLabel={orbAriaLabel}
+            title={orbAriaLabel}
+          />
         </div>
 
-        <label className="realtimeField">
-          <span>实时语音引擎</span>
-          <select
-            value={preferredEngine}
-            onChange={(event) => {
-              const next = event.target.value as RealtimeEngineId;
-              onSelectEngine?.(next);
-            }}
-            disabled={!ttsEnabled || runtimeState === "reserving"}
-          >
-            <option value="auto">自动首选（优先 Breeze 纯克隆）</option>
-            <option value="breeze_tts2">
-              Breeze TTS 2.0（纯克隆 0.18s 首音）{capabilities && !capabilities.engines.breeze_tts2.ready ? " · 未安装" : ""}
-            </option>
-            <option value="voxcpm2">
-              VoxCPM2（6 步极速流式 · 48kHz）{capabilities && !capabilities.engines.voxcpm2.ready ? " · 未安装" : ""}
-            </option>
-          </select>
-          <small>
-            {effectiveEngine === "breeze_tts2"
-              ? "单分支 cfg=1.0 纯克隆，原生流式免编译且支持 [笑]/[叹气]；ASR 跑在 CPU 零显存争抢。"
-              : "复用托管 VoxCPM2 与 Prompt Cache，默认 6 步流式兼顾速度与音质。"}
-          </small>
-        </label>
-
-        {effectiveEngine === "voxcpm2" && ttsEnabled && (
-          <label className="realtimeField">
-            <span>VoxCPM2 实时推理步数（{voxcpmSteps} 步）</span>
-            <input
-              type="range"
-              min={4}
-              max={10}
-              step={1}
-              value={voxcpmSteps}
-              onChange={(event) => setVoxcpmSteps(Number(event.target.value))}
-            />
-            <small>推荐 5–6 步确保 RTF 明显小于 1.0 且流畅不断流。</small>
-          </label>
-        )}
-
-        <label className="realtimeField">
-          <div className="realtimeFieldRow">
-            <span>回答音色</span>
-            {ttsEnabled && voiceWarmupState !== "idle" && (
-              <span className={`realtimeWarmupTag ${voiceWarmupState}`}>
-                {voiceWarmupState === "warming" ? <Loader2 className="spin" size={11} /> : <Zap size={11} />}
-                {voiceWarmupNote}
-              </span>
-            )}
-          </div>
-          <select value={voiceId} onChange={(event) => setVoiceId(event.target.value)} disabled={!ttsEnabled}>
-            <option value="">{effectiveEngine === "breeze_tts2" ? "Breeze 默认音色" : "VoxCPM2 默认音色"}</option>
-            {compatibleVoices.map((voice) => <option key={voice.id} value={voice.id}>{voice.name}</option>)}
-          </select>
-          {ttsEnabled && !activeVoice && (
-            <small>
-              {effectiveEngine === "breeze_tts2"
-                ? "Breeze 纯克隆仅列出含参考原文的角色（可在音色库一键识别）。"
-                : "VoxCPM2 支持可控克隆与极致克隆全部音色。"}
-            </small>
+        {/* 状态主标题 */}
+        <div className="siriHeadline" role={orbMode === "error" ? "alert" : "status"} aria-live="polite">
+          <h2>{stageTitle}</h2>
+          {runtimeState === "reserving" && (
+            <span className="siriPrewarmCounter">
+              {prewarmElapsedDisplay.toFixed(1)}s · {prewarmPercent}%
+            </span>
           )}
-        </label>
+        </div>
 
-        <div className="realtimeField">
-          <div className="realtimeFieldRow">
-            <span><Mic size={13} /> 麦克风设备</span>
-            <button
-              type="button"
-              className="realtimeMiniLink"
-              onClick={() => void refreshMicDevices()}
-              title="刷新麦克风列表"
-            >
-              <RefreshCw size={11} /> 刷新
-            </button>
-          </div>
-          <select
-            value={selectedMicId}
-            onChange={(event) => void handleSelectMicDevice(event.target.value)}
-            aria-label="选择麦克风设备"
-          >
-            <option value="">系统默认麦克风</option>
-            {micDevices.map((device, index) => (
-              <option key={device.deviceId || `mic-${index}`} value={device.deviceId}>
-                {device.label || `麦克风设备 ${index + 1}`}
-              </option>
-            ))}
-          </select>
-          <div className="realtimeLevelMeterWrap" aria-label={`当前麦克风音量 ${micLevel}%`}>
-            <div className="realtimeLevelMeter">
-              <div
-                className={`realtimeLevelFill ${vadSpeaking ? "speaking" : ""} ${microphoneActive ? "active" : ""}`}
-                style={{ width: `${microphoneActive ? Math.max(2, micLevel) : 0}%` }}
-              />
+        {/* 动态副区：严格固定视觉重心，按状态展示最精简的核心信息 */}
+        <div className="siriSubArea">
+          {runtimeState === "idle" && (
+            <div className="siriIdleControls">
+              <div className="siriQuickEnginePill" role="radiogroup" aria-label="选择本地实时语音引擎">
+                <button
+                  type="button"
+                  className={effectiveEngine === "breeze_tts2" ? "active" : ""}
+                  onClick={() => onSelectEngine?.("breeze_tts2")}
+                >
+                  Breeze 纯克隆
+                </button>
+                <button
+                  type="button"
+                  className={effectiveEngine === "voxcpm2" ? "active" : ""}
+                  onClick={() => onSelectEngine?.("voxcpm2")}
+                >
+                  VoxCPM2 · {voxcpmSteps}步
+                </button>
+              </div>
+              <p className="siriQuietHint">
+                GPU 流式发声与 CPU 零显存识别并行预热，离开页面自动释放独占锁
+              </p>
+              {onSwitchToCloud && (
+                <button type="button" className="siriGhostLink" onClick={onSwitchToCloud}>
+                  <Cloud size={13} />
+                  <span>或切换云端免显存实时对话</span>
+                </button>
+              )}
             </div>
-            <span className="realtimeLevelValue">{microphoneActive ? `${micLevel}%` : "未开麦"}</span>
-          </div>
+          )}
+
+          {runtimeState === "reserving" && (
+            <div className="siriPrewarmPanel">
+              <p className="siriPrewarmDetail">
+                {prewarmStatus?.detail || runtimeMessage || "GPU 发声模型与 CPU 识别进程同步加载中，完成后即可直接对话…"}
+              </p>
+              <div className="siriPrewarmSteps" aria-label="预热阶段进度">
+                {prewarmSteps.map((step) => (
+                  <span key={step.id} className={`siriStepChip status-${step.status}`} title={step.detail || step.label}>
+                    {step.status === "done" ? (
+                      <Check size={12} strokeWidth={2.5} />
+                    ) : step.status === "running" ? (
+                      <Loader2 size={12} className="spin" />
+                    ) : step.status === "error" ? (
+                      <CircleAlert size={12} />
+                    ) : (
+                      <span className="siriStepDot" />
+                    )}
+                    <span>{step.label}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {runtimeState === "error" && (
+            <div className="siriErrorPanel">
+              <p className="siriErrorText">{runtimeMessage || prewarmStatus?.error || "请检查本机模型文件或显存状态后重试。"}</p>
+              <div className="siriErrorActions">
+                {onStartPrewarm && (
+                  <button type="button" className="siriPillAction primary" onClick={onStartPrewarm}>
+                    <RefreshCw size={13} />
+                    <span>重新预热</span>
+                  </button>
+                )}
+                {onSwitchToCloud && (
+                  <button type="button" className="siriPillAction" onClick={onSwitchToCloud}>
+                    <Cloud size={13} />
+                    <span>改用云端对话</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {runtimeState === "ready" && (
+            <div className="siriLiveCaptionZone">
+              {!llmConfigured ? (
+                <button
+                  type="button"
+                  className="siriPillAction primary"
+                  onClick={() => setActiveDrawer("settings")}
+                >
+                  <SlidersHorizontal size={13} />
+                  <span>打开设置填写 LLM 地址与模型</span>
+                </button>
+              ) : playbackError ? (
+                <div className="siriInlineAlert">
+                  <CircleAlert size={14} />
+                  <span>{playbackError}</span>
+                </div>
+              ) : statusText ? (
+                <div className={`siriInlineAlert ${connectionState === "error" ? "error" : "info"}`}>
+                  <CircleAlert size={14} />
+                  <span>{statusText}</span>
+                </div>
+              ) : latestCaption ? (
+                <button
+                  type="button"
+                  className={`siriCaptionButton ${latestCaption.live ? "live" : ""} role-${latestCaption.role}`}
+                  onClick={() => setActiveDrawer("transcript")}
+                  title="点击查看完整对话记录与文字输入"
+                >
+                  <span className="siriCaptionRole">
+                    {latestCaption.live ? "识别中" : latestCaption.role === "user" ? "你" : "助手"}
+                  </span>
+                  <span className="siriCaptionText">{latestCaption.text}</span>
+                </button>
+              ) : (
+                <p className="siriQuietHint">
+                  {microphoneActive
+                    ? (micMode === "ptt" ? "按住空格键或光球说话，松开 0 延迟识别" : "首句即播 · 回答时直接开口即可随时软打断")
+                    : "点击中央光球或下方麦克风即可开始自然语音对话"}
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
-        <div className="realtimeField">
-          <span>拾音模式</span>
-          <div className="realtimeSegmented" role="radiogroup" aria-label="拾音模式">
-            <button
-              type="button"
-              className={micMode === "vad" ? "active" : ""}
-              onClick={() => setMicMode("vad")}
-            >
-              自由麦 · 自动停顿
-            </button>
-            <button
-              type="button"
-              className={micMode === "ptt" ? "active" : ""}
-              onClick={() => setMicMode("ptt")}
-            >
-              按键通话 · Space
-            </button>
-          </div>
-        </div>
-
-        {micMode === "vad" && (
-          <label className="realtimeField">
-            <div className="realtimeFieldRow">
-              <span><Gauge size={13} /> VAD 触发灵敏度</span>
-              <span className="realtimeWarmupTag idle">
-                {vadThreshold.toFixed(2)} · {vadThreshold <= 0.4 ? "高灵敏" : vadThreshold >= 0.65 ? "抗噪防误触" : "均衡"}
+        {/* 底部极淡微状态条 + 三键液态玻璃控制坞 */}
+        <footer className="siriBottomBar">
+          {runtimeState === "ready" && (
+            <div className="siriMicroMeta">
+              <span>{engineShortLabel}</span>
+              <span className="siriMetaDot">·</span>
+              <span className={voiceWarmupState === "ready" ? "hot" : ""}>
+                {voiceShortLabel}
               </span>
+              {serverTurnDetector === "smart-turn-v3" ? (
+                <>
+                  <span className="siriMetaDot">·</span>
+                  <span>Smart Turn v3</span>
+                </>
+              ) : (
+                <>
+                  <span className="siriMetaDot">·</span>
+                  <button
+                    type="button"
+                    className="siriMetaAction"
+                    onClick={() => void handleDownloadSmartTurn()}
+                    disabled={smartTurnDownloading}
+                    title="下载 8MB 本地 ONNX 语义停顿模型，思考停顿不抢话"
+                  >
+                    {smartTurnDownloading ? <Loader2 size={11} className="spin" /> : <Download size={11} />}
+                    <span>{smartTurnDownloading ? "下载 Smart Turn…" : "启用 Smart Turn"}</span>
+                  </button>
+                </>
+              )}
+              {aecActive && (
+                <>
+                  <span className="siriMetaDot">·</span>
+                  <span>AEC3</span>
+                </>
+              )}
+              {lastMetrics?.totalFirstAudioMs != null && (
+                <>
+                  <span className="siriMetaDot">·</span>
+                  <span
+                    className={lastMetrics.ttsRtf != null && lastMetrics.ttsRtf < 1 ? "metricGood" : "metric"}
+                    title={metricsTooltip}
+                  >
+                    首音 {formatMs(lastMetrics.totalFirstAudioMs)}
+                    {lastMetrics.ttsRtf != null ? ` · RTF ${lastMetrics.ttsRtf.toFixed(2)}` : ""}
+                  </span>
+                </>
+              )}
             </div>
-            <input
-              type="range"
-              min={0.25}
-              max={0.85}
-              step={0.05}
-              value={vadThreshold}
-              onChange={(event) => setVadThreshold(Number(event.target.value))}
-            />
-            <small>数值越低越容易触发；环境吵或外放易误打断时请往右调高。</small>
-          </label>
-        )}
+          )}
 
-        <div className="realtimeField">
-          <div className="realtimeFieldRow">
-            <span><Sparkles size={13} /> 对话人设</span>
+          <div className="siriGlassDock" role="toolbar" aria-label="实时语音快捷控制">
             <button
               type="button"
-              className="realtimeMiniLink"
-              onClick={() => setPromptExpanded((open) => !open)}
+              className={`siriDockCircle ${activeDrawer === "transcript" ? "selected" : ""}`}
+              onClick={() => setActiveDrawer((cur) => (cur === "transcript" ? "none" : "transcript"))}
+              title="对话记录与文字输入"
+              aria-label="打开对话记录与文字输入"
+              aria-expanded={activeDrawer === "transcript"}
             >
-              {promptExpanded ? "收起提示词" : "自定义"}
+              <MessageSquare size={19} strokeWidth={1.85} />
+              {messages.length > 0 && <span className="siriDockBadge">{messages.length > 99 ? "99" : messages.length}</span>}
             </button>
-          </div>
-          <div className="realtimePresetChips">
-            {PERSONA_PRESETS.map((preset) => (
+
+            {runtimeState === "ready" ? (
+              isPttOrb ? (
+                <button
+                  type="button"
+                  className={`siriDockPrimary ${pttHolding ? "speaking" : "active"}`}
+                  onMouseDown={beginPttTalk}
+                  onMouseUp={endPttTalk}
+                  onMouseLeave={endPttTalk}
+                  onTouchStart={beginPttTalk}
+                  onTouchEnd={endPttTalk}
+                  title="按住说话，松开立刻发送（或按住空格键）"
+                  aria-label="按住说话"
+                >
+                  <Mic size={22} strokeWidth={2} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className={`siriDockPrimary ${microphoneActive ? (vadSpeaking ? "speaking" : "active") : ""}`}
+                  onClick={() => void startMicrophone()}
+                  disabled={!settingsReady}
+                  aria-pressed={microphoneActive}
+                  title={microphoneActive ? "关闭麦克风" : "开启麦克风"}
+                  aria-label={microphoneActive ? "关闭麦克风" : "开启麦克风"}
+                >
+                  <Mic size={22} strokeWidth={2} />
+                </button>
+              )
+            ) : runtimeState === "reserving" ? (
               <button
-                key={preset.id}
                 type="button"
-                className={systemPrompt.trim() === preset.prompt.trim() ? "active" : ""}
-                onClick={() => setSystemPrompt(preset.prompt)}
+                className="siriDockPrimary busy"
+                disabled
+                title="正在预热实时模型…"
+                aria-label="正在预热实时模型"
               >
-                {preset.label}
+                <Loader2 size={22} className="spin" />
               </button>
-            ))}
-          </div>
-          {promptExpanded && (
-            <textarea
-              className="realtimePromptInput"
-              rows={3}
-              value={systemPrompt}
-              onChange={(event) => setSystemPrompt(event.target.value)}
-              placeholder="输入实时语音助手的系统提示词…"
-            />
-          )}
-        </div>
+            ) : (
+              <button
+                type="button"
+                className="siriDockPrimary launch"
+                onClick={() => onStartPrewarm?.()}
+                title={runtimeState === "error" ? "重新预热本地实时引擎" : "启动本地实时引擎"}
+                aria-label={runtimeState === "error" ? "重新预热本地实时引擎" : "启动本地实时引擎"}
+              >
+                <Radio size={22} strokeWidth={2} />
+              </button>
+            )}
 
-        <div className="realtimeField">
-          <div className="realtimeFieldRow">
-            <span>全局 LLM 地址</span>
+            {(sending || assistantSpeaking) && runtimeState === "ready" && (
+              <button
+                type="button"
+                className="siriDockCircle interrupt"
+                onClick={requestInterrupt}
+                title="软打断当前回答（保留热驻留模型）"
+                aria-label="打断当前回答"
+              >
+                <Square size={16} fill="currentColor" />
+              </button>
+            )}
+
             <button
               type="button"
-              className="realtimeMiniLink"
-              onClick={() => void handleTestLlm()}
-              disabled={llmTestState.status === "testing"}
+              className={`siriDockCircle ${activeDrawer === "settings" ? "selected" : ""}`}
+              onClick={() => setActiveDrawer((cur) => (cur === "settings" ? "none" : "settings"))}
+              title="引擎、音色、麦克风与 LLM 设置"
+              aria-label="打开实时语音设置"
+              aria-expanded={activeDrawer === "settings"}
             >
-              {llmTestState.status === "testing" ? <Loader2 className="spin" size={11} /> : <Zap size={11} />}
-              {llmTestState.status === "testing" ? "测速中…" : "测试连通"}
+              <SlidersHorizontal size={19} strokeWidth={1.85} />
+              {!llmConfigured && <span className="siriDockAlertDot" aria-hidden="true" />}
             </button>
           </div>
-          <input value={llmBaseUrl} onChange={(event) => setLlmBaseUrl(event.target.value)} placeholder="http://127.0.0.1:11434/v1" />
-          {llmTestState.note && (
-            <small className={`realtimeLlmNote ${llmTestState.status}`}>{llmTestState.note}</small>
-          )}
-        </div>
-        <label className="realtimeField">
-          <span>全局 LLM 模型</span>
-          <input value={llmModel} onChange={(event) => setLlmModel(event.target.value)} placeholder="例如 qwen3:4b / deepseek-chat" />
-        </label>
-        <label className="realtimeField">
-          <span><KeyRound size={13} /> API Key（全局加密保存）</span>
-          <input type="password" autoComplete="off" value={llmApiKey} onChange={(event) => setLlmApiKey(event.target.value)} placeholder="本地服务可留空" />
-        </label>
+        </footer>
+      </div>
 
-        <label className="realtimeSwitch">
-          <input type="checkbox" checked={ttsEnabled} onChange={(event) => setTtsEnabled(event.target.checked)} />
-          <span><Volume2 size={15} /> 开启实时流式语音回复</span>
-        </label>
+      {/* 抽屉毛玻璃遮罩 */}
+      {activeDrawer !== "none" && (
+        <div
+          className="siriDrawerBackdrop"
+          onClick={() => setActiveDrawer("none")}
+          aria-hidden="true"
+        />
+      )}
 
-        <div className={`realtimeConnection ${statusClass}`}>
-          {connectionState === "ready" ? <Wifi size={16} /> : connectionState === "connecting" ? <Loader2 className="spin" size={16} /> : <WifiOff size={16} />}
-          <span>{connectionState === "ready" ? "实时后端已连接" : connectionState === "connecting" ? "正在连接" : "尚未连接"}</span>
-        </div>
-        <button
-          type="button"
-          className="secondaryAction realtimeConnectButton"
-          onClick={() => void connect()}
-          disabled={!settingsReady || connectionState === "connecting" || (ttsEnabled && runtimeState === "reserving")}
-        >
-          {connectionState === "ready" ? <Wifi size={16} /> : <Radio size={16} />}
-          <span>{connectionState === "ready" ? "重新应用会话设置" : "连接实时后端"}</span>
-        </button>
-        {connectionState !== "offline" && <button type="button" className="realtimeDisconnect" onClick={disconnect}>断开会话</button>}
-      </aside>
-
-      <main className="realtimeConversationPanel">
-        <header className="realtimeConversationHeader">
+      {/* 右侧滑出：对话记录与文字输入抽屉 */}
+      <aside
+        className={`siriDrawer siriTranscriptDrawer ${activeDrawer === "transcript" ? "open" : ""}`}
+        aria-label="对话记录与文字输入"
+        aria-hidden={activeDrawer !== "transcript"}
+      >
+        <header className="siriDrawerHeader">
           <div>
-            <span className={`realtimeLiveDot ${microphoneActive ? "active" : ""}`} />
-            <strong>
-              {microphoneActive
-                ? (pttHolding ? "按键通话中…" : vadSpeaking ? "正在聆听" : micMode === "ptt" ? "按键通话待命（按住 Space）" : "自由麦聆听中")
-                : "实时对话待命"}
-            </strong>
-            <small>
-              {activeVoice
-                ? `使用「${activeVoice.name}」回答`
-                : ttsEnabled
-                  ? `使用 ${effectiveEngine === "breeze_tts2" ? "Breeze 默认音色" : "VoxCPM2 默认音色"}回答`
-                  : "当前只输出文字"}
-            </small>
+            <strong>对话记录</strong>
+            <span>支持语音实时转写与文字输入</span>
           </div>
-          <div className="realtimeHeaderActions">
-            {microphoneActive && (
+          <div className="siriDrawerHeaderActions">
+            {messages.length > 0 && (
               <button
                 type="button"
                 className="realtimeIconButton"
-                title="关闭麦克风"
-                aria-label="关闭麦克风"
-                onClick={() => void stopMicrophone()}
+                title="清除本次对话上下文"
+                aria-label="清除对话"
+                onClick={clearConversation}
               >
-                <MicOff size={15} />
+                <Trash2 size={15} />
               </button>
             )}
-            {sending && (
-              <button
-                type="button"
-                className="realtimeIconButton stop"
-                title="软打断当前回答（保留热驻留模型）"
-                aria-label="停止当前回答"
-                onClick={requestInterrupt}
-              >
-                <Square size={15} fill="currentColor" />
-              </button>
-            )}
-            <button type="button" className="realtimeIconButton" title="清除会话" aria-label="清除会话" onClick={clearConversation}>
-              <Trash2 size={16} />
+            <button
+              type="button"
+              className="realtimeIconButton"
+              title="关闭抽屉"
+              aria-label="关闭对话记录"
+              onClick={() => setActiveDrawer("none")}
+            >
+              <X size={16} />
             </button>
           </div>
         </header>
 
-        <div className="realtimeStatus" role={connectionState === "error" ? "alert" : "status"} aria-live={connectionState === "error" ? "assertive" : "polite"}>
-          {connectionState === "error" ? <CircleAlert size={16} /> : <Radio size={16} />}
-          <span>{statusText}</span>
-        </div>
-
-        <div className="realtimeActivityDock" aria-label="实时会话状态">
-          <span className="active"><Radio size={13} /> {engineDisplayName}</span>
-          <span className={runtimeState === "ready" ? "active" : runtimeState === "reserving" ? "busy" : runtimeState === "error" ? "error" : ""}>
-            <Cpu size={13} /> {runtimeStatusLabel}
-          </span>
-          <span><Mic size={13} /> {asrLabel}</span>
-          {serverTurnDetector === "smart-turn-v3" ? (
-            <span className="active"><Activity size={13} /> {turnDetectorLabel}</span>
-          ) : (
-            <button
-              type="button"
-              className="realtimeDockAction"
-              onClick={() => void handleDownloadSmartTurn()}
-              disabled={smartTurnDownloading}
-              title="下载 8 MB 本地 ONNX 模型，启用语义停顿防抢话"
-            >
-              {smartTurnDownloading ? <Loader2 className="spin" size={12} /> : <Download size={12} />}
-              <span>{smartTurnDownloading ? "正在下载 Smart Turn v3…" : "启用 Smart Turn v3 (8MB)"}</span>
-            </button>
-          )}
-          {aecActive && <span className="active"><ShieldCheck size={13} /> AEC3 回声消除</span>}
-          {playbackError && <span className="error"><CircleAlert size={13} /> {playbackError}</span>}
-        </div>
-
         {lastMetrics && (
           <div className="realtimeMetricsStrip" aria-label="上轮延迟指标">
-            <span><Activity size={13} /> 上轮遥测</span>
-            {lastMetrics.totalFirstAudioMs != null && <strong>首音 {Math.round(lastMetrics.totalFirstAudioMs)}ms</strong>}
-            {lastMetrics.ttsTtfaMs != null && <span>TTS 首包 {Math.round(lastMetrics.ttsTtfaMs)}ms</span>}
+            <span><Activity size={12} /> 遥测</span>
+            {lastMetrics.totalFirstAudioMs != null && <strong>首音 {formatMs(lastMetrics.totalFirstAudioMs)}</strong>}
+            {lastMetrics.ttsTtfaMs != null && <span>TTS {formatMs(lastMetrics.ttsTtfaMs)}</span>}
             {lastMetrics.ttsRtf != null && (
               <span className={lastMetrics.ttsRtf < 1 ? "good" : "warn"}>
                 RTF {lastMetrics.ttsRtf.toFixed(2)}
               </span>
             )}
-            {lastMetrics.llmTtftMs != null && <span>LLM 首字 {Math.round(lastMetrics.llmTtftMs)}ms</span>}
-            {lastMetrics.asrMs != null && <span>ASR {Math.round(lastMetrics.asrMs)}ms</span>}
-            {lastMetrics.vadTailMs != null && <span>停顿 {Math.round(lastMetrics.vadTailMs)}ms</span>}
+            {lastMetrics.llmTtftMs != null && <span>LLM {formatMs(lastMetrics.llmTtftMs)}</span>}
+            {lastMetrics.asrMs != null && <span>ASR {formatMs(lastMetrics.asrMs)}</span>}
+            {lastMetrics.vadTailMs != null && <span>停顿 {formatMs(lastMetrics.vadTailMs)}</span>}
           </div>
         )}
 
         <div ref={messageListRef} className="realtimeMessageList" role="log" aria-live="polite" aria-relevant="additions text" aria-atomic="false">
           {!messages.length && !partialTranscript && (
-            <div className="realtimeEmptyState">
-              <button
-                type="button"
-                className="realtimeEmptyStart"
-                onClick={() => void startMicrophone()}
-                disabled={!settingsReady || connectionState === "connecting" || (ttsEnabled && runtimeState === "reserving")}
-                aria-label="开启麦克风并开始实时对话"
-              >
-                <Mic size={25} strokeWidth={1.8} />
-                <span>{connectionState === "connecting" ? "正在连接…" : "开启麦克风"}</span>
-              </button>
-              <h2>实时语音已就绪</h2>
-              <p>
-                GPU 专注流式发声、CPU 零显存实时识别、Electron 内置 WebRTC AEC3 防外放回声；支持首句即播与步间软打断。
-              </p>
+            <div className="siriDrawerEmpty">
+              <MessageSquare size={26} strokeWidth={1.6} />
+              <p>开始语音对话或直接在下方输入文字，每轮实时转写与回复都会保存在这里。</p>
             </div>
           )}
           {messages.map((message) => (
             <article key={message.id} className={`realtimeMessage ${message.role}`}>
               <span className="realtimeMessageAvatar">
-                {message.role === "user" ? <UserRound size={16} /> : message.role === "assistant" ? <Bot size={16} /> : <Radio size={16} />}
+                {message.role === "user" ? <UserRound size={15} /> : message.role === "assistant" ? <Bot size={15} /> : <Radio size={15} />}
               </span>
               <div>
                 <strong>{message.role === "user" ? "你" : message.role === "assistant" ? "助手" : "系统"}</strong>
@@ -1417,7 +1646,7 @@ export function RealtimeWorkspace({
           ))}
           {partialTranscript && (
             <article className="realtimeMessage user partial">
-              <span className="realtimeMessageAvatar"><Mic size={16} /></span>
+              <span className="realtimeMessageAvatar"><Mic size={15} /></span>
               <div>
                 <strong>正在识别…</strong>
                 <p>{partialTranscript}</p>
@@ -1427,32 +1656,6 @@ export function RealtimeWorkspace({
         </div>
 
         <footer className="realtimeComposer">
-          {microphoneActive && micMode === "ptt" ? (
-            <button
-              type="button"
-              className={pttHolding ? "realtimeMicButton active pttHolding" : "realtimeMicButton active"}
-              onMouseDown={beginPttTalk}
-              onMouseUp={endPttTalk}
-              onMouseLeave={endPttTalk}
-              onTouchStart={beginPttTalk}
-              onTouchEnd={endPttTalk}
-              title="按住说话，松开立刻发送（也可按住空格键）"
-              aria-label="按住说话"
-            >
-              <Mic size={20} />
-            </button>
-          ) : (
-            <button
-              type="button"
-              className={microphoneActive ? "realtimeMicButton active" : "realtimeMicButton"}
-              onClick={() => void startMicrophone()}
-              aria-pressed={microphoneActive}
-              title={microphoneActive ? "停止麦克风" : "开启麦克风"}
-              disabled={!settingsReady || (ttsEnabled && runtimeState === "reserving")}
-            >
-              {microphoneActive ? <MicOff size={20} /> : <Mic size={20} />}
-            </button>
-          )}
           <textarea
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
@@ -1462,22 +1665,319 @@ export function RealtimeWorkspace({
                 void sendText();
               }
             }}
-            placeholder={microphoneActive && micMode === "ptt"
-              ? "按住空格键说话，或直接输入文字 Enter 发送"
-              : "输入一句想说的话，Enter 发送；Shift + Enter 换行"}
-            disabled={!settingsReady}
+            placeholder={runtimeState === "ready"
+              ? "输入文字 Enter 发送（Shift+Enter 换行）"
+              : "请先预热实时引擎后即可语音或文字回复"}
+            disabled={!settingsReady || (ttsEnabled && runtimeState !== "ready")}
           />
           <button
             type="button"
             className="primaryAction realtimeSendButton"
             onClick={() => void sendText()}
-            disabled={!settingsReady || !draft.trim() || (ttsEnabled && runtimeState === "reserving")}
+            disabled={!settingsReady || !draft.trim() || (ttsEnabled && runtimeState !== "ready")}
+            aria-label="发送文字消息"
           >
             {sending ? <Loader2 className="spin" size={16} /> : <Send size={16} />}
-            <span>发送</span>
           </button>
         </footer>
-      </main>
+      </aside>
+
+      {/* 右侧滑出：实时语音设置抽屉 */}
+      <aside
+        className={`siriDrawer siriSettingsDrawer ${activeDrawer === "settings" ? "open" : ""}`}
+        aria-label="实时语音设置"
+        aria-hidden={activeDrawer !== "settings"}
+      >
+        <header className="siriDrawerHeader">
+          <div>
+            <strong>实时语音设置</strong>
+            <span>引擎、音色、拾音与全局 LLM 配置</span>
+          </div>
+          <button
+            type="button"
+            className="realtimeIconButton"
+            title="关闭设置"
+            aria-label="关闭设置"
+            onClick={() => setActiveDrawer("none")}
+          >
+            <X size={16} />
+          </button>
+        </header>
+
+        <div className="siriSettingsBody">
+          <div className="siriSettingsGroup">
+            <span className="siriGroupTitle"><Cpu size={13} /> 语音引擎与音色</span>
+
+            <label className="realtimeField">
+              <span>实时语音引擎</span>
+              <select
+                value={preferredEngine}
+                onChange={(event) => {
+                  const next = event.target.value as RealtimeEngineId;
+                  onSelectEngine?.(next);
+                }}
+                disabled={!ttsEnabled || runtimeState === "reserving"}
+              >
+                <option value="auto">自动首选（优先 Breeze 纯克隆）</option>
+                <option value="breeze_tts2">
+                  Breeze TTS 2.0（纯克隆 0.18s 首音）{capabilities && !capabilities.engines.breeze_tts2.ready ? " · 未安装" : ""}
+                </option>
+                <option value="voxcpm2">
+                  VoxCPM2（6 步极速流式 · 48kHz）{capabilities && !capabilities.engines.voxcpm2.ready ? " · 未安装" : ""}
+                </option>
+              </select>
+              <small>
+                {effectiveEngine === "breeze_tts2"
+                  ? "单分支 cfg=1.0 纯克隆，原生流式免编译且支持 [笑]/[叹气]；ASR 跑在 CPU 零显存争抢。"
+                  : "复用托管 VoxCPM2 与 Prompt Cache，显存占用更低，推荐 5–6 步流式。"}
+              </small>
+            </label>
+
+            {effectiveEngine === "voxcpm2" && ttsEnabled && (
+              <label className="realtimeField">
+                <span>VoxCPM2 实时推理步数（{voxcpmSteps} 步）</span>
+                <input
+                  type="range"
+                  min={4}
+                  max={10}
+                  step={1}
+                  value={voxcpmSteps}
+                  onChange={(event) => setVoxcpmSteps(Number(event.target.value))}
+                />
+                <small>推荐 5–6 步确保 RTF 明显小于 1.0 且流畅不断流。</small>
+              </label>
+            )}
+
+            <label className="realtimeField">
+              <div className="realtimeFieldRow">
+                <span>回答音色</span>
+                {ttsEnabled && voiceWarmupState !== "idle" && (
+                  <span className={`realtimeWarmupTag ${voiceWarmupState}`}>
+                    {voiceWarmupState === "warming" ? <Loader2 className="spin" size={11} /> : <Zap size={11} />}
+                    {voiceWarmupNote}
+                  </span>
+                )}
+              </div>
+              <select value={voiceId} onChange={(event) => setVoiceId(event.target.value)} disabled={!ttsEnabled}>
+                <option value="">{effectiveEngine === "breeze_tts2" ? "Breeze 默认音色" : "VoxCPM2 默认音色"}</option>
+                {compatibleVoices.map((voice) => <option key={voice.id} value={voice.id}>{voice.name}</option>)}
+              </select>
+              {ttsEnabled && !activeVoice && (
+                <small>
+                  {effectiveEngine === "breeze_tts2"
+                    ? "Breeze 纯克隆仅列出含参考原文的角色（可在音色库一键识别）。"
+                    : "VoxCPM2 支持可控克隆与极致克隆全部音色。"}
+                </small>
+              )}
+            </label>
+
+            <label className="realtimeSwitch">
+              <input type="checkbox" checked={ttsEnabled} onChange={(event) => setTtsEnabled(event.target.checked)} />
+              <span><Volume2 size={15} /> 开启实时流式语音回复</span>
+            </label>
+          </div>
+
+          <div className="siriSettingsGroup">
+            <span className="siriGroupTitle"><Mic size={13} /> 麦克风与语义停顿</span>
+
+            <div className="realtimeField">
+              <div className="realtimeFieldRow">
+                <span>麦克风设备</span>
+                <button
+                  type="button"
+                  className="realtimeMiniLink"
+                  onClick={() => void refreshMicDevices()}
+                  title="刷新麦克风列表"
+                >
+                  <RefreshCw size={11} /> 刷新
+                </button>
+              </div>
+              <select
+                value={selectedMicId}
+                onChange={(event) => void handleSelectMicDevice(event.target.value)}
+                aria-label="选择麦克风设备"
+              >
+                <option value="">系统默认麦克风</option>
+                {micDevices.map((device, index) => (
+                  <option key={device.deviceId || `mic-${index}`} value={device.deviceId}>
+                    {device.label || `麦克风设备 ${index + 1}`}
+                  </option>
+                ))}
+              </select>
+              <div className="realtimeLevelMeterWrap" aria-label={`当前麦克风音量 ${micLevel}%`}>
+                <div className="realtimeLevelMeter">
+                  <div
+                    className={`realtimeLevelFill ${vadSpeaking ? "speaking" : ""} ${microphoneActive ? "active" : ""}`}
+                    style={{ width: `${microphoneActive ? Math.max(2, micLevel) : 0}%` }}
+                  />
+                </div>
+                <span className="realtimeLevelValue">{microphoneActive ? `${micLevel}%` : "未开麦"}</span>
+              </div>
+            </div>
+
+            <div className="realtimeField">
+              <span>拾音模式</span>
+              <div className="realtimeSegmented" role="radiogroup" aria-label="拾音模式">
+                <button
+                  type="button"
+                  className={micMode === "vad" ? "active" : ""}
+                  onClick={() => setMicMode("vad")}
+                >
+                  自由麦 · 自动停顿
+                </button>
+                <button
+                  type="button"
+                  className={micMode === "ptt" ? "active" : ""}
+                  onClick={() => setMicMode("ptt")}
+                >
+                  按键通话 · Space
+                </button>
+              </div>
+            </div>
+
+            {micMode === "vad" && (
+              <label className="realtimeField">
+                <div className="realtimeFieldRow">
+                  <span><Gauge size={13} /> VAD 触发灵敏度</span>
+                  <span className="realtimeWarmupTag idle">
+                    {vadThreshold.toFixed(2)} · {vadThreshold <= 0.4 ? "高灵敏" : vadThreshold >= 0.65 ? "抗噪防误触" : "均衡"}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.25}
+                  max={0.85}
+                  step={0.05}
+                  value={vadThreshold}
+                  onChange={(event) => setVadThreshold(Number(event.target.value))}
+                />
+                <small>数值越低越容易触发；环境吵或外放易误打断时请往右调高。</small>
+              </label>
+            )}
+
+            <div className="siriCapabilitiesRow">
+              <span className="siriCapTag"><Cpu size={12} /> {serverAsrBackend === "sherpa_onnx" ? "sherpa-onnx 流式" : "SenseVoice CPU"}</span>
+              {aecActive && <span className="siriCapTag active"><ShieldCheck size={12} /> AEC3 回声消除</span>}
+              {serverTurnDetector === "smart-turn-v3" ? (
+                <span className="siriCapTag active"><Activity size={12} /> Smart Turn v3</span>
+              ) : (
+                <button
+                  type="button"
+                  className="realtimeDockAction"
+                  onClick={() => void handleDownloadSmartTurn()}
+                  disabled={smartTurnDownloading}
+                >
+                  {smartTurnDownloading ? <Loader2 className="spin" size={12} /> : <Download size={12} />}
+                  <span>{smartTurnDownloading ? "正在下载…" : "启用 Smart Turn v3 (8MB)"}</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="siriSettingsGroup">
+            <span className="siriGroupTitle"><Sparkles size={13} /> 对话人设</span>
+            <div className="realtimeField">
+              <div className="realtimeFieldRow">
+                <span>预设风格</span>
+                <button
+                  type="button"
+                  className="realtimeMiniLink"
+                  onClick={() => setPromptExpanded((open) => !open)}
+                >
+                  {promptExpanded ? "收起提示词" : "自定义提示词"}
+                </button>
+              </div>
+              <div className="realtimePresetChips">
+                {PERSONA_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={systemPrompt.trim() === preset.prompt.trim() ? "active" : ""}
+                    onClick={() => setSystemPrompt(preset.prompt)}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+              {promptExpanded && (
+                <textarea
+                  className="realtimePromptInput"
+                  rows={3}
+                  value={systemPrompt}
+                  onChange={(event) => setSystemPrompt(event.target.value)}
+                  placeholder="输入实时语音助手的系统提示词…"
+                />
+              )}
+            </div>
+          </div>
+
+          <div className="siriSettingsGroup">
+            <span className="siriGroupTitle"><Zap size={13} /> 全局 LLM 连接</span>
+            <div className="realtimeField">
+              <div className="realtimeFieldRow">
+                <span>接口地址（OpenAI 兼容）</span>
+                <button
+                  type="button"
+                  className="realtimeMiniLink"
+                  onClick={() => void handleTestLlm()}
+                  disabled={llmTestState.status === "testing"}
+                >
+                  {llmTestState.status === "testing" ? <Loader2 className="spin" size={11} /> : <Zap size={11} />}
+                  {llmTestState.status === "testing" ? "测速中…" : "测试连通"}
+                </button>
+              </div>
+              <input value={llmBaseUrl} onChange={(event) => setLlmBaseUrl(event.target.value)} placeholder="http://127.0.0.1:11434/v1" />
+              {llmTestState.note && (
+                <small className={`realtimeLlmNote ${llmTestState.status}`}>{llmTestState.note}</small>
+              )}
+            </div>
+            <label className="realtimeField">
+              <span>模型名称</span>
+              <input value={llmModel} onChange={(event) => setLlmModel(event.target.value)} placeholder="例如 qwen3:4b / deepseek-chat" />
+            </label>
+            <label className="realtimeField">
+              <span><KeyRound size={13} /> API Key（全局加密保存）</span>
+              <input type="password" autoComplete="off" value={llmApiKey} onChange={(event) => setLlmApiKey(event.target.value)} placeholder="本地服务可留空" />
+            </label>
+          </div>
+
+          <div className="siriSettingsGroup">
+            <div className={`realtimeConnection ${statusClass}`}>
+              {connectionState === "ready" ? <Wifi size={15} /> : connectionState === "connecting" ? <Loader2 className="spin" size={15} /> : <WifiOff size={15} />}
+              <span>{connectionState === "ready" ? "实时会话已连接" : connectionState === "connecting" ? "正在连接…" : "会话待命"}</span>
+            </div>
+            <div className="siriDrawerSessionActions">
+              <button
+                type="button"
+                className="secondaryAction realtimeConnectButton"
+                onClick={() => void connect()}
+                disabled={!settingsReady || connectionState === "connecting" || (ttsEnabled && runtimeState !== "ready")}
+              >
+                {connectionState === "ready" ? <Wifi size={15} /> : <Radio size={15} />}
+                <span>{connectionState === "ready" ? "重新应用设置" : "连接会话"}</span>
+              </button>
+              {connectionState !== "offline" && (
+                <button type="button" className="realtimeDisconnect" onClick={disconnect}>
+                  断开会话
+                </button>
+              )}
+              {runtimeState !== "idle" && onReleaseRuntime && (
+                <button
+                  type="button"
+                  className="realtimeDisconnect"
+                  onClick={() => {
+                    onReleaseRuntime();
+                    setActiveDrawer("none");
+                  }}
+                >
+                  <Pause size={13} />
+                  <span>释放本地显存</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </aside>
     </section>
   );
 }

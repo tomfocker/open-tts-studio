@@ -40,6 +40,7 @@ class VoxCpm2ServiceManager:
         self.monotonic_factory = monotonic_factory
         self.sleep = sleep
         self.process: subprocess.Popen | None = None
+        self._ready = False
         self.started_at: float | None = None
         self.last_used_at: float | None = None
         self.active_requests = 0
@@ -132,7 +133,10 @@ class VoxCpm2ServiceManager:
             response.raise_for_status()
             payload = response.json()
             models_loaded = payload.get("models_loaded") if isinstance(payload, dict) else None
-            return bool(isinstance(models_loaded, dict) and models_loaded.get("all_ready"))
+            ready = bool(isinstance(models_loaded, dict) and models_loaded.get("all_ready"))
+            if ready and self.process is not None and self.process.poll() is None:
+                self._ready = True
+            return ready
         except Exception:
             return False
 
@@ -156,6 +160,7 @@ class VoxCpm2ServiceManager:
     def start(self) -> None:
         if self.process is not None and self.process.poll() is None:
             return
+        self._ready = False
         layout = self.layout
         if not self.python_executable.exists():
             raise FileNotFoundError(f"VoxCPM2 Python not found: {self.python_executable}")
@@ -273,6 +278,7 @@ class VoxCpm2ServiceManager:
                             pass
         finally:
             self.process = None
+            self._ready = False
             self.last_used_at = None
             self._close_process_log()
         return True
@@ -298,6 +304,7 @@ class VoxCpm2ServiceManager:
                     pass
         finally:
             self.process = None
+            self._ready = False
             self.last_used_at = None
             self.active_requests = 0
             self._close_process_log()

@@ -71,6 +71,9 @@ export function downsamplePcm16AntiAliased(input: Float32Array, sourceSampleRate
 export class RealtimeAecAudioPlayer {
   private context: AudioContext | null = null;
   private gainNode: GainNode | null = null;
+  private analyserNode: AnalyserNode | null = null;
+  private analyserTimeData: Uint8Array<ArrayBuffer> | null = null;
+  private analyserFreqData: Uint8Array<ArrayBuffer> | null = null;
   private mediaDest: MediaStreamAudioDestinationNode | null = null;
   private pcOut: RTCPeerConnection | null = null;
   private pcIn: RTCPeerConnection | null = null;
@@ -102,6 +105,13 @@ export class RealtimeAecAudioPlayer {
       this.context = ctx;
       this.gainNode = ctx.createGain();
       this.gainNode.gain.value = 1.0;
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.72;
+      this.gainNode.connect(analyser);
+      this.analyserNode = analyser;
+      this.analyserTimeData = new Uint8Array(new ArrayBuffer(analyser.fftSize));
+      this.analyserFreqData = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
       this.aecLoopbackActive = false;
       this.loopbackPromise = this.setupWebRtcLoopback(ctx, this.gainNode);
     }
@@ -184,6 +194,9 @@ export class RealtimeAecAudioPlayer {
         gain.disconnect();
       } catch {
         // Ignore if not connected.
+      }
+      if (this.analyserNode) {
+        gain.connect(this.analyserNode);
       }
       gain.connect(ctx.destination);
       return false;
@@ -271,6 +284,43 @@ export class RealtimeAecAudioPlayer {
     source.start(startAt);
   }
 
+  /** Whether any assistant audio buffer is actively playing right now. */
+  isActivelyPlaying(): boolean {
+    const ctx = this.context;
+    return Boolean(ctx && this.sources.size > 0 && this.nextPlaybackAt > ctx.currentTime + 0.01);
+  }
+
+  /** Normalized live output amplitude (0..1) for driving the fluid voice orb. */
+  getOutputLevel(): number {
+    const analyser = this.analyserNode;
+    const data = this.analyserTimeData;
+    if (!analyser || !data || !this.isActivelyPlaying()) return 0;
+    analyser.getByteTimeDomainData(data);
+    let sumSq = 0;
+    for (let i = 0; i < data.length; i += 1) {
+      const centered = ((data[i] ?? 128) - 128) / 128;
+      sumSq += centered * centered;
+    }
+    const rms = Math.sqrt(sumSq / data.length);
+    return Math.max(0, Math.min(1, rms * 3.4));
+  }
+
+  /** Four frequency-band energies (0..1) so multi-layer fluid ribbons react to vocal pitch & formants. */
+  getOutputBands(): [number, number, number, number] {
+    const analyser = this.analyserNode;
+    const data = this.analyserFreqData;
+    if (!analyser || !data || !this.isActivelyPlaying()) return [0, 0, 0, 0];
+    analyser.getByteFrequencyData(data);
+    const len = data.length;
+    const avg = (start: number, end: number) => {
+      let sum = 0;
+      const hi = Math.min(len, Math.max(start + 1, end));
+      for (let i = start; i < hi; i += 1) sum += data[i] ?? 0;
+      return Math.min(1, (sum / (hi - start)) / 185);
+    };
+    return [avg(1, 6), avg(6, 18), avg(18, 42), avg(42, 84)];
+  }
+
   /** Milliseconds of assistant audio actually heard by the user in the active turn. */
   getPlayedMs(): number {
     const ctx = this.context;
@@ -314,6 +364,9 @@ export class RealtimeAecAudioPlayer {
     const ctx = this.context;
     this.context = null;
     this.gainNode = null;
+    this.analyserNode = null;
+    this.analyserTimeData = null;
+    this.analyserFreqData = null;
     this.loopbackPromise = null;
     if (ctx && ctx.state !== "closed") {
       await ctx.close().catch(() => undefined);

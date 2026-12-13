@@ -154,6 +154,23 @@ async def _iter_pcm16_response(
         raise err_cls(f"{engine_label} 流式连接异常：{exc}") from exc
 
 
+def _is_manager_hot(manager) -> bool:
+    """Fast-path check to skip redundant synchronous /health roundtrips per sentence."""
+    proc = getattr(manager, "process", None)
+    if proc is None or proc.poll() is not None:
+        return False
+    return bool(getattr(manager, "_ready", False))
+
+
+async def _ensure_manager_started_fast(manager, engine_label: str) -> None:
+    if _is_manager_hot(manager):
+        return
+    try:
+        await asyncio.to_thread(manager.ensure_started)
+    except Exception as exc:
+        raise RealtimeTtsUnavailable(f"{engine_label} 启动失败：{exc}") from exc
+
+
 async def stream_breeze_tts2_pcm16(
     settings: Settings,
     *,
@@ -170,10 +187,7 @@ async def stream_breeze_tts2_pcm16(
         raise ValueError("Breeze TTS 2.0 纯克隆需要同时提供参考音频和参考原文；请先在音色库识别原文，或切换 VoxCPM2。")
 
     manager = get_breeze_tts2_service_manager(settings)
-    try:
-        await asyncio.to_thread(manager.ensure_started)
-    except Exception as exc:
-        raise RealtimeTtsUnavailable(f"Breeze TTS 2.0 启动失败：{exc}") from exc
+    await _ensure_manager_started_fast(manager, "Breeze TTS 2.0")
 
     request_id = f"breeze-{uuid4().hex[:12]}"
     data: dict[str, str] = {
@@ -224,10 +238,7 @@ async def stream_voxcpm2_pcm16(
 ) -> AsyncIterator[RealtimePcmChunk]:
     """Stream mono PCM16LE from the unified managed VoxCPM2 HTTP server."""
     manager = get_voxcpm2_service_manager(settings)
-    try:
-        await asyncio.to_thread(manager.ensure_started)
-    except Exception as exc:
-        raise RealtimeTtsUnavailable(f"VoxCPM2 启动失败：{exc}") from exc
+    await _ensure_manager_started_fast(manager, "VoxCPM2")
 
     request_id = f"vox-{uuid4().hex[:12]}"
     steps = max(4, min(15, int(inference_steps)))

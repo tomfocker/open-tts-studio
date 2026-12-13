@@ -21,8 +21,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import os
 import tempfile
+import threading
 import wave
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -97,6 +99,93 @@ from tts_api.voice_library import find_stored_voice
 
 
 router = APIRouter()
+LOGGER = logging.getLogger("uvicorn.error")
+
+_prewarm_progress_lock = threading.Lock()
+_prewarm_progress: dict[str, object] = {
+    "active": False,
+    "stage": "idle",
+    "percent": 0,
+    "label": "待预热",
+    "detail": "",
+    "engine": "breeze_tts2",
+    "started_at": None,
+    "steps": [],
+    "error": None,
+}
+
+
+def _set_prewarm_progress(
+    *,
+    active: bool | None = None,
+    stage: str | None = None,
+    percent: int | None = None,
+    label: str | None = None,
+    detail: str | None = None,
+    engine: str | None = None,
+    started_at: float | None = None,
+    reset_started: bool = False,
+    steps: list[dict[str, str]] | None = None,
+    error: str | None = None,
+    clear_error: bool = False,
+) -> None:
+    with _prewarm_progress_lock:
+        if active is not None:
+            _prewarm_progress["active"] = active
+        if stage is not None:
+            _prewarm_progress["stage"] = stage
+        if percent is not None:
+            _prewarm_progress["percent"] = max(0, min(100, int(percent)))
+        if label is not None:
+            _prewarm_progress["label"] = label
+        if detail is not None:
+            _prewarm_progress["detail"] = detail
+        if engine is not None:
+            _prewarm_progress["engine"] = engine
+        if reset_started:
+            _prewarm_progress["started_at"] = perf_counter()
+        elif started_at is not None:
+            _prewarm_progress["started_at"] = started_at
+        if steps is not None:
+            _prewarm_progress["steps"] = [dict(step) for step in steps]
+        if clear_error:
+            _prewarm_progress["error"] = None
+        elif error is not None:
+            _prewarm_progress["error"] = error
+
+
+def _update_prewarm_step(step_id: str, status: str, detail: str | None = None, *, percent: int | None = None) -> None:
+    with _prewarm_progress_lock:
+        steps = _prewarm_progress.get("steps")
+        if isinstance(steps, list):
+            for step in steps:
+                if isinstance(step, dict) and step.get("id") == step_id:
+                    step["status"] = status
+                    if detail is not None:
+                        step["detail"] = detail
+                    break
+        if percent is not None:
+            cur = int(_prewarm_progress.get("percent") or 0)
+            _prewarm_progress["percent"] = max(cur, min(100, int(percent)))
+
+
+@router.get("/v1/realtime/runtime/prewarm-status")
+def get_realtime_prewarm_status() -> dict:
+    """Return live multi-stage progress during realtime prewarm for crisp UI feedback."""
+    with _prewarm_progress_lock:
+        started_at = _prewarm_progress.get("started_at")
+        elapsed = round(perf_counter() - started_at, 1) if isinstance(started_at, float) else 0.0
+        return {
+            "active": bool(_prewarm_progress.get("active")),
+            "stage": str(_prewarm_progress.get("stage") or "idle"),
+            "percent": int(_prewarm_progress.get("percent") or 0),
+            "label": str(_prewarm_progress.get("label") or ""),
+            "detail": str(_prewarm_progress.get("detail") or ""),
+            "engine": str(_prewarm_progress.get("engine") or "breeze_tts2"),
+            "elapsed_seconds": elapsed,
+            "steps": [dict(step) for step in (_prewarm_progress.get("steps") or []) if isinstance(step, dict)],
+            "error": _prewarm_progress.get("error"),
+        }
 
 PCM_SAMPLE_RATE = 16_000
 PCM_BYTES_PER_SAMPLE = 2
@@ -354,39 +443,132 @@ def prewarm_realtime_runtime_worker(payload: dict | None = Body(default=None)) -
     vox_steps = max(4, min(15, int(vox_steps_raw))) if isinstance(vox_steps_raw, (int, float)) else REALTIME_VOXCPM2_DEFAULT_STEPS
     voice_warmup: dict[str, object] | None = None
 
+    engine_short = "Breeze TTS 2.0" if resolved_engine == "breeze_tts2" else "VoxCPM2 6步"
+    prewarm_started = perf_counter()
+    _set_prewarm_progress(
+        active=True,
+        stage="releasing",
+        percent=10,
+        label="正在准备实时运行环境…",
+        detail="清理冲突显存并初始化并行加载队列",
+        engine=resolved_engine,
+        reset_started=True,
+        clear_error=True,
+        steps=[
+            {"id": "release", "label": "显存整理", "status": "running", "detail": "释放冲突模型"},
+            {"id": "tts", "label": f"GPU 发声 · {engine_short}", "status": "pending", "detail": "等待启动"},
+            {"id": "asr", "label": "CPU 识别 · 零显存 ASR", "status": "pending", "detail": "等待启动"},
+            {"id": "voice", "label": "音色热缓存", "status": "pending", "detail": "就绪后预热"},
+        ],
+    )
+
     try:
         with local_gpu_generation_lock:
-            release_conflicting_runtimes(resolved_engine, settings, preserve_realtime_pair=True)
-            if resolved_engine == "breeze_tts2":
-                breeze_mgr = get_breeze_tts2_service_manager(settings)
-                breeze_mgr.ensure_started()
-                worker_status = get_breeze_tts2_status(settings, probe_timeout_seconds=1.0)
-            else:
-                vox_mgr = get_voxcpm2_service_manager(settings)
-                vox_mgr.ensure_started()
-                worker_status = get_voxcpm2_status(settings, probe_timeout_seconds=1.0)
-            if voice_id is not None:
-                try:
-                    ref_audio, ref_text = _resolve_realtime_voice(settings, voice_id, tts_engine=resolved_engine)
-                    voice_warmup = warmup_realtime_voice_sync(
-                        settings,
-                        engine=resolved_engine,
-                        reference_audio=ref_audio,
-                        reference_text=ref_text,
-                        inference_steps=vox_steps,
-                    )
-                except Exception:
-                    voice_warmup = {"warmed": False, "reason": "voice_unavailable"}
-            asr_result = _prewarm_asr_cpu_safe()
-            smart_turn = _get_smart_turn_detector(settings)
+            released = release_conflicting_runtimes(resolved_engine, settings, preserve_realtime_pair=True)
+            _update_prewarm_step(
+                "release",
+                "done",
+                f"已释放 {'、'.join(released)}" if released else "显存通道已就绪",
+                percent=18,
+            )
+            _set_prewarm_progress(
+                stage="loading_models",
+                percent=22,
+                label="并行加载语音引擎与 CPU 识别…",
+                detail=f"GPU 加载 {engine_short} 的同时，CPU 同步加载零显存语音识别（耗时减半）",
+            )
+            _update_prewarm_step("tts", "running", "加载权重与 CUDA Graph…")
+            _update_prewarm_step("asr", "running", "CPU 并行加载中…")
+
+            def _load_tts_worker() -> dict:
+                if resolved_engine == "breeze_tts2":
+                    breeze_mgr = get_breeze_tts2_service_manager(settings)
+                    breeze_mgr.ensure_started()
+                    st = get_breeze_tts2_status(settings, probe_timeout_seconds=1.0)
+                else:
+                    vox_mgr = get_voxcpm2_service_manager(settings)
+                    vox_mgr.ensure_started()
+                    st = get_voxcpm2_status(settings, probe_timeout_seconds=1.0)
+                _update_prewarm_step("tts", "done", "CUDA 就绪", percent=66)
+                return st
+
+            def _load_asr_and_turn() -> tuple[dict, SmartTurnDetector | None]:
+                asr_res = _prewarm_asr_cpu_safe()
+                st_det = _get_smart_turn_detector(settings)
+                asr_tag = "sherpa-onnx 流式" if asr_res.get("backend") == "sherpa_onnx" else "SenseVoice CPU"
+                turn_tag = " + Smart Turn" if st_det is not None else ""
+                _update_prewarm_step("asr", "done", f"{asr_tag}{turn_tag} 就绪", percent=62)
+                return asr_res, st_det
+
+            # GPU TTS and CPU-pinned ASR share zero GPU resources: load them in parallel!
+            with ThreadPoolExecutor(max_workers=2, thread_name_prefix="opentts-rt-prewarm") as pool:
+                tts_future = pool.submit(_load_tts_worker)
+                asr_future = pool.submit(_load_asr_and_turn)
+                worker_status = tts_future.result()
+                asr_result, smart_turn = asr_future.result()
+
+            _set_prewarm_progress(
+                stage="warming_voice",
+                percent=86,
+                label="正在预热首句流式与音色缓存…",
+                detail="提前编码参考音频与声码器，确保第一句即可秒出声",
+            )
+            _update_prewarm_step("voice", "running", "编码参考音色…")
+            try:
+                ref_audio, ref_text = (
+                    _resolve_realtime_voice(settings, voice_id, tts_engine=resolved_engine)
+                    if voice_id is not None
+                    else (None, None)
+                )
+                voice_warmup = warmup_realtime_voice_sync(
+                    settings,
+                    engine=resolved_engine,
+                    reference_audio=ref_audio,
+                    reference_text=ref_text,
+                    inference_steps=vox_steps,
+                )
+                _update_prewarm_step(
+                    "voice",
+                    "done",
+                    "缓存命中" if voice_warmup.get("cached") else "首句热路径就绪",
+                    percent=96,
+                )
+            except Exception:
+                voice_warmup = {"warmed": False, "reason": "voice_unavailable"}
+                _update_prewarm_step("voice", "done", "首句自动预热", percent=96)
     except Exception as exc:
+        _set_prewarm_progress(
+            active=False,
+            stage="error",
+            label="实时引擎预热失败",
+            detail=str(exc),
+            error=str(exc),
+        )
         with contextlib.suppress(Exception):
             release_realtime_asr()
         raise HTTPException(status_code=409, detail=f"实时语音模型预热失败：{exc}") from exc
 
+    total_prewarm_s = round(perf_counter() - prewarm_started, 2)
+    _set_prewarm_progress(
+        active=False,
+        stage="ready",
+        percent=100,
+        label="实时语音已就绪",
+        detail=f"{engine_short} + CPU 识别并行预热完成（{total_prewarm_s}s）",
+    )
+    LOGGER.info(
+        "[realtime] prewarm ready engine=%s elapsed=%.2fs asr=%s smart_turn=%s voice_warmed=%s",
+        resolved_engine,
+        total_prewarm_s,
+        asr_result.get("backend") if isinstance(asr_result, dict) else "unknown",
+        bool(smart_turn is not None),
+        bool(voice_warmup and voice_warmup.get("warmed")),
+    )
+
     return {
         "ready": True,
         "engine": resolved_engine,
+        "elapsed_seconds": total_prewarm_s,
         "worker": worker_status,
         "voice_warmup": voice_warmup,
         "asr": asr_result,
@@ -580,6 +762,7 @@ def release_realtime_runtime_worker(payload: dict | None = Body(default=None)) -
             released_worker = release_voxcpm2_service(settings) or released_worker
     released_asr = release_realtime_asr()
     release_realtime_runtime_reservation()
+    _set_prewarm_progress(active=False, stage="idle", percent=0, label="待预热", detail="", steps=[], clear_error=True)
     return {"reserved": False, "released_worker": released_worker, "released_asr": released_asr}
 
 
@@ -1139,21 +1322,24 @@ async def realtime_websocket(websocket: WebSocket) -> None:
             metrics["tts_started_at"] = seg_started
 
         try:
-            released_models = await asyncio.to_thread(
-                release_conflicting_runtimes,
-                resolved_engine,
-                settings,
-                preserve_realtime_pair=True,
-            )
-            if released_models:
-                await send_event(
-                    "assistant.audio.preparing",
-                    turn_id=turn_state.turn_id,
-                    backend="streaming",
-                    engine=resolved_engine,
-                    message=f"已释放 {'、'.join(released_models)}，正在启动 {resolved_engine} 流式语音…",
-                    released_models=released_models,
+            # When the realtime reservation already owns this engine, conflicting workers
+            # were released during reserve/prewarm; skip redundant per-sentence /health probes.
+            if not (is_realtime_runtime_reserved() and get_reserved_realtime_tts_engine() == resolved_engine):
+                released_models = await asyncio.to_thread(
+                    release_conflicting_runtimes,
+                    resolved_engine,
+                    settings,
+                    preserve_realtime_pair=True,
                 )
+                if released_models:
+                    await send_event(
+                        "assistant.audio.preparing",
+                        turn_id=turn_state.turn_id,
+                        backend="streaming",
+                        engine=resolved_engine,
+                        message=f"已释放 {'、'.join(released_models)}，正在启动 {resolved_engine} 流式语音…",
+                        released_models=released_models,
+                    )
 
             loopback_client = _get_tts_loopback_client()
             if resolved_engine == "breeze_tts2":
@@ -1549,6 +1735,20 @@ async def realtime_websocket(websocket: WebSocket) -> None:
                 tts_ttfa_ms=metrics["tts_ttfa_ms"],
                 total_first_audio_ms=total_first_audio_ms,
                 tts_rtf=tts_rtf,
+            )
+            LOGGER.info(
+                "[realtime] turn=%s engine=%s asr=%s vad_tail_ms=%s turn_ms=%s asr_ms=%s llm_ttft_ms=%s tts_ttfa_ms=%s total_ms=%s rtf=%s interrupted=%s",
+                turn_id,
+                resolved_engine,
+                asr_caps.backend,
+                metrics["vad_tail_ms"],
+                metrics["turn_detect_ms"],
+                metrics["asr_ms"],
+                metrics["llm_ttft_ms"],
+                metrics["tts_ttfa_ms"],
+                total_first_audio_ms,
+                tts_rtf,
+                cancel_event.is_set(),
             )
             await send_event(
                 "assistant.completed",
