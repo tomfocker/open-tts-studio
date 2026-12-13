@@ -105,3 +105,62 @@ def test_transform_text_uses_a_built_in_instruction_for_every_operation(monkeypa
     assert response.status_code == 200
     assert expected_instruction in captured["messages"][0]["content"]
     assert "请用户自己填写的规则" not in captured["messages"][0]["content"]
+
+
+def test_llm_test_endpoint_streams_first_token_and_reports_ttft(monkeypatch):
+    import httpx
+    from tts_api import llm as llm_client
+
+    sse_payload = (
+        'data: {"model":"gpt-6.2-sol","choices":[{"delta":{"reasoning_content":"先想一下"}}]}\n\n'
+        'data: {"model":"gpt-6.2-sol","choices":[{"delta":{"content":"OK"}}]}\n\n'
+        "data: [DONE]\n\n"
+    ).encode("utf-8")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/v1/chat/completions"
+        assert request.headers.get("user-agent", "").startswith("OpenTTS-Studio/")
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=sse_payload)
+
+    orig_client = llm_client.httpx.Client
+    monkeypatch.setattr(
+        llm_client.httpx,
+        "Client",
+        lambda **kwargs: orig_client(transport=httpx.MockTransport(handler), **{k: v for k, v in kwargs.items() if k != "transport"}),
+    )
+
+    response = TestClient(app).post(
+        "/v1/llm/test",
+        json={"base_url": "https://relay.example.test/v1", "model": "gpt-6.2-sol", "api_key": "k"},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ok"] is True
+    assert body["model"] == "gpt-6.2-sol"
+    assert body["reply"] == "OK"
+    assert isinstance(body["ttft_ms"], (int, float))
+    assert body["slow_for_realtime"] is False
+
+
+def test_llm_test_endpoint_formats_read_timeout_in_chinese(monkeypatch):
+    import httpx
+    from tts_api import llm as llm_client
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("The read operation timed out", request=request)
+
+    orig_client = llm_client.httpx.Client
+    monkeypatch.setattr(
+        llm_client.httpx,
+        "Client",
+        lambda **kwargs: orig_client(transport=httpx.MockTransport(handler), **{k: v for k, v in kwargs.items() if k != "transport"}),
+    )
+
+    response = TestClient(app).post(
+        "/v1/llm/test",
+        json={"base_url": "https://relay.example.test/v1", "model": "gpt-6.2-sol", "api_key": "k"},
+    )
+    assert response.status_code == 502
+    detail = response.json()["detail"]
+    assert "已连上接口" in detail
+    assert "未返回内容" in detail

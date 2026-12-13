@@ -1118,14 +1118,20 @@ async function llmRequest<T>(path: string, body: Record<string, unknown>, timeou
   return response.json() as Promise<T>;
 }
 
-export async function testLlmConnection(settings: GlobalLlmSettings): Promise<{ ok: boolean; model: string; reply: string }> {
+export async function testLlmConnection(settings: GlobalLlmSettings): Promise<{
+  ok: boolean;
+  model: string;
+  reply: string;
+  ttft_ms?: number;
+  slow_for_realtime?: boolean;
+}> {
   return llmRequest("/v1/llm/test", {
     base_url: settings.baseUrl.trim(),
     model: settings.model.trim(),
     api_key: settings.apiKey,
     temperature: settings.temperature,
-    max_tokens: 16
-  }, 35_000);
+    max_tokens: 64
+  }, 40_000);
 }
 
 export async function polishVoicePrompt(settings: GlobalLlmSettings, keywords: string, options: LlmRequestOptions = {}): Promise<LlmPolishResult> {

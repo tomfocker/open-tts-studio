@@ -4368,7 +4368,11 @@ export function App() {
     setGlobalLlmMessage(null);
     try {
       const result = await testLlmConnection(globalLlmSettings);
-      setGlobalLlmMessage(`连接成功：${result.model} · ${result.reply}`);
+      const ttftPart = typeof result.ttft_ms === "number" ? ` · 首字 ${Math.round(result.ttft_ms)}ms` : "";
+      const slowHint = result.slow_for_realtime
+        ? "（响应偏慢，适合文案润色，实时语音对话建议换更快模型或本地 Ollama）"
+        : "";
+      setGlobalLlmMessage(`连接成功：${result.model}${ttftPart} · ${result.reply}${slowHint}`);
     } catch (err) {
       setGlobalLlmError(err instanceof Error ? err.message : "LLM 连接测试失败");
     } finally {

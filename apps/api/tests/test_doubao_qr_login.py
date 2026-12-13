@@ -572,3 +572,73 @@ def test_check_cleans_up_on_expired_error_code_and_blocks_untrusted_redirect():
     assert all("evil.example.com" not in call_url for call_url, _ in http.calls)
     assert "sessionid=valid-from-check" in manager.consume_cookie(sid2)
     assert manager.count() == 0
+
+
+def test_warmup_follows_doubao_chat_redirect_and_check_follows_douyin_sso_redirect():
+    chat_url = "https://www.doubao.com/chat/"
+    douyin_sso_url = "https://sso.douyin.com/passport/sso/login/?ticket=abc"
+    doubao_cb_url = "https://www.doubao.com/passport/sso/callback/?code=xyz"
+    http = RoutingFakeHttpClient(
+        {
+            DOUBAO_HOME_URL: [
+                FakeResponse(
+                    None,
+                    status_code=302,
+                    extra_headers={"Location": chat_url},
+                    headers=["__ac_nonce=n1; Path=/"],
+                )
+            ],
+            chat_url: [
+                FakeResponse(
+                    None,
+                    status_code=200,
+                    headers=["ttwid=chat-ttwid-1; Path=/; HttpOnly"],
+                )
+            ],
+            DOUBAO_CSRF_TOKEN_URL: [
+                FakeResponse({"message": "success", "data": {"passport_csrf_token": "csrf-sso"}})
+            ],
+            DOUBAO_QR_START_URL: [
+                FakeResponse({"message": "success", "data": {"error_code": 0, "token": "tok-sso", "scan_url": "u"}})
+            ],
+            DOUBAO_QR_STATUS_URL: [
+                FakeResponse(
+                    {
+                        "message": "success",
+                        "data": {
+                            "error_code": 0,
+                            "status": "confirmed",
+                            "redirect_url": douyin_sso_url,
+                        },
+                    }
+                )
+            ],
+            douyin_sso_url: [
+                FakeResponse(
+                    None,
+                    status_code=302,
+                    extra_headers={"Location": doubao_cb_url},
+                    headers=["sso_ticket=t1; Path=/"],
+                )
+            ],
+            doubao_cb_url: [
+                FakeResponse(
+                    None,
+                    status_code=200,
+                    headers=["sessionid=sso-session-ok; Path=/; HttpOnly", "sid_guard=guard-ok; Path=/"],
+                )
+            ],
+        }
+    )
+    manager = DoubaoQrLoginManager(http_client=http, qr_encoder=lambda v: v, now=lambda: 100.0)
+    started = manager.start()
+    # GET /get_qrcode must not send Content-Type and must carry warmed ttwid cookie.
+    qr_call_headers = next(kwargs["headers"] for url, kwargs in http.calls if url == DOUBAO_QR_START_URL)
+    assert "Content-Type" not in qr_call_headers
+    assert "ttwid=chat-ttwid-1" in qr_call_headers["Cookie"]
+
+    checked = manager.check(started["sessionId"])
+    assert checked == {"status": "confirmed", "message": "登录已确认"}
+    cookie = manager.consume_cookie(started["sessionId"])
+    assert "sessionid=sso-session-ok" in cookie
+    assert "sid_guard=guard-ok" in cookie

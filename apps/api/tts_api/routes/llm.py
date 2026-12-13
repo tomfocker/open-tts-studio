@@ -5,7 +5,7 @@ import re
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from tts_api.llm import DEFAULT_SYSTEM_PROMPT, chat_completion, parse_json_content
+from tts_api.llm import DEFAULT_SYSTEM_PROMPT, chat_completion, parse_json_content, test_chat_connection
 
 
 router = APIRouter(prefix="/v1/llm", tags=["llm"])
@@ -87,21 +87,21 @@ def llm_status() -> dict[str, str]:
 @router.post("/test")
 def test_llm(request: LlmTestRequest) -> dict:
     try:
-        result = chat_completion(
+        result = test_chat_connection(
             base_url=request.base_url,
             model=request.model,
             api_key=request.api_key,
-            messages=[
-                {"role": "system", "content": request.system_prompt.strip() or DEFAULT_SYSTEM_PROMPT},
-                {"role": "user", "content": "只回复：连接成功"},
-            ],
-            temperature=0,
-            max_tokens=16,
             timeout_seconds=30,
         )
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-    return {"ok": True, "model": result["model"], "reply": result["content"]}
+    return {
+        "ok": True,
+        "model": result["model"],
+        "reply": result["reply"],
+        "ttft_ms": result.get("ttft_ms"),
+        "slow_for_realtime": bool(result.get("slow_for_realtime")),
+    }
 
 
 @router.post("/polish-prompt")

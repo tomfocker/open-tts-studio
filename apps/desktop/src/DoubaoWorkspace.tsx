@@ -1419,16 +1419,21 @@ export function DoubaoWorkspace({
                                 </button>
                               ) : (
                                 <>
+                                  {canUseWebLogin && (
+                                    <button
+                                      type="button"
+                                      className={qrStatus?.status === "error" ? "doubaoPrimaryButton" : "doubaoSecondaryButton"}
+                                      disabled={actionBusy}
+                                      onClick={() => void onOpenDoubaoWebLogin()}
+                                    >
+                                      {pendingAction === "doubao-web-login" ? <Loader2 className="spin" size={15} /> : <Globe size={15} />}
+                                      <span>{qrStatus?.status === "error" ? "改用网页窗口登录（推荐）" : "网页窗口登录"}</span>
+                                    </button>
+                                  )}
                                   <button type="button" className="doubaoSecondaryButton" disabled={actionBusy} onClick={() => void onStartQrLogin()}>
                                     {pendingAction === "qr-start" ? <Loader2 className="spin" size={15} /> : <RefreshCw size={15} />}
                                     <span>刷新二维码</span>
                                   </button>
-                                  {canUseWebLogin && (
-                                    <button type="button" className="doubaoSecondaryButton" disabled={actionBusy} onClick={() => void onOpenDoubaoWebLogin()}>
-                                      {pendingAction === "doubao-web-login" ? <Loader2 className="spin" size={15} /> : <Globe size={15} />}
-                                      <span>网页窗口登录</span>
-                                    </button>
-                                  )}
                                 </>
                               )}
                               <button
@@ -1446,18 +1451,27 @@ export function DoubaoWorkspace({
                         <div className="doubaoQrEmpty">
                           <span><KeyRound size={29} /></span>
                           <strong>免手工复制 Cookie</strong>
-                          <p>{canUseWebLogin ? "扫码或网页登录后加密保存，不显示明文。" : "扫码后凭据由后端加密保存，不显示明文。"}</p>
+                          <p>
+                            {canUseWebLogin
+                              ? "推荐「网页窗口登录」（支持豆包/抖音扫码与短信且免疫风控）；登录成功后由本机 DPAPI 加密保存。"
+                              : "扫码后凭据由后端加密保存，不显示明文。"}
+                          </p>
                           <div className="doubaoButtonRow center">
-                            <button type="button" className="doubaoPrimaryButton" disabled={actionBusy} onClick={() => void onStartQrLogin()}>
-                              {pendingAction === "qr-start" ? <Loader2 className="spin" size={17} /> : <LogIn size={17} />}
-                              <span>生成登录二维码</span>
-                            </button>
                             {canUseWebLogin && (
-                              <button type="button" className="doubaoSecondaryButton" disabled={actionBusy} onClick={() => void onOpenDoubaoWebLogin()}>
+                              <button type="button" className="doubaoPrimaryButton" disabled={actionBusy} onClick={() => void onOpenDoubaoWebLogin()}>
                                 {pendingAction === "doubao-web-login" ? <Loader2 className="spin" size={16} /> : <Globe size={16} />}
-                                <span>网页窗口登录</span>
+                                <span>网页窗口登录（推荐）</span>
                               </button>
                             )}
+                            <button
+                              type="button"
+                              className={canUseWebLogin ? "doubaoSecondaryButton" : "doubaoPrimaryButton"}
+                              disabled={actionBusy}
+                              onClick={() => void onStartQrLogin()}
+                            >
+                              {pendingAction === "qr-start" ? <Loader2 className="spin" size={17} /> : <LogIn size={17} />}
+                              <span>直连扫码登录</span>
+                            </button>
                           </div>
                         </div>
                       )}

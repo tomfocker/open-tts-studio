@@ -34,7 +34,13 @@ MIN_EXPIRY_SECONDS = 15
 MAX_EXPIRY_SECONDS = 600
 DEFAULT_CONFIRMED_GRACE_SECONDS = 300.0
 
-ALLOWED_REDIRECT_DOMAINS = ("doubao.com", "bytedance.com")
+ALLOWED_REDIRECT_DOMAINS = (
+    "doubao.com",
+    "bytedance.com",
+    "douyin.com",
+    "snssdk.com",
+    "iesdouyin.com",
+)
 AUTH_COOKIE_KEYS = frozenset(
     {
         "sessionid",
@@ -491,7 +497,7 @@ class DoubaoQrLoginManager:
         message = str(payload.get("message") or "").strip().lower()
         error_code = _parse_error_code(data.get("error_code"))
         desc = str(data.get("description") or payload.get("description") or "").strip()
-        captcha = str(data.get("captcha") or "").strip()
+        captcha = str(data.get("captcha") or data.get("verify_decision") or data.get("decision") or "").strip()
 
         if message != "success" or error_code != 0:
             if _looks_like_risk_control(desc, captcha, error_code):
@@ -575,19 +581,33 @@ class DoubaoQrLoginManager:
             return len(self.sessions)
 
     def _warm_up_cookies(self, cookies: dict[str, str]) -> None:
-        try:
-            response = self.http_client.get(
-                DOUBAO_HOME_URL,
-                headers={
+        current_url = DOUBAO_HOME_URL
+        for _ in range(4):
+            try:
+                headers = {
                     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                     "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
                     "User-Agent": DEFAULT_USER_AGENT,
-                },
-                timeout=15,
-            )
-            self._apply_response_cookies(cookies, response)
-        except Exception:
-            return
+                }
+                cookie_header = _format_cookie_header(cookies)
+                if cookie_header:
+                    headers["Cookie"] = cookie_header
+                response = self.http_client.get(
+                    current_url,
+                    headers=headers,
+                    timeout=15,
+                )
+                self._apply_response_cookies(cookies, response)
+                status_code = getattr(response, "status_code", 200)
+                location = _get_header(getattr(response, "headers", None), "location")
+                if status_code in (301, 302, 303, 307, 308) and location:
+                    next_url = urljoin(current_url, location)
+                    if next_url != current_url and _is_allowed_redirect_url(next_url):
+                        current_url = next_url
+                        continue
+                return
+            except Exception:
+                return
 
     def _fetch_csrf_token(self, cookies: dict[str, str]) -> str:
         headers = {
@@ -664,7 +684,6 @@ class DoubaoQrLoginManager:
         headers = {
             "Accept": "application/json, text/javascript",
             "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
-            "Content-Type": "application/x-www-form-urlencoded",
             "Referer": DOUBAO_LOGIN_REFERER,
             "User-Agent": DEFAULT_USER_AGENT,
             "x-tt-passport-csrf-token": csrf_token,
