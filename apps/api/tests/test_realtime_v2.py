@@ -318,7 +318,10 @@ def test_sensevoice_pcm16_direct_endpoint_avoids_ffmpeg_and_handles_silence(tmp_
 
 
 def test_realtime_websocket_plan_b_streams_first_clause_strips_think_and_truncates_on_barge_in(monkeypatch):
+    seen_user_batches: list[list[str]] = []
+
     def fake_stream(_options, messages):
+        seen_user_batches.append([m["content"] for m in messages if m["role"] == "user"])
         last_user = messages[-1]["content"]
         if last_user == "第一轮":
             yield "<think>隐藏推理过程</think>今天天气很好，"
@@ -390,6 +393,8 @@ def test_realtime_websocket_plan_b_streams_first_clause_strips_think_and_truncat
             assert metrics_event is not None
             assert metrics_event["engine"] == "breeze_tts2"
             assert metrics_event["tts_ttfa_ms"] is not None
+            # Regression check: user utterance must never be sent twice to the LLM.
+            assert seen_user_batches == [["第一轮"]]
 
 
 def test_realtime_websocket_barge_in_commits_truncated_history_by_played_ms(monkeypatch):

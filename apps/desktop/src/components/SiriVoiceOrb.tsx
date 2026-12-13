@@ -118,7 +118,7 @@ const PALETTES: Record<SiriOrbMode, ModePalette> = {
     speed: 1.35,
     baseScale: 1.03,
     waveBoost: 0.92,
-    targetFps: 32
+    targetFps: 26
   },
   thinking: {
     rimA: [168, 94, 255],
@@ -156,7 +156,7 @@ const PALETTES: Record<SiriOrbMode, ModePalette> = {
     speed: 1.42,
     baseScale: 1.04,
     waveBoost: 1.0,
-    targetFps: 32
+    targetFps: 24
   },
   error: {
     rimA: [255, 92, 92],

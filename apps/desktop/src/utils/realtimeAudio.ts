@@ -11,9 +11,10 @@
  */
 
 const TARGET_CAPTURE_SAMPLE_RATE = 16_000;
-const INITIAL_STARTUP_BUFFER_SECONDS = 0.18;
-const UNDERRUN_STARTUP_BUFFER_SECONDS = 0.34;
-const PLAYBACK_LEAD_SECONDS = 0.03;
+const INITIAL_STARTUP_BUFFER_SECONDS = 0.26;
+const UNDERRUN_STARTUP_BUFFER_SECONDS = 0.46;
+const PLAYBACK_LEAD_SECONDS = 0.045;
+const ONSET_FADE_SECONDS = 0.004;
 
 type PendingPlaybackChunk = {
   payload: ArrayBuffer;
@@ -89,6 +90,7 @@ export class RealtimeAecAudioPlayer {
   private turnStartContextTime: number | null = null;
   private currentAudioId: string | null = null;
   private startupBufferSeconds = INITIAL_STARTUP_BUFFER_SECONDS;
+  private turnHadUnderrun = false;
 
   get isAecLoopbackActive(): boolean {
     return this.aecLoopbackActive;
@@ -204,11 +206,16 @@ export class RealtimeAecAudioPlayer {
   }
 
   beginTurn(): void {
+    if (this.turnStartContextTime !== null && !this.turnHadUnderrun && this.startupBufferSeconds > INITIAL_STARTUP_BUFFER_SECONDS) {
+      // Gently relax startup cushion back toward baseline after clean uninterrupted turns.
+      this.startupBufferSeconds = Math.max(INITIAL_STARTUP_BUFFER_SECONDS, this.startupBufferSeconds - 0.03);
+    }
     this.turnStartContextTime = null;
     this.currentAudioId = null;
     this.pendingChunks = [];
     this.pendingDurationSeconds = 0;
     this.playbackStarted = false;
+    this.turnHadUnderrun = false;
   }
 
   beginSegment(audioId: string): void {
@@ -226,12 +233,24 @@ export class RealtimeAecAudioPlayer {
   }
 
   async pushPcm16(payload: ArrayBuffer, sampleRate: number): Promise<void> {
+    const durationSeconds = payload.byteLength / (2 * sampleRate);
+    if (!durationSeconds) return;
+
+    const ctx = this.context;
+    if (this.playbackStarted && ctx && this.nextPlaybackAt > 0 && this.nextPlaybackAt < ctx.currentTime - 0.015) {
+      // True mid-turn underrun: pause and accumulate a clean jitter cushion instead of
+      // playing individual 80ms chunks with audible machine-gun gaps between them.
+      this.turnHadUnderrun = true;
+      this.startupBufferSeconds = Math.min(UNDERRUN_STARTUP_BUFFER_SECONDS, this.startupBufferSeconds + 0.08);
+      this.playbackStarted = false;
+      this.pendingChunks = [];
+      this.pendingDurationSeconds = 0;
+    }
+
     if (this.playbackStarted) {
       await this.scheduleChunk(payload, sampleRate);
       return;
     }
-    const durationSeconds = payload.byteLength / (2 * sampleRate);
-    if (!durationSeconds) return;
     this.pendingChunks.push({ payload, sampleRate, durationSeconds });
     this.pendingDurationSeconds += durationSeconds;
     if (this.pendingDurationSeconds >= this.startupBufferSeconds) {
@@ -245,31 +264,39 @@ export class RealtimeAecAudioPlayer {
     const chunks = this.pendingChunks;
     this.pendingChunks = [];
     this.pendingDurationSeconds = 0;
-    for (const chunk of chunks) {
-      await this.scheduleChunk(chunk.payload, chunk.sampleRate);
+    for (let i = 0; i < chunks.length; i += 1) {
+      const chunk = chunks[i];
+      await this.scheduleChunk(chunk.payload, chunk.sampleRate, i === 0);
     }
   }
 
-  private async scheduleChunk(payload: ArrayBuffer, sampleRate: number): Promise<void> {
+  private async scheduleChunk(payload: ArrayBuffer, sampleRate: number, fadeOnset = false): Promise<void> {
     const ctx = await this.activate();
     const target = this.gainNode ?? ctx.destination;
     const samples = new Int16Array(payload);
     if (!samples.length) return;
 
+    const now = ctx.currentTime;
+    const isFreshStart = this.nextPlaybackAt <= now + 0.004;
     const buffer = ctx.createBuffer(1, samples.length, sampleRate);
     const channel = buffer.getChannelData(0);
     for (let i = 0; i < samples.length; i += 1) {
       const v = samples[i] ?? 0;
       channel[i] = v / (v < 0 ? 0x8000 : 0x7fff);
     }
+    if (fadeOnset || isFreshStart) {
+      const rampSamples = Math.min(samples.length, Math.max(1, Math.round(sampleRate * ONSET_FADE_SECONDS)));
+      for (let i = 0; i < rampSamples; i += 1) {
+        channel[i] *= i / rampSamples;
+      }
+    }
 
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.connect(target);
 
-    const now = ctx.currentTime;
     if (this.turnStartContextTime !== null && this.nextPlaybackAt > 0 && this.nextPlaybackAt < now - 0.04) {
-      // Adaptively widen startup buffer slightly after an actual underrun.
+      this.turnHadUnderrun = true;
       this.startupBufferSeconds = Math.min(UNDERRUN_STARTUP_BUFFER_SECONDS, this.startupBufferSeconds + 0.06);
     }
     const startAt = this.nextPlaybackAt > now ? this.nextPlaybackAt : now + PLAYBACK_LEAD_SECONDS;

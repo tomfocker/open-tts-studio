@@ -67,7 +67,7 @@ class VADConfig:
     # When a semantic Smart Turn v3 detector is attached, probe after a short
     # pause instead of waiting the full fixed silence window, and allow longer
     # thinking pauses up to max_silence_ms when speech sounds incomplete.
-    smart_turn_min_silence_ms: int = 240
+    smart_turn_min_silence_ms: int = 320
     smart_turn_recheck_ms: int = 256
     smart_turn_max_silence_ms: int = 1600
 
@@ -166,6 +166,8 @@ class RealtimeSession:
         self._next_turn_check_silence = self.smart_turn_min_silence
         self._speech_started_at = None
         self._last_speech_at = None
+        self.ring.clear()
+        self.vad.reset()
         return "speech_end"
 
     def force_end_speech(self) -> bool:

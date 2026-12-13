@@ -805,7 +805,11 @@ class RealtimeConversation:
     def build_messages(self, user_text: str, system_prompt: str | None = None) -> list[dict[str, str]]:
         system = (system_prompt if system_prompt is not None else self.options.system_prompt).strip()
         system = system or DEFAULT_SYSTEM_PROMPT
-        return [{"role": "system", "content": system}, *self.history[-16:], {"role": "user", "content": user_text}]
+        cleaned = user_text.strip()
+        recent = list(self.history[-16:])
+        if recent and recent[-1].get("role") == "user" and recent[-1].get("content") == cleaned:
+            return [{"role": "system", "content": system}, *recent]
+        return [{"role": "system", "content": system}, *recent, {"role": "user", "content": cleaned}]
 
     def add_turn(self, role: str, content: str) -> None:
         value = content.strip()
@@ -1597,6 +1601,7 @@ async def realtime_websocket(websocket: WebSocket) -> None:
         history_before_turn = list(conversation.history)
         history_committed = False
         tts_all_finished = False
+        messages = conversation.build_messages(user_text, system_prompt=turn_options.system_prompt)
         conversation.add_turn("user", user_text)
         await send_event("assistant.started", turn_id=turn_id, request_id=request_id, engine=resolved_engine)
 
@@ -1618,11 +1623,11 @@ async def realtime_websocket(websocket: WebSocket) -> None:
         full_text = ""
         think_stripper = ThinkingTagStripper()
         segmenter = StreamingTextSegmenter(
-            hard_limit=140,
-            min_chunk_chars=24,
-            preferred_chunk_chars=52,
+            hard_limit=160,
+            min_chunk_chars=42,
+            preferred_chunk_chars=84,
             first_chunk_min_chars=6,
-            first_chunk_soft_chars=12,
+            first_chunk_soft_chars=14,
         )
         audio_queue: asyncio.Queue[str | None] | None = None
         audio_worker: asyncio.Task[None] | None = None
@@ -1667,7 +1672,6 @@ async def realtime_websocket(websocket: WebSocket) -> None:
                     continue
 
         try:
-            messages = conversation.build_messages(user_text, system_prompt=turn_options.system_prompt)
             llm_started = perf_counter()
             async for raw_delta in _astream_openai_compatible(turn_options, messages, cancel_event):
                 if cancel_event.is_set():

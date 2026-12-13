@@ -261,6 +261,7 @@ export function RealtimeWorkspace({
   const pttHoldingRef = useRef(false);
   const micModeRef = useRef<MicMode>(micMode);
   const microphoneActiveRef = useRef(false);
+  const micOpeningRef = useRef(false);
   const sendingRef = useRef(false);
   const playerRef = useRef<RealtimeAecAudioPlayer | null>(null);
   const messageListRef = useRef<HTMLDivElement | null>(null);
@@ -533,9 +534,10 @@ export function RealtimeWorkspace({
     tts_backend: ttsBackend,
     voxcpm_steps: voxcpmSteps,
     asr_language: "auto",
-    smart_turn_enabled: true,
+    smart_turn_enabled: micMode !== "ptt",
+    silence_ms: micMode === "ptt" ? 2000 : 550,
     vad_threshold: vadThreshold
-  }), [llmApiKey, llmBaseUrl, llmModel, preferredEngine, systemPrompt, ttsBackend, ttsEnabled, vadThreshold, voiceId, voxcpmSteps]);
+  }), [llmApiKey, llmBaseUrl, llmModel, micMode, preferredEngine, systemPrompt, ttsBackend, ttsEnabled, vadThreshold, voiceId, voxcpmSteps]);
 
   const configureOpenSession = useCallback(() => {
     const socket = socketRef.current;
@@ -819,16 +821,19 @@ export function RealtimeWorkspace({
   }, []);
 
   const openMicrophoneStream = useCallback(async (overrideDeviceId?: string) => {
-    void activatePlayback().catch(() => {
-      setPlaybackError("无法激活系统音频输出；请检查应用音量和默认播放设备。");
-    });
-    const connected = await connect();
-    if (!connected) return;
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setStatusText("当前运行环境不支持麦克风采集，可在对话抽屉中使用文字输入。");
-      return;
-    }
+    if (micOpeningRef.current) return;
+    micOpeningRef.current = true;
     try {
+      await stopMicrophone();
+      void activatePlayback().catch(() => {
+        setPlaybackError("无法激活系统音频输出；请检查应用音量和默认播放设备。");
+      });
+      const connected = await connect();
+      if (!connected) return;
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setStatusText("当前运行环境不支持麦克风采集，可在对话抽屉中使用文字输入。");
+        return;
+      }
       const wantedId = overrideDeviceId !== undefined ? overrideDeviceId : selectedMicIdRef.current;
       const audioConstraints: MediaTrackConstraints = {
         channelCount: 1,
@@ -911,6 +916,8 @@ export function RealtimeWorkspace({
     } catch (error) {
       await stopMicrophone();
       setStatusText(error instanceof Error ? `无法启用麦克风：${error.message}` : "无法启用麦克风，请检查系统权限。");
+    } finally {
+      micOpeningRef.current = false;
     }
   }, [activatePlayback, connect, refreshMicDevices, stopMicrophone]);
 
