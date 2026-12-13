@@ -5,6 +5,7 @@ import asyncio
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
+import gc
 import hashlib
 import importlib
 from io import BytesIO
@@ -236,6 +237,27 @@ class BreezeTts2Runtime:
                 fast_streaming_mod,
                 use_fast_graphs=want_fast,
             )
+            # Release temporary safetensors/load allocator blocks before graph capture
+            # so 12 GB WDDM GPUs stay below the shared-memory spill threshold.
+            gc.collect()
+            if hasattr(torch.cuda, "empty_cache"):
+                torch.cuda.empty_cache()
+
+            # Pre-capture single-branch (cfg=1.0) CUDA Graphs on the dedicated streaming
+            # thread so turn 1 gets hot TTFA without paying lazy capture latency.
+            ensure_graphs = getattr(runtime, "_ensure_graphs", None)
+            if fast_active and callable(ensure_graphs):
+                try:
+                    self._stream_executor.submit(ensure_graphs, 1, 1.0).result()
+                except Exception as exc:
+                    LOGGER.warning(
+                        "Breeze TTS 2 启动预捕获单分支 CUDA Graph 失败（将延迟到首句捕获）：%s",
+                        exc,
+                    )
+                finally:
+                    gc.collect()
+                    if hasattr(torch.cuda, "empty_cache"):
+                        torch.cuda.empty_cache()
             sample_rate = int(runtime.sample_rate)
             if sample_rate <= 0:
                 raise ValueError(f"Breeze TTS 2 的模型采样率无效：{sample_rate}")

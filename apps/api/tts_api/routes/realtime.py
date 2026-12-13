@@ -802,14 +802,29 @@ def _read_pcm16_wav(path: str) -> tuple[int, list[bytes]]:
         return sample_rate, chunks
 
 
-def _truncate_interrupted_text(full_text: str, played_ms: float | None, total_audio_ms: float) -> str:
+def _truncate_interrupted_text(
+    full_text: str,
+    played_ms: float | None,
+    total_audio_ms: float,
+    *,
+    tts_finished: bool = False,
+) -> str:
     """Truncate assistant reply to roughly what the user actually heard before barge-in."""
     cleaned = full_text.strip()
     if not cleaned:
         return ""
     if played_ms is None or played_ms <= 0 or total_audio_ms <= 0:
         return ""
-    ratio = min(1.0, max(0.0, played_ms / total_audio_ms))
+    # The user cannot have heard more audio than the server actually transmitted.
+    heard_ms = min(float(played_ms), float(total_audio_ms))
+    audible_chars = sum(1 for ch in cleaned if not ch.isspace())
+    # If interrupted mid-synthesis, total_audio_ms only covers the prefix sent so far;
+    # bound the denominator with an estimated full-utterance duration (~185 ms/char)
+    # so cutting off after one 85ms chunk never falsely commits the entire reply.
+    denom_ms = float(total_audio_ms) if tts_finished else max(float(total_audio_ms), audible_chars * 185.0)
+    if denom_ms <= 0:
+        return ""
+    ratio = min(1.0, max(0.0, heard_ms / denom_ms))
     if ratio < 0.08:
         return ""
     if ratio >= 0.96:
@@ -1194,6 +1209,7 @@ async def realtime_websocket(websocket: WebSocket) -> None:
 
         history_before_turn = list(conversation.history)
         history_committed = False
+        tts_all_finished = False
         conversation.add_turn("user", user_text)
         await send_event("assistant.started", turn_id=turn_id, request_id=request_id, engine=resolved_engine)
 
@@ -1299,6 +1315,8 @@ async def realtime_websocket(websocket: WebSocket) -> None:
                     await audio_queue.put(None)
                     if audio_worker is not None:
                         await audio_worker
+                    if not cancel_event.is_set():
+                        tts_all_finished = True
 
             if full_text and not cancel_event.is_set():
                 conversation.add_turn("assistant", full_text)
@@ -1345,7 +1363,12 @@ async def realtime_websocket(websocket: WebSocket) -> None:
         finally:
             if not history_committed:
                 truncated = (
-                    _truncate_interrupted_text(full_text, turn_state.interrupt_played_ms, turn_state.total_audio_ms_sent)
+                    _truncate_interrupted_text(
+                        full_text,
+                        turn_state.interrupt_played_ms,
+                        turn_state.total_audio_ms_sent,
+                        tts_finished=tts_all_finished,
+                    )
                     if cancel_event.is_set()
                     else ""
                 )

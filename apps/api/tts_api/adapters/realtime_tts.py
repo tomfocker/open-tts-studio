@@ -83,8 +83,14 @@ async def _iter_pcm16_response(
             cancel_sent = True
             await _cancel_remote_request(client, api_base, request_id)
 
+    stream_timeout = httpx.Timeout(
+        connect=STREAM_CONNECT_TIMEOUT,
+        read=STREAM_READ_TIMEOUT,
+        write=30.0,
+        pool=15.0,
+    )
     try:
-        async with client.stream("POST", url, data=data, files=files) as response:
+        async with client.stream("POST", url, data=data, files=files, timeout=stream_timeout) as response:
             if response.status_code == 404:
                 raise RealtimeTtsUnavailable(f"{engine_label} 当前运行的服务端不支持 /tts/stream 流式接口。")
             if response.status_code >= 400:

@@ -471,6 +471,18 @@ def test_realtime_websocket_barge_in_commits_truncated_history_by_played_ms(monk
             assert len(seen_histories[1][0]) < len("从前有座山，山里有座庙，庙里有个老和尚。") + 10
 
 
+def test_truncate_interrupted_text_never_commits_full_reply_after_single_early_chunk():
+    long_reply = "宇宙的起源可以追溯到大约一百三十八亿年前的大爆炸，随后星系、恒星和行星逐渐形成，最终孕育出了我们熟悉的地球家园。"
+    # Interrupting after only 85ms of streamed audio must NOT commit the entire reply.
+    assert realtime._truncate_interrupted_text(long_reply, played_ms=420, total_audio_ms=85, tts_finished=False) == ""
+    # Interrupting after ~1.3s of streamed audio commits only the heard prefix + marker.
+    truncated = realtime._truncate_interrupted_text(long_reply, played_ms=1100, total_audio_ms=1300, tts_finished=False)
+    assert truncated.endswith("……（被打断）")
+    assert len(truncated) < 18
+    # Interrupting at 98% after all segments finished keeps the complete reply.
+    assert realtime._truncate_interrupted_text(long_reply, played_ms=9800, total_audio_ms=10000, tts_finished=True) == long_reply
+
+
 def test_realtime_asr_pinned_to_sensevoice_even_when_global_asr_is_qwen3(monkeypatch):
     calls: list[str] = []
 
