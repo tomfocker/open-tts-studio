@@ -123,6 +123,151 @@
   color: var(--text-muted);
 }
 
+.realtimeFieldRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.realtimeFieldRow > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.realtimeMiniLink {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--accent-dark);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.realtimeMiniLink:hover {
+  text-decoration: underline;
+}
+
+.realtimeSegmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-well);
+}
+
+.realtimeSegmented button {
+  height: 28px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.realtimeSegmented button.active {
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  box-shadow: inset 0 0 0 1px var(--accent-border);
+}
+
+.realtimePresetChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.realtimePresetChips button {
+  height: 25px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-control);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.realtimePresetChips button.active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.realtimePromptInput {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11.5px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+:root[data-theme="dark"] .realtimePromptInput {
+  background: var(--surface-well);
+}
+
+.realtimeMetricsStrip {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px dashed var(--line);
+  background: var(--surface-well);
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.realtimeMetricsStrip > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.realtimeMetricsStrip > strong {
+  color: var(--accent-dark);
+  font-weight: 800;
+}
+
+.realtimeMetricsStrip > span.good {
+  color: #1c9b5d;
+  font-weight: 700;
+}
+
+.realtimeMetricsStrip > span.warn {
+  color: #cf6b1d;
+  font-weight: 700;
+}
+
+.realtimeMessage.partial > div {
+  opacity: 0.78;
+  border: 1px dashed rgba(255, 255, 255, 0.55);
+}
+
+.realtimeMicButton.pttHolding {
+  transform: scale(1.1);
+  box-shadow: 0 0 0 6px var(--accent-soft);
+}
+
 .realtimeSwitch {
   display: flex;
   align-items: center;

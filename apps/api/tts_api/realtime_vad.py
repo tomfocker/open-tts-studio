@@ -64,6 +64,12 @@ class VADConfig:
     min_silence_ms: int = 800
     chunk_window: int = 1024
     preroll_ms: int = 1000
+    # When a semantic Smart Turn v3 detector is attached, probe after a short
+    # pause instead of waiting the full fixed silence window, and allow longer
+    # thinking pauses up to max_silence_ms when speech sounds incomplete.
+    smart_turn_min_silence_ms: int = 240
+    smart_turn_recheck_ms: int = 256
+    smart_turn_max_silence_ms: int = 1600
 
 
 @dataclass
@@ -75,16 +81,29 @@ class VADTurnTiming:
     vad_tail_ms: float | None = None
     speech_duration_ms: float | None = None
     buffered_audio_ms: float | None = None
+    turn_detect_ms: float | None = None
+    turn_probability: float | None = None
+    turn_detector_used: bool = False
 
 
 class RealtimeSession:
-    """Voice turn state machine directly derived from Whispera's VAD session."""
+    """Voice turn state machine derived from Whispera's VAD session + optional Smart Turn v3."""
 
-    def __init__(self, vad_path: str, config: VADConfig | None = None):
+    def __init__(self, vad_path: str, config: VADConfig | None = None, *, turn_detector=None):
         self.config = config or VADConfig()
         self.vad = SileroVAD(vad_path)
+        self.turn_detector = turn_detector
         self.min_speech = int(self.config.sample_rate * self.config.min_speech_ms / 1000)
         self.min_silence = int(self.config.sample_rate * self.config.min_silence_ms / 1000)
+        self.smart_turn_min_silence = int(self.config.sample_rate * self.config.smart_turn_min_silence_ms / 1000)
+        self.smart_turn_recheck = max(
+            self.config.chunk_window,
+            int(self.config.sample_rate * self.config.smart_turn_recheck_ms / 1000),
+        )
+        self.smart_turn_max_silence = max(
+            self.min_silence,
+            int(self.config.sample_rate * self.config.smart_turn_max_silence_ms / 1000),
+        )
         self.preroll_frames = max(
             1,
             math.ceil((self.config.sample_rate * self.config.preroll_ms / 1000) / self.config.chunk_window),
@@ -106,9 +125,59 @@ class RealtimeSession:
         self.speech_samples = 0
         self.silence_samples = 0
         self.tail_silence = 0
+        self._next_turn_check_silence = self.smart_turn_min_silence
+        self._last_turn_detect_ms: float | None = None
+        self._last_turn_probability: float | None = None
         self._speech_started_at: float | None = None
         self._last_speech_at: float | None = None
         self._completed_turn_timing: VADTurnTiming | None = None
+
+    def _finalize_speech_end(
+        self,
+        frame_processed_at: float,
+        *,
+        turn_detect_ms: float | None = None,
+        turn_probability: float | None = None,
+        turn_detector_used: bool = False,
+    ) -> str:
+        if self.tail_silence > 1:
+            del self.buffer[-(self.tail_silence - 1) :]
+        buffered_samples = sum(len(item) for item in self.buffer)
+        vad_tail_ms = (self.silence_samples / self.config.sample_rate) * 1000.0
+        speech_duration_ms = None
+        if self._speech_started_at is not None and self._last_speech_at is not None:
+            speech_duration_ms = (self._last_speech_at - self._speech_started_at) * 1000.0
+        self._completed_turn_timing = VADTurnTiming(
+            speech_started_at=self._speech_started_at,
+            last_speech_at=self._last_speech_at,
+            speech_end_at=frame_processed_at,
+            speech_finished_at_est=frame_processed_at - (vad_tail_ms / 1000.0),
+            vad_tail_ms=vad_tail_ms,
+            speech_duration_ms=speech_duration_ms,
+            buffered_audio_ms=(buffered_samples / self.config.sample_rate) * 1000.0,
+            turn_detect_ms=turn_detect_ms,
+            turn_probability=turn_probability,
+            turn_detector_used=turn_detector_used,
+        )
+        self.speaking = False
+        self.speech_samples = 0
+        self.silence_samples = 0
+        self.tail_silence = 0
+        self._next_turn_check_silence = self.smart_turn_min_silence
+        self._speech_started_at = None
+        self._last_speech_at = None
+        return "speech_end"
+
+    def force_end_speech(self) -> bool:
+        """Immediately finish the current buffered utterance (used by Push-to-Talk)."""
+        if self._input_buffer.size:
+            self.buffer.append(self._input_buffer)
+            self._input_buffer = np.array([], dtype=np.float32)
+        if not self.buffer:
+            return False
+        now = perf_counter()
+        self._finalize_speech_end(now, turn_detector_used=False)
+        return True
 
     def push_chunk(self, chunk: np.ndarray) -> str:
         window = self.config.chunk_window
@@ -124,6 +193,7 @@ class RealtimeSession:
             if probability > self.config.threshold:
                 self.silence_samples = 0
                 self.tail_silence = 0
+                self._next_turn_check_silence = self.smart_turn_min_silence
                 if self.speech_samples == 0:
                     self._speech_started_at = frame_processed_at
                 self._last_speech_at = frame_processed_at
@@ -140,30 +210,29 @@ class RealtimeSession:
                 self.silence_samples += len(frame)
                 self.tail_silence += 1
                 self.buffer.append(frame)
-                if self.silence_samples >= self.min_silence:
-                    if self.tail_silence > 1:
-                        del self.buffer[-(self.tail_silence - 1) :]
-                    buffered_samples = sum(len(item) for item in self.buffer)
-                    vad_tail_ms = (self.silence_samples / self.config.sample_rate) * 1000.0
-                    speech_duration_ms = None
-                    if self._speech_started_at is not None and self._last_speech_at is not None:
-                        speech_duration_ms = (self._last_speech_at - self._speech_started_at) * 1000.0
-                    self._completed_turn_timing = VADTurnTiming(
-                        speech_started_at=self._speech_started_at,
-                        last_speech_at=self._last_speech_at,
-                        speech_end_at=frame_processed_at,
-                        speech_finished_at_est=frame_processed_at - (vad_tail_ms / 1000.0),
-                        vad_tail_ms=vad_tail_ms,
-                        speech_duration_ms=speech_duration_ms,
-                        buffered_audio_ms=(buffered_samples / self.config.sample_rate) * 1000.0,
-                    )
-                    self.speaking = False
-                    self.speech_samples = 0
-                    self.silence_samples = 0
-                    self.tail_silence = 0
-                    self._speech_started_at = None
-                    self._last_speech_at = None
-                    return "speech_end"
+                if self.turn_detector is not None:
+                    if self.silence_samples >= self.smart_turn_max_silence:
+                        return self._finalize_speech_end(
+                            frame_processed_at,
+                            turn_detect_ms=self._last_turn_detect_ms,
+                            turn_probability=self._last_turn_probability,
+                            turn_detector_used=True,
+                        )
+                    if self.silence_samples >= self._next_turn_check_silence:
+                        candidate_audio = np.concatenate(self.buffer) if self.buffer else np.array([], dtype=np.float32)
+                        prediction = self.turn_detector.predict(candidate_audio, sample_rate=self.config.sample_rate)
+                        self._last_turn_detect_ms = prediction.elapsed_ms
+                        self._last_turn_probability = prediction.probability
+                        if prediction.complete:
+                            return self._finalize_speech_end(
+                                frame_processed_at,
+                                turn_detect_ms=prediction.elapsed_ms,
+                                turn_probability=prediction.probability,
+                                turn_detector_used=True,
+                            )
+                        self._next_turn_check_silence = self.silence_samples + self.smart_turn_recheck
+                elif self.silence_samples >= self.min_silence:
+                    return self._finalize_speech_end(frame_processed_at, turn_detector_used=False)
             else:
                 if self.speech_samples > 0:
                     self.buffer.clear()

@@ -760,8 +760,40 @@ export async function stopModelRuntime(modelId: string): Promise<ModelRuntimeAct
   return response.json();
 }
 
+export type RealtimeEngineId = "auto" | "breeze_tts2" | "voxcpm2";
+
+export type RealtimeCapabilities = {
+  recommended_engine: "breeze_tts2" | "voxcpm2";
+  engines: Record<
+    "breeze_tts2" | "voxcpm2",
+    {
+      ready: boolean;
+      hint?: string | null;
+      label: string;
+      requires_reference_text: boolean;
+      supports_vocal_events: boolean;
+      sample_rate: number;
+    }
+  >;
+  smart_turn: {
+    available: boolean;
+    model?: string | null;
+  };
+  asr: {
+    recommended: "sherpa_onnx" | "sensevoice_cpu";
+    sherpa_available: boolean;
+    sherpa_model?: string | null;
+    sensevoice_available: boolean;
+  };
+  vad: {
+    available: boolean;
+    error?: string | null;
+  };
+};
+
 export type RealtimeRuntimeReservation = {
   reserved: boolean;
+  engine?: string;
   released_models?: string[];
   released_worker?: boolean;
   released_asr?: boolean;
@@ -769,9 +801,14 @@ export type RealtimeRuntimeReservation = {
 
 export type RealtimeRuntimePrewarm = {
   ready: boolean;
+  engine?: string;
   compile_enabled?: boolean;
   compile_warmed?: boolean;
   compile_seconds?: number | null;
+  smart_turn?: {
+    available?: boolean;
+    model?: string | null;
+  };
   worker?: {
     loaded?: boolean;
     state?: string;
@@ -780,8 +817,10 @@ export type RealtimeRuntimePrewarm = {
   };
   asr?: {
     ready?: boolean;
+    backend?: string;
     device?: "auto" | "cuda" | "cpu";
     cpu_fallback?: boolean;
+    streaming_partial?: boolean;
     worker?: {
       loaded?: boolean;
       state?: string;
@@ -791,9 +830,19 @@ export type RealtimeRuntimePrewarm = {
   };
 };
 
-export async function reserveRealtimeRuntime(): Promise<RealtimeRuntimeReservation> {
+export async function fetchRealtimeCapabilities(): Promise<RealtimeCapabilities> {
+  const response = await fetchWithTimeout(`${getApiBase()}/v1/realtime/capabilities`, undefined, 5_000);
+  if (!response.ok) {
+    throw new Error(`无法读取实时语音能力信息（HTTP ${response.status}）`);
+  }
+  return response.json();
+}
+
+export async function reserveRealtimeRuntime(engine?: RealtimeEngineId): Promise<RealtimeRuntimeReservation> {
   const response = await fetch(`${getApiBase()}/v1/realtime/runtime/reserve`, {
-    method: "POST"
+    method: "POST",
+    headers: engine ? { "Content-Type": "application/json" } : undefined,
+    body: engine ? JSON.stringify({ engine }) : undefined
   });
   if (!response.ok) {
     const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
@@ -802,9 +851,15 @@ export async function reserveRealtimeRuntime(): Promise<RealtimeRuntimeReservati
   return response.json();
 }
 
-export async function prewarmRealtimeRuntime(): Promise<RealtimeRuntimePrewarm> {
+export async function prewarmRealtimeRuntime(options?: {
+  engine?: RealtimeEngineId;
+  asrDevice?: "cpu" | "gpu";
+}): Promise<RealtimeRuntimePrewarm> {
+  const hasOptions = Boolean(options?.engine || options?.asrDevice);
   const response = await fetch(`${getApiBase()}/v1/realtime/runtime/prewarm`, {
-    method: "POST"
+    method: "POST",
+    headers: hasOptions ? { "Content-Type": "application/json" } : undefined,
+    body: hasOptions ? JSON.stringify({ engine: options?.engine, asr_device: options?.asrDevice ?? "cpu" }) : undefined
   });
   if (!response.ok) {
     const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
@@ -813,9 +868,12 @@ export async function prewarmRealtimeRuntime(): Promise<RealtimeRuntimePrewarm> 
   return response.json();
 }
 
-export async function releaseRealtimeRuntime(): Promise<RealtimeRuntimeReservation> {
+export async function releaseRealtimeRuntime(options?: { keepTtsWarm?: boolean }): Promise<RealtimeRuntimeReservation> {
+  const hasOptions = typeof options?.keepTtsWarm === "boolean";
   const response = await fetch(`${getApiBase()}/v1/realtime/runtime/release`, {
-    method: "POST"
+    method: "POST",
+    headers: hasOptions ? { "Content-Type": "application/json" } : undefined,
+    body: hasOptions ? JSON.stringify({ keep_tts_warm: options?.keepTtsWarm }) : undefined
   });
   if (!response.ok) {
     const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
