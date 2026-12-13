@@ -21,6 +21,7 @@ RUNTIME_MODEL_IDS = ("indextts2", "voxcpm2", "voxcpm2_streaming", "breeze_tts2",
 local_gpu_generation_lock = threading.Lock()
 _realtime_runtime_reservation_lock = threading.Lock()
 _realtime_runtime_reserved = False
+_realtime_tts_engine = "voxcpm2_streaming"
 _realtime_asr_lock = threading.Lock()
 _realtime_asr_settings: Settings | None = None
 
@@ -30,34 +31,45 @@ def is_realtime_runtime_reserved() -> bool:
         return _realtime_runtime_reserved
 
 
-def reserve_realtime_runtime(settings: Settings) -> list[str]:
-    """Give realtime streaming first claim on VoxCPM2 GPU residency."""
-    global _realtime_runtime_reserved
+def get_reserved_realtime_tts_engine() -> str:
+    with _realtime_runtime_reservation_lock:
+        return _realtime_tts_engine
+
+
+def reserve_realtime_runtime(settings: Settings, *, tts_engine: str = "voxcpm2_streaming") -> list[str]:
+    """Give realtime streaming first claim on the selected TTS engine's GPU residency."""
+    global _realtime_runtime_reserved, _realtime_tts_engine
+    normalized_engine = tts_engine if tts_engine in {"breeze_tts2", "voxcpm2", "voxcpm2_streaming"} else "voxcpm2_streaming"
     with _realtime_runtime_reservation_lock:
         _realtime_runtime_reserved = True
+        _realtime_tts_engine = normalized_engine
     try:
-        return release_conflicting_runtimes("voxcpm2_streaming", settings)
+        return release_conflicting_runtimes(normalized_engine, settings)
     except Exception:
         with _realtime_runtime_reservation_lock:
             _realtime_runtime_reserved = False
+            _realtime_tts_engine = "voxcpm2_streaming"
         raise
 
 
 def release_realtime_runtime_reservation() -> None:
-    global _realtime_runtime_reserved
+    global _realtime_runtime_reserved, _realtime_tts_engine
     with _realtime_runtime_reservation_lock:
         _realtime_runtime_reserved = False
+        _realtime_tts_engine = "voxcpm2_streaming"
 
 
 def get_realtime_asr_settings(default_settings: Settings) -> Settings:
     """Return the SenseVoice settings pinned for the current realtime session.
 
-    The realtime ASR may have fallen back to CPU after the GPU pair could not
-    fit in VRAM.  Keeping that choice here prevents a later microphone turn
-    from silently recreating the GPU process and evicting Whispera again.
+    Always pins ``asr_backend="sensevoice"`` so a user whose global transcription
+    setting is ``qwen3`` never silently evicts the prewarmed realtime TTS + ASR
+    pair on the first spoken turn.
     """
     with _realtime_asr_lock:
-        return _realtime_asr_settings or default_settings
+        if _realtime_asr_settings is not None:
+            return _realtime_asr_settings
+        return default_settings
 
 
 def _remember_realtime_asr_settings(settings: Settings) -> None:
@@ -66,17 +78,18 @@ def _remember_realtime_asr_settings(settings: Settings) -> None:
         _realtime_asr_settings = settings
 
 
-def prewarm_realtime_asr(settings: Settings) -> dict:
-    """Start a managed SenseVoice worker alongside the reserved Whispera one.
+def prewarm_realtime_asr(settings: Settings, *, prefer_cpu: bool = False) -> dict:
+    """Start a managed SenseVoice worker alongside the reserved realtime TTS worker.
 
-    This function is called while ``local_gpu_generation_lock`` is held.  It
-    first tries the configured device, then deliberately falls back to CPU if
-    the two GPU models cannot coexist.  The ASR service is pinned until the
-    realtime workspace releases it, so its idle timer cannot cause a later
-    cold start halfway through a conversation.
+    When ``prefer_cpu=True`` (Plan B default), SenseVoice runs directly on CPU
+    with zero GPU VRAM usage so Breeze TTS 2.0 or VoxCPM2 keeps the entire GPU
+    uncontested. When ``prefer_cpu=False``, it tries the configured device first
+    and falls back to CPU on OOM.
     """
     def start(candidate: Settings, *, cpu_fallback: bool) -> dict:
-        realtime_settings = candidate.model_copy(update={"sensevoice_idle_timeout_seconds": 0})
+        realtime_settings = candidate.model_copy(
+            update={"sensevoice_idle_timeout_seconds": 0, "asr_backend": "sensevoice"}
+        )
         release_conflicting_runtimes(
             "sensevoice",
             realtime_settings,
@@ -98,6 +111,9 @@ def prewarm_realtime_asr(settings: Settings) -> dict:
             "device": realtime_settings.sensevoice_device,
             "cpu_fallback": cpu_fallback,
         }
+
+    if prefer_cpu:
+        return start(settings.model_copy(update={"sensevoice_device": "cpu"}), cpu_fallback=False)
 
     try:
         return start(settings, cpu_fallback=False)
@@ -195,17 +211,18 @@ def release_conflicting_runtimes(
     # VoxCPM2 whose upstream HTTP service starts responding before warm-up has
     # completed.  Treat that in-flight process as a conflict as well; otherwise
     # a realtime worker can start loading the same weights alongside it.
+    active_realtime_tts = get_reserved_realtime_tts_engine()
     preserve_pair = (
         preserve_realtime_pair
         and is_realtime_runtime_reserved()
-        and target_model_id in {"sensevoice", "voxcpm2_streaming"}
+        and target_model_id in {"sensevoice", active_realtime_tts}
     )
 
     def is_managed_realtime_peer(model_id: str, worker: dict) -> bool:
         return (
             preserve_pair
             and worker.get("managed", False)
-            and {target_model_id, model_id} == {"sensevoice", "voxcpm2_streaming"}
+            and {target_model_id, model_id} == {"sensevoice", active_realtime_tts}
         )
 
     conflicts = [

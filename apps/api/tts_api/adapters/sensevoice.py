@@ -360,22 +360,64 @@ class SenseVoiceTranscriber:
     def transcribe_upload(self, stream: BinaryIO, filename: str, language: str = "zh") -> str:
         return self._transcribe_stream(stream, filename or "audio.wav", language)
 
-    def _transcribe_stream(self, stream: BinaryIO, filename: str, language: str) -> str:
+    def transcribe_pcm16(self, pcm16: bytes, language: str = "auto", *, sample_rate: int = 16_000) -> str:
+        """Send raw 16 kHz mono PCM16LE straight to SenseVoice without disk/ffmpeg overhead."""
+        if not pcm16:
+            return ""
         self.service_manager.ensure_started()
         self.service_manager.begin_request()
         try:
             response = self.http_client.post(
-                f"{self.service_manager.api_base}/transcribe",
-                data={"language": language, "use_itn": "true"},
-                files={"audio": (Path(filename).name, stream, "application/octet-stream")},
+                f"{self.service_manager.api_base}/transcribe-pcm16",
+                params={"language": language, "use_itn": "true", "sample_rate": str(sample_rate)},
+                content=pcm16,
+                headers={"Content-Type": "application/octet-stream"},
                 timeout=self.request_timeout_seconds,
             )
+            if response.status_code == 404:
+                # Graceful fallback for older external SenseVoice workers without /transcribe-pcm16.
+                from io import BytesIO
+                import wave
+
+                buf = BytesIO()
+                with wave.open(buf, "wb") as wav:
+                    wav.setnchannels(1)
+                    wav.setsampwidth(2)
+                    wav.setframerate(sample_rate)
+                    wav.writeframes(pcm16)
+                buf.seek(0)
+                return self._transcribe_stream_inner(buf, "turn.wav", language)
             response.raise_for_status()
             payload = response.json()
-            text = payload.get("text") if isinstance(payload, dict) else None
-            if not isinstance(text, str) or not text.strip():
-                raise RuntimeError("本地 SenseVoice 未返回可用文本。")
-            return text.strip()
+            text = payload.get("text") if isinstance(payload, dict) else ""
+            return text.strip() if isinstance(text, str) else ""
+        except httpx.TimeoutException as exc:
+            self.service_manager.force_shutdown()
+            raise RuntimeError("本地 SenseVoice ASR 超时，已停止无响应的 ASR 服务。") from exc
+        except httpx.HTTPError as exc:
+            raise RuntimeError("本地 SenseVoice ASR 未能识别实时语音。") from exc
+        finally:
+            self.service_manager.finish_request()
+
+    def _transcribe_stream_inner(self, stream: BinaryIO, filename: str, language: str) -> str:
+        response = self.http_client.post(
+            f"{self.service_manager.api_base}/transcribe",
+            data={"language": language, "use_itn": "true"},
+            files={"audio": (Path(filename).name, stream, "application/octet-stream")},
+            timeout=self.request_timeout_seconds,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        text = payload.get("text") if isinstance(payload, dict) else None
+        if not isinstance(text, str) or not text.strip():
+            raise RuntimeError("本地 SenseVoice 未返回可用文本。")
+        return text.strip()
+
+    def _transcribe_stream(self, stream: BinaryIO, filename: str, language: str) -> str:
+        self.service_manager.ensure_started()
+        self.service_manager.begin_request()
+        try:
+            return self._transcribe_stream_inner(stream, filename, language)
         except httpx.TimeoutException as exc:
             self.service_manager.force_shutdown()
             raise RuntimeError("本地 SenseVoice ASR 超时，已停止无响应的 ASR 服务。") from exc

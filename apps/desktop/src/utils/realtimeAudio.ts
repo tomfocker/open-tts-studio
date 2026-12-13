@@ -1,0 +1,322 @@
+/**
+ * Realtime desktop audio capture & AEC3-enabled streaming playback utilities.
+ *
+ * Why local WebRTC loopback?
+ * On Windows Electron/Chromium, audio played directly to `AudioContext.destination`
+ * bypasses Chromium's WebRTC Acoustic Echo Cancellation (AEC3), causing speaker
+ * output to feed back into the microphone and trigger false barge-in interrupts.
+ * Routing the Web Audio destination through an in-memory local RTCPeerConnection
+ * pair (`iceServers: []`, zero external network traffic) into an `<audio>` element
+ * engages Chromium's native AEC3 pipeline with zero extra native dependencies.
+ */
+
+const TARGET_CAPTURE_SAMPLE_RATE = 16_000;
+const INITIAL_STARTUP_BUFFER_SECONDS = 0.18;
+const UNDERRUN_STARTUP_BUFFER_SECONDS = 0.34;
+const PLAYBACK_LEAD_SECONDS = 0.03;
+
+type PendingPlaybackChunk = {
+  payload: ArrayBuffer;
+  sampleRate: number;
+  durationSeconds: number;
+};
+
+/**
+ * Anti-aliased box-filter / linear resampler from arbitrary capture sample rate to 16 kHz PCM16LE.
+ */
+export function downsamplePcm16AntiAliased(input: Float32Array, sourceSampleRate: number): ArrayBuffer {
+  if (!input.length || sourceSampleRate <= 0) {
+    return new ArrayBuffer(0);
+  }
+  const ratio = sourceSampleRate / TARGET_CAPTURE_SAMPLE_RATE;
+  if (Math.abs(ratio - 1) < 1e-4) {
+    const direct = new Int16Array(input.length);
+    for (let i = 0; i < input.length; i += 1) {
+      const sample = Math.max(-1, Math.min(1, input[i] ?? 0));
+      direct[i] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+    }
+    return direct.buffer;
+  }
+
+  const outputLength = Math.max(1, Math.floor(input.length / ratio));
+  const output = new Int16Array(outputLength);
+  if (ratio > 1) {
+    // Box-filter averaging over each decimation span suppresses high-frequency aliasing.
+    for (let i = 0; i < outputLength; i += 1) {
+      const start = Math.floor(i * ratio);
+      const end = Math.min(input.length, Math.max(start + 1, Math.floor((i + 1) * ratio)));
+      let sum = 0;
+      for (let j = start; j < end; j += 1) {
+        sum += input[j] ?? 0;
+      }
+      const sample = Math.max(-1, Math.min(1, sum / (end - start)));
+      output[i] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+    }
+    return output.buffer;
+  }
+
+  // Linear interpolation for rare <16 kHz sources.
+  for (let i = 0; i < outputLength; i += 1) {
+    const pos = i * ratio;
+    const idx = Math.min(input.length - 1, Math.floor(pos));
+    const next = Math.min(input.length - 1, idx + 1);
+    const frac = pos - idx;
+    const interpolated = (input[idx] ?? 0) * (1 - frac) + (input[next] ?? 0) * frac;
+    const sample = Math.max(-1, Math.min(1, interpolated));
+    output[i] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+  }
+  return output.buffer;
+}
+
+export class RealtimeAecAudioPlayer {
+  private context: AudioContext | null = null;
+  private gainNode: GainNode | null = null;
+  private mediaDest: MediaStreamAudioDestinationNode | null = null;
+  private pcOut: RTCPeerConnection | null = null;
+  private pcIn: RTCPeerConnection | null = null;
+  private loopbackAudio: HTMLAudioElement | null = null;
+  private loopbackPromise: Promise<boolean> | null = null;
+  private aecLoopbackActive = false;
+
+  private sources = new Set<AudioBufferSourceNode>();
+  private pendingChunks: PendingPlaybackChunk[] = [];
+  private pendingDurationSeconds = 0;
+  private playbackStarted = false;
+  private nextPlaybackAt = 0;
+  private turnStartContextTime: number | null = null;
+  private currentAudioId: string | null = null;
+  private startupBufferSeconds = INITIAL_STARTUP_BUFFER_SECONDS;
+
+  get isAecLoopbackActive(): boolean {
+    return this.aecLoopbackActive;
+  }
+
+  get currentStartupBufferMs(): number {
+    return Math.round(this.startupBufferSeconds * 1000);
+  }
+
+  async activate(): Promise<AudioContext> {
+    let ctx = this.context;
+    if (!ctx || ctx.state === "closed") {
+      ctx = new AudioContext();
+      this.context = ctx;
+      this.gainNode = ctx.createGain();
+      this.gainNode.gain.value = 1.0;
+      this.aecLoopbackActive = false;
+      this.loopbackPromise = this.setupWebRtcLoopback(ctx, this.gainNode);
+    }
+    if (ctx.state === "suspended") {
+      await ctx.resume();
+    }
+    if (this.loopbackPromise) {
+      await this.loopbackPromise;
+    }
+    if (this.loopbackAudio && this.loopbackAudio.paused) {
+      await this.loopbackAudio.play().catch(() => undefined);
+    }
+    return ctx;
+  }
+
+  private async setupWebRtcLoopback(ctx: AudioContext, gain: GainNode): Promise<boolean> {
+    if (typeof RTCPeerConnection === "undefined" || typeof document === "undefined") {
+      gain.connect(ctx.destination);
+      return false;
+    }
+    let pcOut: RTCPeerConnection | null = null;
+    let pcIn: RTCPeerConnection | null = null;
+    try {
+      const dest = ctx.createMediaStreamDestination();
+      gain.connect(dest);
+      this.mediaDest = dest;
+
+      pcOut = new RTCPeerConnection({ iceServers: [] });
+      pcIn = new RTCPeerConnection({ iceServers: [] });
+      this.pcOut = pcOut;
+      this.pcIn = pcIn;
+
+      pcOut.onicecandidate = (event) => {
+        if (event.candidate) {
+          void pcIn?.addIceCandidate(event.candidate).catch(() => undefined);
+        }
+      };
+      pcIn.onicecandidate = (event) => {
+        if (event.candidate) {
+          void pcOut?.addIceCandidate(event.candidate).catch(() => undefined);
+        }
+      };
+
+      const remoteTrackReady = new Promise<MediaStream>((resolve, reject) => {
+        const timer = window.setTimeout(() => reject(new Error("WebRTC loopback timeout")), 2000);
+        pcIn!.ontrack = (event) => {
+          window.clearTimeout(timer);
+          resolve(event.streams[0] ?? new MediaStream([event.track]));
+        };
+      });
+
+      for (const track of dest.stream.getAudioTracks()) {
+        pcOut.addTrack(track, dest.stream);
+      }
+      const offer = await pcOut.createOffer();
+      await pcOut.setLocalDescription(offer);
+      await pcIn.setRemoteDescription(offer);
+      const answer = await pcIn.createAnswer();
+      await pcIn.setLocalDescription(answer);
+      await pcOut.setRemoteDescription(answer);
+
+      const remoteStream = await remoteTrackReady;
+      const audioEl = document.createElement("audio");
+      audioEl.autoplay = true;
+      audioEl.srcObject = remoteStream;
+      this.loopbackAudio = audioEl;
+      await audioEl.play().catch(() => undefined);
+      this.aecLoopbackActive = true;
+      return true;
+    } catch {
+      // Cleanly fall back to direct Web Audio destination if loopback is blocked.
+      pcOut?.close();
+      pcIn?.close();
+      this.pcOut = null;
+      this.pcIn = null;
+      this.mediaDest = null;
+      this.loopbackAudio = null;
+      this.aecLoopbackActive = false;
+      try {
+        gain.disconnect();
+      } catch {
+        // Ignore if not connected.
+      }
+      gain.connect(ctx.destination);
+      return false;
+    }
+  }
+
+  beginTurn(): void {
+    this.turnStartContextTime = null;
+    this.currentAudioId = null;
+    this.pendingChunks = [];
+    this.pendingDurationSeconds = 0;
+    this.playbackStarted = false;
+  }
+
+  beginSegment(audioId: string): void {
+    if (this.currentAudioId === audioId) return;
+    this.currentAudioId = audioId;
+    // Keep continuous timeline across consecutive sentences of the same turn:
+    // only wait for startup buffering on the very first segment when nothing is playing.
+    const ctx = this.context;
+    const timelineActive = Boolean(ctx && this.nextPlaybackAt > ctx.currentTime + 0.02);
+    if (!timelineActive) {
+      this.pendingChunks = [];
+      this.pendingDurationSeconds = 0;
+      this.playbackStarted = false;
+    }
+  }
+
+  async pushPcm16(payload: ArrayBuffer, sampleRate: number): Promise<void> {
+    if (this.playbackStarted) {
+      await this.scheduleChunk(payload, sampleRate);
+      return;
+    }
+    const durationSeconds = payload.byteLength / (2 * sampleRate);
+    if (!durationSeconds) return;
+    this.pendingChunks.push({ payload, sampleRate, durationSeconds });
+    this.pendingDurationSeconds += durationSeconds;
+    if (this.pendingDurationSeconds >= this.startupBufferSeconds) {
+      await this.flushPending();
+    }
+  }
+
+  async flushPending(): Promise<void> {
+    if (this.playbackStarted || !this.pendingChunks.length) return;
+    this.playbackStarted = true;
+    const chunks = this.pendingChunks;
+    this.pendingChunks = [];
+    this.pendingDurationSeconds = 0;
+    for (const chunk of chunks) {
+      await this.scheduleChunk(chunk.payload, chunk.sampleRate);
+    }
+  }
+
+  private async scheduleChunk(payload: ArrayBuffer, sampleRate: number): Promise<void> {
+    const ctx = await this.activate();
+    const target = this.gainNode ?? ctx.destination;
+    const samples = new Int16Array(payload);
+    if (!samples.length) return;
+
+    const buffer = ctx.createBuffer(1, samples.length, sampleRate);
+    const channel = buffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i += 1) {
+      const v = samples[i] ?? 0;
+      channel[i] = v / (v < 0 ? 0x8000 : 0x7fff);
+    }
+
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(target);
+
+    const now = ctx.currentTime;
+    if (this.turnStartContextTime !== null && this.nextPlaybackAt > 0 && this.nextPlaybackAt < now - 0.04) {
+      // Adaptively widen startup buffer slightly after an actual underrun.
+      this.startupBufferSeconds = Math.min(UNDERRUN_STARTUP_BUFFER_SECONDS, this.startupBufferSeconds + 0.06);
+    }
+    const startAt = this.nextPlaybackAt > now ? this.nextPlaybackAt : now + PLAYBACK_LEAD_SECONDS;
+    if (this.turnStartContextTime === null) {
+      this.turnStartContextTime = startAt;
+    }
+    this.nextPlaybackAt = startAt + buffer.duration;
+    this.sources.add(source);
+    source.onended = () => {
+      this.sources.delete(source);
+    };
+    source.start(startAt);
+  }
+
+  /** Milliseconds of assistant audio actually heard by the user in the active turn. */
+  getPlayedMs(): number {
+    const ctx = this.context;
+    if (!ctx || this.turnStartContextTime === null) return 0;
+    const playedSeconds = Math.max(0, ctx.currentTime - this.turnStartContextTime);
+    return Math.round(playedSeconds * 1000);
+  }
+
+  stop(): number {
+    const playedMs = this.getPlayedMs();
+    for (const source of this.sources) {
+      try {
+        source.stop();
+      } catch {
+        // Ignore already-ended nodes.
+      }
+    }
+    this.sources.clear();
+    this.pendingChunks = [];
+    this.pendingDurationSeconds = 0;
+    this.playbackStarted = false;
+    this.currentAudioId = null;
+    this.turnStartContextTime = null;
+    this.nextPlaybackAt = this.context ? this.context.currentTime : 0;
+    return playedMs;
+  }
+
+  async dispose(): Promise<void> {
+    this.stop();
+    this.pcOut?.close();
+    this.pcIn?.close();
+    this.pcOut = null;
+    this.pcIn = null;
+    this.mediaDest = null;
+    if (this.loopbackAudio) {
+      this.loopbackAudio.pause();
+      this.loopbackAudio.srcObject = null;
+      this.loopbackAudio = null;
+    }
+    this.aecLoopbackActive = false;
+    const ctx = this.context;
+    this.context = null;
+    this.gainNode = null;
+    this.loopbackPromise = null;
+    if (ctx && ctx.state !== "closed") {
+      await ctx.close().catch(() => undefined);
+    }
+  }
+}

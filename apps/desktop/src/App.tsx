@@ -104,6 +104,7 @@ import {
   importVoicePackage,
   inspectModelPackage,
   prewarmRealtimeRuntime,
+  type RealtimeEngineId,
   polishVoicePrompt,
   pauseDoubaoPrefetch,
   resumeDoubaoPrefetch,
@@ -577,6 +578,11 @@ export function App() {
   const [realtimeEntryConfirmOpen, setRealtimeEntryConfirmOpen] = useState(false);
   const [realtimeRuntimeState, setRealtimeRuntimeState] = useState<"idle" | "reserving" | "ready" | "error">("idle");
   const [realtimeRuntimeMessage, setRealtimeRuntimeMessage] = useState("");
+  const [realtimeEngine, setRealtimeEngine] = useState<RealtimeEngineId>(() => {
+    const saved = window.localStorage.getItem("opentts-realtime-engine");
+    return saved === "breeze_tts2" || saved === "voxcpm2" || saved === "auto" ? saved : "auto";
+  });
+  const [realtimeResolvedEngine, setRealtimeResolvedEngine] = useState<"breeze_tts2" | "voxcpm2">("breeze_tts2");
   const workbenchNavRef = useRef<HTMLDivElement>(null);
   const workspaceFocusTargetRef = useRef<PrimaryWorkspace | null>(null);
   const [activeWorkspace, setActiveWorkspace] = useState<PrimaryWorkspace>("creation");
@@ -971,17 +977,22 @@ export function App() {
     ? ["校验账号", "等待队列", "云端合成", "保存音频"]
     : generationPhases;
   const apiBaseLabel = getApiBase().replace(/^https?:\/\//, "");
-  const realtimeVoxModelInfo = localModels.find((model) => model.id === "voxcpm2");
-  const realtimeVoxModelInstance = modelInstances.find((instance) => instance.model_id === "voxcpm2");
-  const inspectorModelInfo = isRealtimeWorkspace ? realtimeVoxModelInfo : selectedModelInfo;
-  const inspectorModelInstance = isRealtimeWorkspace ? realtimeVoxModelInstance : selectedModelInstance;
+  const realtimeActiveModelInfo = localModels.find((model) => model.id === realtimeResolvedEngine)
+    ?? localModels.find((model) => model.id === "breeze_tts2")
+    ?? localModels.find((model) => model.id === "voxcpm2");
+  const realtimeActiveModelInstance = modelInstances.find((instance) => instance.model_id === realtimeResolvedEngine)
+    ?? modelInstances.find((instance) => instance.model_id === "breeze_tts2")
+    ?? modelInstances.find((instance) => instance.model_id === "voxcpm2");
+  const inspectorModelInfo = isRealtimeWorkspace ? realtimeActiveModelInfo : selectedModelInfo;
+  const inspectorModelInstance = isRealtimeWorkspace ? realtimeActiveModelInstance : selectedModelInstance;
+  const realtimeEngineLabel = realtimeResolvedEngine === "breeze_tts2" ? "Breeze TTS 2.0 纯克隆" : "VoxCPM2 6步流式";
   const realtimeEngineStatus = realtimeRuntimeState === "ready"
-    ? "ASR + Whispera 已预热，等待对话"
+    ? `${realtimeEngineLabel} + CPU ASR 已就绪`
     : realtimeRuntimeState === "reserving"
-      ? "正在预热引擎"
+      ? "正在预热实时引擎"
       : realtimeRuntimeState === "error"
         ? "预热异常"
-        : "等待进入实时模式";
+        : "等待启动本地引擎";
   const workerStatus =
     isRealtimeWorkspace || isDoubao
       ? undefined
@@ -1491,13 +1502,13 @@ export function App() {
               <strong>{isRealtimeWorkspace ? realtimeEngineStatus : workerReleaseText(workerStatus, selectedModel)}</strong>
             </div>
             <span className="workerDetail">
-              {isRealtimeWorkspace ? "实时对话同时保持 SenseVoice ASR 与 Whispera 流式 VoxCPM2；两者串行使用 GPU，普通模型预热已锁定。" : isDoubao && doubaoStateError ? doubaoStateError : workerDetailText(workerStatus, selectedModel)}
+              {isRealtimeWorkspace ? "GPU 专注流式发声（Breeze / VoxCPM2），CPU 零显存运行实时 ASR 与 Smart Turn，互不争抢显存。" : isDoubao && doubaoStateError ? doubaoStateError : workerDetailText(workerStatus, selectedModel)}
             </span>
           </div>
           <div className="inspectorRows">
             <div>
               <span>{isRealtimeWorkspace ? "实时引擎" : "当前模型"}</span>
-              <strong>{isRealtimeWorkspace ? "Whispera + VoxCPM2" : selectedModelInfo?.display_name ?? selectedModel}</strong>
+              <strong>{isRealtimeWorkspace ? realtimeEngineLabel : selectedModelInfo?.display_name ?? selectedModel}</strong>
             </div>
             <div>
               <span>模型健康</span>
@@ -2809,64 +2820,75 @@ export function App() {
     reserveRealtimeRuntimeReservation();
   }
 
-  function reserveRealtimeRuntimeReservation() {
+  function reserveRealtimeRuntimeReservation(engineOverride?: RealtimeEngineId) {
+    const targetEngine = engineOverride ?? realtimeEngine;
+    if (engineOverride) {
+      setRealtimeEngine(engineOverride);
+      window.localStorage.setItem("opentts-realtime-engine", engineOverride);
+    }
+    const targetLabel = targetEngine === "voxcpm2"
+      ? "VoxCPM2 极速流式"
+      : targetEngine === "breeze_tts2"
+        ? "Breeze TTS 2.0 纯克隆流式"
+        : "实时流式语音引擎（优先 Breeze TTS 2.0）";
     setRealtimeRuntimeState("reserving");
-    setRealtimeRuntimeMessage("正在释放普通 VoxCPM2 服务并预约实时流式显存…");
+    setRealtimeRuntimeMessage(`正在预约显存并预热 ${targetLabel} + CPU 零显存 ASR…`);
     realtimeRuntimeSyncRef.current = realtimeRuntimeSyncRef.current
       .catch(() => undefined)
       .then(async () => {
-        const result = await reserveRealtimeRuntime();
+        const result = await reserveRealtimeRuntime(targetEngine);
+        const activeEngine = (result.engine === "voxcpm2" ? "voxcpm2" : "breeze_tts2") as "breeze_tts2" | "voxcpm2";
+        setRealtimeResolvedEngine(activeEngine);
+        const engineName = activeEngine === "breeze_tts2" ? "Breeze TTS 2.0" : "VoxCPM2（6步流式）";
         const releasedNames = (result.released_models ?? [])
           .map((modelId) => models.find((model) => model.id === modelId)?.display_name ?? modelId)
           .join("、");
         setRealtimeRuntimeMessage(releasedNames
-          ? `已释放 ${releasedNames}，正在预热 Whispera 流式 VoxCPM2 与 CUDA 图…`
-          : "显存已预约，正在预热 Whispera 流式 VoxCPM2 与 CUDA 图…"
+          ? `已释放 ${releasedNames}，正在预热 ${engineName} 与 CPU 零显存 ASR…`
+          : `显存已预约，正在预热 ${engineName} 与 CPU 零显存 ASR…`
         );
-        const prewarm = await prewarmRealtimeRuntime();
+        const prewarm = await prewarmRealtimeRuntime({ engine: activeEngine, asrDevice: "cpu" });
         if (!prewarm.worker?.loaded || !prewarm.asr?.worker?.loaded) {
-          throw new Error("Whispera 流式 VoxCPM2 或 SenseVoice 未能完成预热。");
+          throw new Error(`${engineName} 或 CPU 实时 ASR 未能完成预热。`);
         }
+        const resolved = (prewarm.engine === "voxcpm2" ? "voxcpm2" : "breeze_tts2") as "breeze_tts2" | "voxcpm2";
+        setRealtimeResolvedEngine(resolved);
+        const finalName = resolved === "breeze_tts2" ? "Breeze TTS 2.0（纯克隆 0.18s 首音）" : "VoxCPM2（6 步极速流式）";
+        const asrLabel = prewarm.asr?.backend === "sherpa_onnx" ? "sherpa-onnx CPU 流式 ASR" : "SenseVoice CPU 零显存 ASR";
+        const turnLabel = prewarm.smart_turn?.available ? " + Smart Turn v3 语义停顿" : "";
         setRealtimeRuntimeState("ready");
-        setRealtimeRuntimeMessage(prewarm.worker.external
-          ? "已接入已运行的 Whispera 流式 VoxCPM2；SenseVoice 也已预热，普通模型仍会被锁定。"
-          : prewarm.asr?.cpu_fallback
-            ? "Whispera 已预热；SenseVoice 显存不足，已固定使用 CPU，首段会积攒约 1 秒防抖缓冲。"
-          : prewarm.compile_warmed
-            ? "Whispera、SenseVoice 与 CUDA 图已预热；首段会积攒约 1 秒防抖缓冲。"
-            : "Whispera 与 SenseVoice 已预热；首段会积攒约 1 秒防抖缓冲。"
-        );
+        setRealtimeRuntimeMessage(`${finalName} + ${asrLabel}${turnLabel}已就绪，支持步间软打断与外放 AEC3。`);
         await loadSystemStatus();
       })
       .catch(async (err) => {
-        const message = err instanceof Error ? err.message : "无法预约实时语音所需的 VoxCPM2 显存。";
-        await releaseRealtimeRuntime().catch(() => undefined);
+        const message = err instanceof Error ? err.message : "无法预约实时语音所需的显存。";
+        await releaseRealtimeRuntime({ keepTtsWarm: true }).catch(() => undefined);
         setRealtimeRuntimeState("error");
         setRealtimeRuntimeMessage(message);
         setModelWarmupState({
-          modelId: "voxcpm2",
+          modelId: realtimeResolvedEngine,
           status: "failed",
-          message: `实时语音无法接管 VoxCPM2：${message}`
+          message: `实时语音未能完成预热：${message}`
         });
       });
   }
 
-  function releaseRealtimeRuntimeReservation() {
+  function releaseRealtimeRuntimeReservation(forceReleaseTts = false) {
     setRealtimeRuntimeState("idle");
     setRealtimeRuntimeMessage("");
     realtimeRuntimeSyncRef.current = realtimeRuntimeSyncRef.current
       .catch(() => undefined)
       .then(async () => {
         try {
-          await releaseRealtimeRuntime();
+          // Leaving the realtime tab keeps Breeze/VoxCPM2 warm for Studio reuse;
+          // clicking the explicit "释放显存" button releases the GPU TTS worker too.
+          await releaseRealtimeRuntime({ keepTtsWarm: !forceReleaseTts });
         } finally {
           void loadSystemStatus();
         }
       })
       .catch(() => {
-        // Leaving realtime must never prevent navigation. The runtime will be
-        // released when the local API exits even if this best-effort request
-        // loses a connection during application shutdown.
+        // Leaving realtime must never prevent navigation.
       });
   }
 
@@ -8370,7 +8392,7 @@ export function App() {
                         <strong>实时语音对话</strong>
                         <span>
                           {realtimeProviderTab === "local"
-                            ? "本地流式全双工 · SenseVoice ASR + Whispera VoxCPM2"
+                            ? "本地流式全双工 · Breeze 纯克隆 / VoxCPM2 流式 + CPU 零显存 ASR + AEC3"
                             : "云端免显存对话 · 全局 LLM + 豆包语音合成"}
                         </span>
                       </div>
@@ -8418,7 +8440,7 @@ export function App() {
                             <button
                               type="button"
                               className="secondaryAction realtimeHeaderAction"
-                              onClick={releaseRealtimeRuntimeReservation}
+                              onClick={() => releaseRealtimeRuntimeReservation(true)}
                             >
                               <Pause size={14} strokeWidth={1.9} />
                               <span>释放显存</span>
@@ -8470,18 +8492,18 @@ export function App() {
                     ) : realtimeRuntimeState === "idle" ? (
                       <section className="realtimeIdleGate" aria-label="本地实时引擎准备">
                         <div className="realtimeIdleGateCard">
-                          <span className="realtimeIdleGateBadge">LOCAL REALTIME · WHISPERA VOXCPM2</span>
+                          <span className="realtimeIdleGateBadge">LOCAL REALTIME v2 · BREEZE / VOXCPM2 + CPU ASR</span>
                           <div className="realtimeIdleGateIcon">
                             <Radio size={30} strokeWidth={1.8} />
                           </div>
                           <h2>启动本地流式实时对话</h2>
                           <p>
-                            本地实时引擎需要独占本机 GPU 运行时，同时常驻 SenseVoice 语音识别与 Whispera 流式 VoxCPM2，并在离开此页或切至云端时自动释放显存。
+                            直接复用本机托管的 Breeze TTS 2.0（纯克隆首选）或 VoxCPM2（6 步极速流式），并在 CPU 侧运行零显存实时识别与 Smart Turn 语义停顿，支持首句即播、步间软打断与外放 AEC3。
                           </p>
                           <div className="realtimeIdleGateHighlights">
-                            <span><Cpu size={14} /> 串行调度 ASR + 流式 TTS</span>
-                            <span><Waves size={14} /> 离线低延迟语音交互</span>
-                            <span><ShieldCheck size={14} /> 离开自动释放显存</span>
+                            <span><Cpu size={14} /> GPU 流式发声 + CPU 零显存 ASR</span>
+                            <span><Waves size={14} /> 首句即播 + 步间软打断</span>
+                            <span><ShieldCheck size={14} /> Smart Turn v3 + 外放 AEC3</span>
                           </div>
                           <div className="realtimeIdleGateButtons">
                             <button
@@ -8507,6 +8529,9 @@ export function App() {
                       <RealtimeWorkspace
                         runtimeState={realtimeRuntimeState}
                         runtimeMessage={realtimeRuntimeMessage}
+                        preferredEngine={realtimeEngine}
+                        resolvedEngine={realtimeResolvedEngine}
+                        onSelectEngine={(nextEngine) => reserveRealtimeRuntimeReservation(nextEngine)}
                       />
                     )}
                   </div>
@@ -9792,11 +9817,11 @@ export function App() {
               <div className="modelSwitchWarning">
                 <AlertCircle size={20} strokeWidth={1.9} />
                 <div>
-                  <strong>实时对话将临时接管显存</strong>
-                  <span>确认后会安全停止当前由 OpenTTS 托管的本地 TTS 运行时，释放显存后预热 Whispera 流式 VoxCPM2、SenseVoice 和 CUDA 图。</span>
+                  <strong>实时对话将接管本地实时链路</strong>
+                  <span>确认后会复用已托管的 Breeze TTS 2.0（单音色纯克隆首选，0.18s 首音）或 VoxCPM2（6 步极速流式），并在 CPU 侧启动零显存实时 ASR，与显卡互不争抢。</span>
                 </div>
               </div>
-              <p className="modelSwitchNote">预热期间不能使用普通本地生成；云端豆包不受影响。离开实时页面后，实时运行时会自动释放，不会在只是浏览页面时提前预热。</p>
+              <p className="modelSwitchNote">离开实时页面后会自动释放独占锁与 CPU 识别进程，同时保留已热驻留的语音模型，切回单次配音可 0 秒继续生成。</p>
             </div>
             <footer className="settingsFooter">
               <button type="button" className="secondaryAction settingsAction" onClick={() => setRealtimeEntryConfirmOpen(false)}>

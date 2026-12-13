@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import threading
 from pathlib import Path
@@ -19,7 +20,7 @@ from tempfile import NamedTemporaryFile
 
 import numpy as np
 import uvicorn
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 
 
 MAX_AUDIO_BYTES = 256 * 1024 * 1024
@@ -161,11 +162,34 @@ def _device(value: str) -> str:
         return "cpu"
 
 
-def _transcript(raw_result: object) -> str:
+_TAG_RE = re.compile(r"<\|[^|]+?\|>")
+
+
+def _peak_normalize(samples: np.ndarray, target_peak: float = 0.95, max_gain: float = 8.0) -> np.ndarray:
+    if samples.size == 0:
+        return samples
+    peak = float(np.max(np.abs(samples)))
+    if peak <= 1e-4:
+        return samples
+    gain = min(target_peak / peak, max_gain)
+    if gain <= 1.0:
+        return samples
+    return samples * gain
+
+
+def _strip_sensevoice_tags(raw_text: str) -> str:
+    return _TAG_RE.sub("", raw_text or "").split("|>")[-1].strip()
+
+
+def _transcript(raw_result: object, *, allow_empty: bool = False) -> str:
     if not isinstance(raw_result, list) or not raw_result or not isinstance(raw_result[0], dict):
+        if allow_empty:
+            return ""
         raise ValueError("SenseVoice did not return a usable transcript")
-    text = str(raw_result[0].get("text") or "").split("|>")[-1].strip()
+    text = _strip_sensevoice_tags(str(raw_result[0].get("text") or ""))
     if not text:
+        if allow_empty:
+            return ""
         raise ValueError("SenseVoice returned an empty transcript")
     return text
 
@@ -182,7 +206,66 @@ def create_app(model_dir: Path, device: str, work_dir: Path, ffmpeg_path: Path |
 
     @app.get("/health")
     async def health() -> dict[str, object]:
-        return {"status": "ok", "backend": "sensevoice-small", "model_loaded": True}
+        return {
+            "status": "ok",
+            "backend": "sensevoice-small",
+            "model_loaded": True,
+            "device": _device(device),
+            "pcm16_direct": True,
+        }
+
+    @app.post("/transcribe-pcm16")
+    async def transcribe_pcm16(
+        request: Request,
+        language: str = Query("auto"),
+        use_itn: bool = Query(True),
+        sample_rate: int = Query(SAMPLE_RATE),
+    ) -> dict[str, str]:
+        """In-memory PCM16LE transcription path for low-latency realtime turns.
+
+        Avoids double temporary-WAV disk writes and per-utterance ffmpeg
+        subprocess spawning when the caller already has 16 kHz mono PCM16LE.
+        """
+        raw = await request.body()
+        if len(raw) > MAX_AUDIO_BYTES:
+            raise HTTPException(status_code=413, detail="audio payload exceeds the local ASR size limit")
+        usable = len(raw) - (len(raw) % 2)
+        if usable <= 0:
+            return {"text": "", "language": language, "model": "sensevoice-small"}
+        samples = np.frombuffer(raw[:usable], dtype="<i2").astype(np.float32) / 32768.0
+        # Energy gate: FunASR SenseVoiceSmall can hallucinate short filler words
+        # (e.g. "Yeah.。") on dead-silent buffers.  Short-circuit before inference.
+        peak = float(np.max(np.abs(samples)))
+        rms = float(np.sqrt(np.mean(samples * samples)))
+        if peak < 0.0015 or rms < 0.0003:
+            return {"text": "", "language": language, "model": "sensevoice-small"}
+        if sample_rate != SAMPLE_RATE and sample_rate > 0 and samples.size > 1:
+            target_len = max(1, int(round(samples.size * SAMPLE_RATE / sample_rate)))
+            x_old = np.linspace(0.0, 1.0, num=samples.size, dtype=np.float32)
+            x_new = np.linspace(0.0, 1.0, num=target_len, dtype=np.float32)
+            samples = np.interp(x_new, x_old, samples).astype(np.float32)
+        samples = _peak_normalize(samples)
+        try:
+            with model_lock:
+                raw_result = model.generate(
+                    input=samples,
+                    fs=SAMPLE_RATE,
+                    language=language or "auto",
+                    use_itn=use_itn,
+                    batch_size_s=CHUNK_SECONDS,
+                    disable_pbar=True,
+                )
+            raw_text = (
+                str(raw_result[0].get("text") or "")
+                if isinstance(raw_result, list) and raw_result and isinstance(raw_result[0], dict)
+                else ""
+            )
+            if "<|nospeech|>" in raw_text.lower():
+                return {"text": "", "language": language, "model": "sensevoice-small"}
+            text = _transcript(raw_result, allow_empty=True)
+            return {"text": text, "language": language, "model": "sensevoice-small"}
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail="Local SenseVoice PCM16 transcription failed") from exc
 
     @app.post("/transcribe")
     async def transcribe(

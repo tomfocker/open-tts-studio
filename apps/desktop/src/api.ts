@@ -855,8 +855,40 @@ export async function stopModelRuntime(modelId: string): Promise<ModelRuntimeAct
   return response.json();
 }
 
+export type RealtimeEngineId = "auto" | "breeze_tts2" | "voxcpm2";
+
+export type RealtimeCapabilities = {
+  recommended_engine: "breeze_tts2" | "voxcpm2";
+  engines: Record<
+    "breeze_tts2" | "voxcpm2",
+    {
+      ready: boolean;
+      hint?: string | null;
+      label: string;
+      requires_reference_text: boolean;
+      supports_vocal_events: boolean;
+      sample_rate: number;
+    }
+  >;
+  smart_turn: {
+    available: boolean;
+    model?: string | null;
+  };
+  asr: {
+    recommended: "sherpa_onnx" | "sensevoice_cpu";
+    sherpa_available: boolean;
+    sherpa_model?: string | null;
+    sensevoice_available: boolean;
+  };
+  vad: {
+    available: boolean;
+    error?: string | null;
+  };
+};
+
 export type RealtimeRuntimeReservation = {
   reserved: boolean;
+  engine?: string;
   released_models?: string[];
   released_worker?: boolean;
   released_asr?: boolean;
@@ -864,9 +896,14 @@ export type RealtimeRuntimeReservation = {
 
 export type RealtimeRuntimePrewarm = {
   ready: boolean;
+  engine?: string;
   compile_enabled?: boolean;
   compile_warmed?: boolean;
   compile_seconds?: number | null;
+  smart_turn?: {
+    available?: boolean;
+    model?: string | null;
+  };
   worker?: {
     loaded?: boolean;
     state?: string;
@@ -875,8 +912,10 @@ export type RealtimeRuntimePrewarm = {
   };
   asr?: {
     ready?: boolean;
+    backend?: string;
     device?: "auto" | "cuda" | "cpu";
     cpu_fallback?: boolean;
+    streaming_partial?: boolean;
     worker?: {
       loaded?: boolean;
       state?: string;
@@ -886,9 +925,19 @@ export type RealtimeRuntimePrewarm = {
   };
 };
 
-export async function reserveRealtimeRuntime(): Promise<RealtimeRuntimeReservation> {
+export async function fetchRealtimeCapabilities(): Promise<RealtimeCapabilities> {
+  const response = await fetchWithTimeout(`${getApiBase()}/v1/realtime/capabilities`, undefined, 5_000);
+  if (!response.ok) {
+    throw new Error(`无法读取实时语音能力信息（HTTP ${response.status}）`);
+  }
+  return response.json();
+}
+
+export async function reserveRealtimeRuntime(engine?: RealtimeEngineId): Promise<RealtimeRuntimeReservation> {
   const response = await fetch(`${getApiBase()}/v1/realtime/runtime/reserve`, {
-    method: "POST"
+    method: "POST",
+    headers: engine ? { "Content-Type": "application/json" } : undefined,
+    body: engine ? JSON.stringify({ engine }) : undefined
   });
   if (!response.ok) {
     const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
@@ -897,9 +946,47 @@ export async function reserveRealtimeRuntime(): Promise<RealtimeRuntimeReservati
   return response.json();
 }
 
-export async function prewarmRealtimeRuntime(): Promise<RealtimeRuntimePrewarm> {
+export type RealtimeVoiceWarmupResult = {
+  warmed: boolean;
+  cached?: boolean;
+  engine?: string;
+  voice_id?: string | null;
+  elapsed_ms?: number;
+  reason?: string;
+};
+
+export type RealtimeSmartTurnDownloadResult = {
+  available: boolean;
+  downloaded: boolean;
+  model?: string | null;
+  size_bytes?: number;
+};
+
+export type RealtimeLlmTestResult = {
+  ok: boolean;
+  model: string;
+  ttft_ms: number;
+  elapsed_ms: number;
+};
+
+export async function prewarmRealtimeRuntime(options?: {
+  engine?: RealtimeEngineId;
+  asrDevice?: "cpu" | "gpu";
+  voiceId?: string | null;
+  voxcpmSteps?: number;
+}): Promise<RealtimeRuntimePrewarm> {
+  const hasOptions = Boolean(options?.engine || options?.asrDevice || options?.voiceId || options?.voxcpmSteps);
   const response = await fetch(`${getApiBase()}/v1/realtime/runtime/prewarm`, {
-    method: "POST"
+    method: "POST",
+    headers: hasOptions ? { "Content-Type": "application/json" } : undefined,
+    body: hasOptions
+      ? JSON.stringify({
+        engine: options?.engine,
+        asr_device: options?.asrDevice ?? "cpu",
+        voice_id: options?.voiceId ?? null,
+        voxcpm_steps: options?.voxcpmSteps
+      })
+      : undefined
   });
   if (!response.ok) {
     const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
@@ -908,9 +995,75 @@ export async function prewarmRealtimeRuntime(): Promise<RealtimeRuntimePrewarm> 
   return response.json();
 }
 
-export async function releaseRealtimeRuntime(): Promise<RealtimeRuntimeReservation> {
+export async function warmupRealtimeVoice(options: {
+  engine?: RealtimeEngineId;
+  voiceId?: string | null;
+  voxcpmSteps?: number;
+}): Promise<RealtimeVoiceWarmupResult> {
+  const response = await fetchWithTimeout(
+    `${getApiBase()}/v1/realtime/runtime/warmup-voice`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        engine: options.engine,
+        voice_id: options.voiceId ?? null,
+        voxcpm_steps: options.voxcpmSteps
+      })
+    },
+    65_000
+  );
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
+    throw new Error(payload?.detail ?? `音色预热失败（HTTP ${response.status}）`);
+  }
+  return response.json();
+}
+
+export async function downloadRealtimeSmartTurn(): Promise<RealtimeSmartTurnDownloadResult> {
+  const response = await fetchWithTimeout(
+    `${getApiBase()}/v1/realtime/smart-turn/download`,
+    { method: "POST" },
+    120_000
+  );
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
+    throw new Error(payload?.detail ?? `下载 Smart Turn v3 失败（HTTP ${response.status}）`);
+  }
+  return response.json();
+}
+
+export async function testRealtimeLlm(payload: {
+  llmBaseUrl: string;
+  llmModel: string;
+  llmApiKey: string;
+}): Promise<RealtimeLlmTestResult> {
+  const response = await fetchWithTimeout(
+    `${getApiBase()}/v1/realtime/llm/test`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        llm_base_url: payload.llmBaseUrl.trim(),
+        llm_model: payload.llmModel.trim(),
+        llm_api_key: payload.llmApiKey
+      })
+    },
+    30_000
+  );
+  if (!response.ok) {
+    const data = (await response.json().catch(() => null)) as { detail?: string } | null;
+    throw new Error(data?.detail ?? `LLM 测速失败（HTTP ${response.status}）`);
+  }
+  return response.json();
+}
+
+export async function releaseRealtimeRuntime(options?: { keepTtsWarm?: boolean }): Promise<RealtimeRuntimeReservation> {
+  const hasOptions = typeof options?.keepTtsWarm === "boolean";
   const response = await fetch(`${getApiBase()}/v1/realtime/runtime/release`, {
-    method: "POST"
+    method: "POST",
+    headers: hasOptions ? { "Content-Type": "application/json" } : undefined,
+    body: hasOptions ? JSON.stringify({ keep_tts_warm: options?.keepTtsWarm }) : undefined
   });
   if (!response.ok) {
     const payload = (await response.json().catch(() => null)) as { detail?: string } | null;

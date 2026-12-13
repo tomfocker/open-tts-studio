@@ -8,7 +8,9 @@ Windows lazy-pack ``api.py`` or regex startup patches. Exposes the exact
 from __future__ import annotations
 
 import argparse
+import asyncio
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 import hashlib
 import importlib.util
@@ -19,10 +21,13 @@ import re
 import tempfile
 import threading
 import traceback
+from typing import Iterator
+from uuid import uuid4
 import wave
 
 import numpy as np
-from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.responses import StreamingResponse
 import uvicorn
 
 
@@ -116,8 +121,15 @@ class _ManagedVoxCpm2Runtime:
         self._prompt_cache: OrderedDict[tuple[str, str, bool], dict] = OrderedDict()
         self._prompt_cache_hits = 0
         self._prompt_cache_misses = 0
+        self._stream_warmed = False
         self._infer_lock = threading.Lock()
         self._load_lock = threading.Lock()
+        self._cancel_lock = threading.Lock()
+        self._cancel_events: OrderedDict[str, threading.Event] = OrderedDict()
+        # Keep model load, torch.compile warmup, and every inference call on the
+        # exact same OS thread so PyTorch reduce-overhead CUDA Graph trees never
+        # hit Windows TLS assertion errors across thread-pool hops.
+        self._gpu_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="voxcpm2-gpu")
 
     def _maybe_apply_safe_compile(self, torch_mod) -> str:
         """Compile only the 3 fixed-shape per-step hot loops when Triton + CUDA are present.
@@ -420,12 +432,270 @@ class _ManagedVoxCpm2Runtime:
             wav_file.writeframes(pcm16)
         return buffer.getvalue()
 
+    def register_cancel_event(self, request_id: str) -> threading.Event:
+        with self._cancel_lock:
+            event = self._cancel_events.get(request_id)
+            if event is None:
+                event = threading.Event()
+                self._cancel_events[request_id] = event
+            else:
+                self._cancel_events.move_to_end(request_id)
+            while len(self._cancel_events) > 128:
+                self._cancel_events.popitem(last=False)
+            return event
+
+    def cancel_request(self, request_id: str) -> bool:
+        event = self.register_cancel_event(request_id)
+        event.set()
+        return True
+
+    def clear_cancel_event(self, request_id: str) -> None:
+        with self._cancel_lock:
+            self._cancel_events.pop(request_id, None)
+
+    @staticmethod
+    def _chunk_to_pcm16(chunk: object) -> bytes:
+        data = chunk
+        if hasattr(data, "detach"):
+            data = data.detach()
+        if hasattr(data, "cpu"):
+            data = data.cpu()
+        if hasattr(data, "numpy"):
+            data = data.numpy()
+        samples = np.asarray(data, dtype=np.float32).reshape(-1)
+        if samples.size == 0:
+            return b""
+        return (np.clip(samples, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+
+    def _can_use_prompt_cache_streaming(self, denoise: bool) -> bool:
+        if not self._can_use_prompt_cache(denoise=denoise):
+            return False
+        tts_model = getattr(self.model, "tts_model", None)
+        return bool(tts_model is not None and callable(getattr(tts_model, "generate_with_prompt_cache_streaming", None)))
+
+    def stream_pcm16(
+        self,
+        *,
+        text: str,
+        control_instruction: str = "",
+        prompt_audio_path: str | None = None,
+        prompt_audio_bytes: bytes | None = None,
+        prompt_audio_suffix: str = ".wav",
+        prompt_text: str | None = None,
+        cfg_value: float = 2.0,
+        inference_timesteps: int = 6,
+        normalize: bool = True,
+        denoise: bool = False,
+        cancel_event: threading.Event | None = None,
+    ) -> Iterator[bytes]:
+        if not self.ready or self.model is None:
+            if self.error:
+                raise RuntimeError(f"VoxCPM2 模型加载失败：{self.error}")
+            raise RuntimeError("VoxCPM2 模型仍在预热中，请稍候。")
+
+        cleaned_text = text.strip()
+        if not cleaned_text:
+            raise ValueError("待合成文本不能为空。")
+        if cancel_event is not None and cancel_event.is_set():
+            return
+
+        has_audio = bool(prompt_audio_path or prompt_audio_bytes)
+        cleaned_instruction = (control_instruction or "").strip()
+        cleaned_prompt_text = (prompt_text or "").strip()
+        is_ultimate_clone = bool(has_audio and cleaned_prompt_text)
+
+        target_text = cleaned_text
+        if not is_ultimate_clone and cleaned_instruction:
+            target_text = f"({cleaned_instruction}) {cleaned_text}"
+
+        with self._infer_lock:
+            if cancel_event is not None and cancel_event.is_set():
+                return
+            if has_audio and self._can_use_prompt_cache_streaming(denoise=bool(denoise)):
+                raw_bytes = prompt_audio_bytes
+                if raw_bytes is None and prompt_audio_path is not None:
+                    raw_bytes = Path(prompt_audio_path).read_bytes()
+                audio_sha256 = hashlib.sha256(raw_bytes or b"").hexdigest()
+                prompt_cache = self._get_or_build_prompt_cache(
+                    audio_sha256=audio_sha256,
+                    prompt_audio_bytes=prompt_audio_bytes,
+                    prompt_audio_suffix=prompt_audio_suffix,
+                    prompt_audio_path=prompt_audio_path,
+                    cleaned_prompt_text=cleaned_prompt_text,
+                    is_ultimate_clone=is_ultimate_clone,
+                )
+                normalized_text = self._normalize_target_text(target_text, normalize=bool(normalize))
+                stream = self.model.tts_model.generate_with_prompt_cache_streaming(
+                    target_text=normalized_text,
+                    prompt_cache=prompt_cache,
+                    cfg_value=float(cfg_value),
+                    inference_timesteps=int(inference_timesteps),
+                    retry_badcase=False,
+                )
+                try:
+                    for item in stream:
+                        if cancel_event is not None and cancel_event.is_set():
+                            return
+                        wav_chunk = item[0] if isinstance(item, tuple) else item
+                        pcm = self._chunk_to_pcm16(wav_chunk)
+                        if pcm:
+                            self._stream_warmed = True
+                            yield pcm
+                        if cancel_event is not None and cancel_event.is_set():
+                            return
+                finally:
+                    close = getattr(stream, "close", None)
+                    if callable(close):
+                        close()
+                return
+
+            if callable(getattr(self.model, "generate_streaming", None)):
+                temp_path: Path | None = None
+                try:
+                    resolved_audio_path = prompt_audio_path
+                    if resolved_audio_path is None and prompt_audio_bytes:
+                        with tempfile.NamedTemporaryFile(delete=False, suffix=prompt_audio_suffix or ".wav") as handle:
+                            handle.write(prompt_audio_bytes)
+                            temp_path = Path(handle.name)
+                        resolved_audio_path = str(temp_path)
+
+                    kwargs: dict = {
+                        "text": target_text,
+                        "cfg_value": float(cfg_value),
+                        "inference_timesteps": int(inference_timesteps),
+                        "normalize": bool(normalize),
+                        "denoise": bool(denoise),
+                        "retry_badcase": False,
+                    }
+                    if is_ultimate_clone and resolved_audio_path:
+                        kwargs["prompt_wav_path"] = resolved_audio_path
+                        kwargs["prompt_text"] = cleaned_prompt_text
+                        kwargs["reference_wav_path"] = resolved_audio_path
+                    elif resolved_audio_path:
+                        kwargs["reference_wav_path"] = resolved_audio_path
+
+                    try:
+                        stream = self.model.generate_streaming(**kwargs)
+                    except TypeError:
+                        kwargs.pop("reference_wav_path", None)
+                        stream = self.model.generate_streaming(**kwargs)
+                    try:
+                        for chunk in stream:
+                            if cancel_event is not None and cancel_event.is_set():
+                                return
+                            pcm = self._chunk_to_pcm16(chunk)
+                            if pcm:
+                                yield pcm
+                            if cancel_event is not None and cancel_event.is_set():
+                                return
+                    finally:
+                        close = getattr(stream, "close", None)
+                        if callable(close):
+                            close()
+                finally:
+                    if temp_path is not None:
+                        temp_path.unlink(missing_ok=True)
+                return
+
+        # Fallback if a mock/older VoxCPM model only implements non-streaming generate().
+        wav_bytes = self.synthesize(
+            text=text,
+            control_instruction=control_instruction,
+            prompt_audio_path=prompt_audio_path,
+            prompt_audio_bytes=prompt_audio_bytes,
+            prompt_audio_suffix=prompt_audio_suffix,
+            prompt_text=prompt_text,
+            cfg_value=cfg_value,
+            inference_timesteps=inference_timesteps,
+            normalize=normalize,
+            denoise=denoise,
+        )
+        with wave.open(BytesIO(wav_bytes), "rb") as source:
+            while frames := source.readframes(2048):
+                if cancel_event is not None and cancel_event.is_set():
+                    return
+                yield frames
+
+    def warmup_reference(
+        self,
+        *,
+        prompt_audio_bytes: bytes | None = None,
+        prompt_audio_suffix: str = ".wav",
+        prompt_text: str | None = None,
+        inference_timesteps: int = 6,
+    ) -> dict[str, object]:
+        """Pre-build Prompt Cache and finish one-time streaming JIT warmup on the GPU thread."""
+        import time
+
+        started = time.perf_counter()
+        if not self.ready or self.model is None:
+            if self.error:
+                raise RuntimeError(f"VoxCPM2 模型加载失败：{self.error}")
+            raise RuntimeError("VoxCPM2 模型仍在预热中，请稍候。")
+
+        cleaned_prompt_text = (prompt_text or "").strip()
+        has_audio = bool(prompt_audio_bytes)
+        is_ultimate = bool(has_audio and cleaned_prompt_text)
+        audio_sha256 = hashlib.sha256(prompt_audio_bytes).hexdigest() if prompt_audio_bytes else ""
+        cache_key = (audio_sha256, cleaned_prompt_text if is_ultimate else "", is_ultimate)
+
+        if self._stream_warmed and (not has_audio or cache_key in self._prompt_cache):
+            return {
+                "warmed": True,
+                "cached": True,
+                "stream_warmed": True,
+                "elapsed_ms": round((time.perf_counter() - started) * 1000.0, 1),
+            }
+
+        if self._stream_warmed and has_audio and self._can_use_prompt_cache_streaming(denoise=False):
+            with self._infer_lock:
+                self._get_or_build_prompt_cache(
+                    audio_sha256=audio_sha256,
+                    prompt_audio_bytes=prompt_audio_bytes,
+                    prompt_audio_suffix=prompt_audio_suffix,
+                    prompt_audio_path=None,
+                    cleaned_prompt_text=cleaned_prompt_text,
+                    is_ultimate_clone=is_ultimate,
+                )
+            return {
+                "warmed": True,
+                "cached": False,
+                "stream_warmed": True,
+                "elapsed_ms": round((time.perf_counter() - started) * 1000.0, 1),
+            }
+
+        cancel_ev = threading.Event()
+        stream = self.stream_pcm16(
+            text="你好",
+            prompt_audio_bytes=prompt_audio_bytes,
+            prompt_audio_suffix=prompt_audio_suffix,
+            prompt_text=cleaned_prompt_text or None,
+            cfg_value=2.0,
+            inference_timesteps=max(4, min(15, int(inference_timesteps))),
+            normalize=True,
+            denoise=False,
+            cancel_event=cancel_ev,
+        )
+        try:
+            for _chunk in stream:
+                cancel_ev.set()
+                break
+        finally:
+            close = getattr(stream, "close", None)
+            if callable(close):
+                close()
+        return {
+            "warmed": True,
+            "cached": False,
+            "stream_warmed": self._stream_warmed,
+            "elapsed_ms": round((time.perf_counter() - started) * 1000.0, 1),
+        }
+
 
 def create_server_app(runtime: _ManagedVoxCpm2Runtime) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        loader = threading.Thread(target=runtime.load, name="opentts-voxcpm2-preload", daemon=True)
-        loader.start()
+        runtime._gpu_executor.submit(runtime.load)
         yield
 
     app = FastAPI(title="OpenTTS Managed VoxCPM2 Server", lifespan=lifespan)
@@ -435,6 +705,7 @@ def create_server_app(runtime: _ManagedVoxCpm2Runtime) -> FastAPI:
         return {
             "status": "ok" if not runtime.error else "error",
             "managed_server": "opentts",
+            "streaming": True,
             "models_loaded": {
                 "tts": runtime.ready,
                 "all_ready": runtime.ready,
@@ -469,16 +740,20 @@ def create_server_app(runtime: _ManagedVoxCpm2Runtime) -> FastAPI:
                 raw = await prompt_audio.read()
                 if raw:
                     raw_audio = raw
-            wav_bytes = runtime.synthesize(
-                text=text,
-                control_instruction=control_instruction,
-                prompt_audio_bytes=raw_audio,
-                prompt_audio_suffix=audio_suffix,
-                prompt_text=prompt_text,
-                cfg_value=cfg_value,
-                inference_timesteps=inference_timesteps,
-                normalize=_parse_bool(normalize, True),
-                denoise=_parse_bool(denoise, False),
+            loop = asyncio.get_running_loop()
+            wav_bytes = await loop.run_in_executor(
+                runtime._gpu_executor,
+                lambda: runtime.synthesize(
+                    text=text,
+                    control_instruction=control_instruction,
+                    prompt_audio_bytes=raw_audio,
+                    prompt_audio_suffix=audio_suffix,
+                    prompt_text=prompt_text,
+                    cfg_value=cfg_value,
+                    inference_timesteps=inference_timesteps,
+                    normalize=_parse_bool(normalize, True),
+                    denoise=_parse_bool(denoise, False),
+                ),
             )
             return Response(content=wav_bytes, media_type="audio/wav")
         except ValueError as exc:
@@ -490,6 +765,153 @@ def create_server_app(runtime: _ManagedVoxCpm2Runtime) -> FastAPI:
         finally:
             if prompt_audio is not None:
                 await prompt_audio.close()
+
+    @app.post("/tts/cancel/{request_id}")
+    async def cancel_tts(request_id: str) -> dict:
+        return {"cancelled": runtime.cancel_request(request_id), "request_id": request_id}
+
+    @app.post("/tts/warmup")
+    async def warmup_tts(
+        prompt_text: str | None = Form(default=None),
+        inference_timesteps: int = Form(default=6),
+        prompt_audio: UploadFile | None = File(default=None),
+    ) -> dict:
+        try:
+            raw_audio: bytes | None = None
+            audio_suffix = ".wav"
+            if prompt_audio is not None:
+                audio_suffix = Path(prompt_audio.filename or "prompt.wav").suffix or ".wav"
+                raw = await prompt_audio.read()
+                if raw:
+                    raw_audio = raw
+            loop = asyncio.get_running_loop()
+            return await loop.run_in_executor(
+                runtime._gpu_executor,
+                lambda: runtime.warmup_reference(
+                    prompt_audio_bytes=raw_audio,
+                    prompt_audio_suffix=audio_suffix,
+                    prompt_text=prompt_text,
+                    inference_timesteps=inference_timesteps,
+                ),
+            )
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"VoxCPM2 音色预热失败：{exc}") from exc
+        finally:
+            if prompt_audio is not None:
+                await prompt_audio.close()
+
+    @app.post("/tts/stream")
+    async def synthesize_tts_stream(
+        http_request: Request,
+        text: str = Form(...),
+        control_instruction: str = Form(default=""),
+        prompt_text: str | None = Form(default=None),
+        cfg_value: float = Form(default=2.0),
+        inference_timesteps: int = Form(default=6),
+        normalize: str = Form(default="true"),
+        denoise: str = Form(default="false"),
+        request_id: str | None = Form(default=None),
+        prompt_audio: UploadFile | None = File(default=None),
+    ) -> StreamingResponse:
+        try:
+            if not text.strip():
+                raise ValueError("待合成文本不能为空。")
+            if not runtime.ready or runtime.model is None:
+                if runtime.error:
+                    raise RuntimeError(f"VoxCPM2 模型加载失败：{runtime.error}")
+                raise RuntimeError("VoxCPM2 模型仍在预热中，请稍候。")
+            raw_audio: bytes | None = None
+            audio_suffix = ".wav"
+            if prompt_audio is not None:
+                audio_suffix = Path(prompt_audio.filename or "prompt.wav").suffix or ".wav"
+                raw = await prompt_audio.read()
+                if raw:
+                    raw_audio = raw
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        finally:
+            if prompt_audio is not None:
+                await prompt_audio.close()
+
+        req_id = (request_id or "").strip() or uuid4().hex
+        sample_rate = int(runtime.sample_rate or 48000)
+        cancel_event = runtime.register_cancel_event(req_id)
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[tuple[str, object]] = asyncio.Queue(maxsize=32)
+        parsed_normalize = _parse_bool(normalize, True)
+        parsed_denoise = _parse_bool(denoise, False)
+
+        def _producer() -> None:
+            try:
+                for pcm in runtime.stream_pcm16(
+                    text=text,
+                    control_instruction=control_instruction,
+                    prompt_audio_bytes=raw_audio,
+                    prompt_audio_suffix=audio_suffix,
+                    prompt_text=prompt_text,
+                    cfg_value=cfg_value,
+                    inference_timesteps=inference_timesteps,
+                    normalize=parsed_normalize,
+                    denoise=parsed_denoise,
+                    cancel_event=cancel_event,
+                ):
+                    if cancel_event.is_set():
+                        break
+                    asyncio.run_coroutine_threadsafe(queue.put(("chunk", pcm)), loop).result(timeout=30.0)
+            except Exception as exc:
+                if not cancel_event.is_set():
+                    try:
+                        asyncio.run_coroutine_threadsafe(queue.put(("error", exc)), loop).result(timeout=5.0)
+                    except Exception:
+                        pass
+            finally:
+                try:
+                    asyncio.run_coroutine_threadsafe(queue.put(("done", None)), loop).result(timeout=5.0)
+                except Exception:
+                    pass
+
+        producer_future = loop.run_in_executor(runtime._gpu_executor, _producer)
+
+        async def _chunk_iterator():
+            try:
+                while True:
+                    if await http_request.is_disconnected():
+                        cancel_event.set()
+                        break
+                    try:
+                        kind, item = await asyncio.wait_for(queue.get(), timeout=0.1)
+                    except TimeoutError:
+                        if cancel_event.is_set():
+                            break
+                        continue
+                    if kind == "chunk":
+                        yield item
+                    elif kind == "error":
+                        raise item  # type: ignore[misc]
+                    elif kind == "done":
+                        break
+            finally:
+                cancel_event.set()
+                try:
+                    await producer_future
+                except Exception:
+                    pass
+                runtime.clear_cancel_event(req_id)
+
+        return StreamingResponse(
+            _chunk_iterator(),
+            media_type="application/octet-stream",
+            headers={
+                "X-Sample-Rate": str(sample_rate),
+                "X-Request-Id": req_id,
+                "X-Audio-Format": "pcm_s16le",
+                "Cache-Control": "no-store",
+            },
+        )
 
     return app
 
