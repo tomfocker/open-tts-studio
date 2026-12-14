@@ -61,9 +61,16 @@ class VADConfig:
     sample_rate: int = 16000
     threshold: float = 0.5
     min_speech_ms: int = 128
-    # Stricter gating while the assistant is generating/speaking so brief room noise
-    # or faint speaker leakage never triggers false barge-in oscillation loops.
+    # Two-stage full-duplex barge-in while the assistant is generating/playing:
+    # 1) After barge_in_duck_ms above elevated threshold, emit "duck" so the client
+    #    drops speaker gain by ~17 dB (causal echo test: speaker echo vanishes while
+    #    real human voice continues).
+    # 2) If voice disappears for barge_in_unduck_silence_ms, emit "unduck" to smoothly
+    #    restore volume with zero cut words; if voice persists to barge_in_min_speech_ms,
+    #    emit "interrupt" for confirmed barge-in.
     barge_in_threshold_delta: float = 0.18
+    barge_in_duck_ms: int = 128
+    barge_in_unduck_silence_ms: int = 192
     barge_in_min_speech_ms: int = 320
     min_silence_ms: int = 800
     chunk_window: int = 1024
@@ -102,6 +109,12 @@ class RealtimeSession:
             self.min_speech,
             int(self.config.sample_rate * self.config.barge_in_min_speech_ms / 1000),
         )
+        raw_duck = int(self.config.sample_rate * max(0, self.config.barge_in_duck_ms) / 1000)
+        self.barge_in_duck = raw_duck if 0 < raw_duck < self.barge_in_min_speech else 0
+        self.barge_in_unduck_silence = max(
+            self.config.chunk_window,
+            int(self.config.sample_rate * max(64, self.config.barge_in_unduck_silence_ms) / 1000),
+        )
         self.min_silence = int(self.config.sample_rate * self.config.min_silence_ms / 1000)
         self.smart_turn_min_silence = int(self.config.sample_rate * self.config.smart_turn_min_silence_ms / 1000)
         self.smart_turn_recheck = max(
@@ -129,6 +142,7 @@ class RealtimeSession:
         self._input_buffer = np.array([], dtype=np.float32)
         self.speaking = False
         self.generating = False
+        self.ducked = False
         self.interrupt = False
         self.speech_samples = 0
         self.silence_samples = 0
@@ -168,6 +182,7 @@ class RealtimeSession:
             turn_detector_used=turn_detector_used,
         )
         self.speaking = False
+        self.ducked = False
         self.speech_samples = 0
         self.silence_samples = 0
         self.tail_silence = 0
@@ -200,11 +215,15 @@ class RealtimeSession:
             self._input_buffer = self._input_buffer[window:]
             probability = self.vad(frame, self.config.sample_rate)
             frame_processed_at = perf_counter()
-            active_threshold = (
-                min(0.88, max(0.72, self.config.threshold + self.config.barge_in_threshold_delta))
-                if (self.generating and not self.speaking)
-                else self.config.threshold
-            )
+            if self.generating and not self.speaking:
+                if self.ducked:
+                    # Once speaker volume is already ducked by ~17 dB, residual echo drops sharply
+                    # while real human speech stays clear above a slightly relaxed threshold.
+                    active_threshold = min(0.82, max(0.55, self.config.threshold + 0.05))
+                else:
+                    active_threshold = min(0.88, max(0.70, self.config.threshold + self.config.barge_in_threshold_delta))
+            else:
+                active_threshold = self.config.threshold
             active_min_speech = self.barge_in_min_speech if (self.generating and not self.speaking) else self.min_speech
             if probability > active_threshold:
                 self.silence_samples = 0
@@ -217,11 +236,21 @@ class RealtimeSession:
                 self.buffer.append(frame)
                 if self.speech_samples >= active_min_speech and not self.speaking:
                     self.speaking = True
+                    self.ducked = False
                     self.buffer = list(self.ring) + self.buffer
                     self.ring.clear()
                 if self.generating and self.speaking:
                     self.interrupt = True
                     return "interrupt"
+                if (
+                    self.generating
+                    and not self.speaking
+                    and not self.ducked
+                    and self.barge_in_duck > 0
+                    and self.speech_samples >= self.barge_in_duck
+                ):
+                    self.ducked = True
+                    return "duck"
             elif self.speaking:
                 self.silence_samples += len(frame)
                 self.tail_silence += 1
@@ -249,10 +278,32 @@ class RealtimeSession:
                         self._next_turn_check_silence = self.silence_samples + self.smart_turn_recheck
                 elif self.silence_samples >= self.min_silence:
                     return self._finalize_speech_end(frame_processed_at, turn_detector_used=False)
+            elif self.ducked:
+                if not self.generating:
+                    self.ducked = False
+                    self.buffer.clear()
+                    self.speech_samples = 0
+                    self.silence_samples = 0
+                    self._speech_started_at = None
+                    self._last_speech_at = None
+                    self.ring.append(frame)
+                    return "unduck"
+                self.silence_samples += len(frame)
+                self.buffer.append(frame)
+                if self.silence_samples >= self.barge_in_unduck_silence:
+                    self.ducked = False
+                    self.buffer.clear()
+                    self.speech_samples = 0
+                    self.silence_samples = 0
+                    self._speech_started_at = None
+                    self._last_speech_at = None
+                    self.ring.append(frame)
+                    return "unduck"
             else:
                 if self.speech_samples > 0:
                     self.buffer.clear()
                 self.speech_samples = 0
+                self.silence_samples = 0
                 self._speech_started_at = None
                 self._last_speech_at = None
                 self.ring.append(frame)

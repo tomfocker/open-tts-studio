@@ -91,9 +91,14 @@ export class RealtimeAecAudioPlayer {
   private currentAudioId: string | null = null;
   private startupBufferSeconds = INITIAL_STARTUP_BUFFER_SECONDS;
   private turnHadUnderrun = false;
+  private ducked = false;
 
   get isAecLoopbackActive(): boolean {
     return this.aecLoopbackActive;
+  }
+
+  get isDucked(): boolean {
+    return this.ducked;
   }
 
   get currentStartupBufferMs(): number {
@@ -136,6 +141,7 @@ export class RealtimeAecAudioPlayer {
     }
     let pcOut: RTCPeerConnection | null = null;
     let pcIn: RTCPeerConnection | null = null;
+    let audioEl: HTMLAudioElement | null = null;
     try {
       const dest = ctx.createMediaStreamDestination();
       gain.connect(dest);
@@ -176,8 +182,11 @@ export class RealtimeAecAudioPlayer {
       await pcOut.setRemoteDescription(answer);
 
       const remoteStream = await remoteTrackReady;
-      const audioEl = document.createElement("audio");
+      audioEl = document.createElement("audio");
       audioEl.autoplay = true;
+      audioEl.setAttribute("data-opentts-aec-loopback", "1");
+      audioEl.style.display = "none";
+      document.body?.appendChild(audioEl);
       audioEl.srcObject = remoteStream;
       this.loopbackAudio = audioEl;
       await audioEl.play().catch(() => undefined);
@@ -187,6 +196,11 @@ export class RealtimeAecAudioPlayer {
       // Cleanly fall back to direct Web Audio destination if loopback is blocked.
       pcOut?.close();
       pcIn?.close();
+      if (audioEl) {
+        audioEl.pause();
+        audioEl.srcObject = null;
+        audioEl.remove();
+      }
       this.pcOut = null;
       this.pcIn = null;
       this.mediaDest = null;
@@ -205,11 +219,47 @@ export class RealtimeAecAudioPlayer {
     }
   }
 
+  private restoreGainImmediate(): void {
+    this.ducked = false;
+    const ctx = this.context;
+    const gain = this.gainNode;
+    if (!ctx || !gain) return;
+    const now = ctx.currentTime;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setValueAtTime(1.0, now);
+  }
+
+  /** Smoothly lower speaker gain (~-17 dB at 0.14) while testing whether speech is human barge-in. */
+  duck(targetGain = 0.14, tauSeconds = 0.035): void {
+    const ctx = this.context;
+    const gain = this.gainNode;
+    if (!ctx || !gain) return;
+    const clamped = Math.max(0.05, Math.min(0.6, targetGain));
+    const now = ctx.currentTime;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setValueAtTime(gain.gain.value, now);
+    gain.gain.setTargetAtTime(clamped, now, Math.max(0.01, tauSeconds));
+    this.ducked = true;
+  }
+
+  /** Smoothly restore full speaker gain after a brief false alarm vanishes. */
+  unduck(tauSeconds = 0.07): void {
+    const ctx = this.context;
+    const gain = this.gainNode;
+    this.ducked = false;
+    if (!ctx || !gain) return;
+    const now = ctx.currentTime;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setValueAtTime(gain.gain.value, now);
+    gain.gain.setTargetAtTime(1.0, now, Math.max(0.015, tauSeconds));
+  }
+
   beginTurn(): void {
     if (this.turnStartContextTime !== null && !this.turnHadUnderrun && this.startupBufferSeconds > INITIAL_STARTUP_BUFFER_SECONDS) {
       // Gently relax startup cushion back toward baseline after clean uninterrupted turns.
       this.startupBufferSeconds = Math.max(INITIAL_STARTUP_BUFFER_SECONDS, this.startupBufferSeconds - 0.03);
     }
+    this.restoreGainImmediate();
     this.turnStartContextTime = null;
     this.currentAudioId = null;
     this.pendingChunks = [];
@@ -372,6 +422,7 @@ export class RealtimeAecAudioPlayer {
     this.currentAudioId = null;
     this.turnStartContextTime = null;
     this.nextPlaybackAt = this.context ? this.context.currentTime : 0;
+    this.restoreGainImmediate();
     return playedMs;
   }
 
@@ -385,6 +436,7 @@ export class RealtimeAecAudioPlayer {
     if (this.loopbackAudio) {
       this.loopbackAudio.pause();
       this.loopbackAudio.srcObject = null;
+      this.loopbackAudio.remove();
       this.loopbackAudio = null;
     }
     this.aecLoopbackActive = false;

@@ -861,20 +861,23 @@ def test_barge_in_requires_higher_confidence_and_duration_and_self_echo_filter(m
     )
     session.generating = True
 
-    # Faint 0.62-prob speaker echo must NOT interrupt while assistant is generating (requires >= 0.72).
+    # Faint 0.62-prob speaker echo must NOT duck or interrupt while assistant is generating (requires >= 0.70).
     for _ in range(8):
         assert session.push_chunk(np.full(1024, 0.1, dtype=np.float32)) == "listening"
     assert session.speaking is False
+    assert session.ducked is False
 
-    # Brief 128ms burst even at 0.90 must NOT interrupt yet (requires 320ms = 5 frames).
+    # Brief 128ms burst at 0.90 triggers Stage-1 soft duck ("duck"), NOT hard interrupt yet (requires 320ms = 5 frames).
     fake_vad.prob = 0.90
     assert session.push_chunk(np.full(1024, 0.2, dtype=np.float32)) == "listening"
-    assert session.push_chunk(np.full(1024, 0.2, dtype=np.float32)) == "listening"
+    assert session.push_chunk(np.full(1024, 0.2, dtype=np.float32)) == "duck"
+    assert session.ducked is True
     assert session.speaking is False
-    # Sustained real human barge-in (>= 320ms = 5 frames) triggers interrupt cleanly.
+    # Sustained real human barge-in (>= 320ms = 5 frames) triggers confirmed interrupt cleanly.
     assert session.push_chunk(np.full(1024, 0.2, dtype=np.float32)) == "listening"
     assert session.push_chunk(np.full(1024, 0.2, dtype=np.float32)) == "listening"
     assert session.push_chunk(np.full(1024, 0.2, dtype=np.float32)) == "interrupt"
+    assert session.ducked is False
 
     # Self-echo acoustic text filter catches recent assistant phrases but passes fresh user speech.
     spoken = "今天天气真不错，适合出去走走散散心。"
@@ -882,3 +885,334 @@ def test_barge_in_requires_higher_confidence_and_duration_and_self_echo_filter(m
     assert realtime._is_probable_self_echo("今天天气真不错适合出去", spoken, elapsed_since_spoken=2.0) is True
     assert realtime._is_probable_self_echo("那晚上吃什么好呢", spoken, elapsed_since_spoken=1.0) is False
     assert realtime._is_probable_self_echo("适合出去走走散散心", spoken, elapsed_since_spoken=8.0) is False
+
+
+def test_two_stage_soft_ducking_recovers_on_vanishing_echo_and_tolerates_brief_dip(monkeypatch):
+    class ControllableVAD:
+        def __init__(self, _path: str):
+            self.prob = 0.0
+
+        def reset(self) -> None:
+            pass
+
+        def __call__(self, _chunk: np.ndarray, _sr: int) -> float:
+            return self.prob
+
+    fake_vad = ControllableVAD("unused.onnx")
+    monkeypatch.setattr(realtime_vad, "SileroVAD", lambda _p: fake_vad)
+    session = RealtimeSession(
+        "unused.onnx",
+        VADConfig(
+            threshold=0.5,
+            min_speech_ms=128,
+            barge_in_threshold_delta=0.18,
+            barge_in_duck_ms=128,
+            barge_in_unduck_silence_ms=192,
+            barge_in_min_speech_ms=320,
+        ),
+    )
+    session.generating = True
+    frame = np.full(1024, 0.2, dtype=np.float32)
+
+    # 1) Causal echo test: 128ms burst triggers soft duck; echo then vanishes -> unduck after 192ms with zero interrupt.
+    fake_vad.prob = 0.78
+    assert session.push_chunk(frame) == "listening"
+    assert session.push_chunk(frame) == "duck"
+    assert session.ducked is True
+    fake_vad.prob = 0.08
+    assert session.push_chunk(frame) == "listening"  # 64ms silent
+    assert session.push_chunk(frame) == "listening"  # 128ms silent
+    assert session.push_chunk(frame) == "unduck"  # 192ms silent -> restore volume!
+    assert session.ducked is False
+    assert session.speaking is False
+
+    # 2) Human speech with a 1-frame unvoiced stop consonant survives ducking and confirms interrupt.
+    fake_vad.prob = 0.85
+    assert session.push_chunk(frame) == "listening"
+    assert session.push_chunk(frame) == "duck"
+    fake_vad.prob = 0.15  # 64ms brief stop consonant
+    assert session.push_chunk(frame) == "listening"
+    assert session.ducked is True
+    fake_vad.prob = 0.62  # Above relaxed post-duck threshold (0.55)
+    assert session.push_chunk(frame) == "listening"
+    assert session.push_chunk(frame) == "listening"
+    assert session.push_chunk(frame) == "interrupt"
+    assert session.speaking is True
+    assert session.ducked is False
+
+
+def test_breeze_tata_cross_sentence_continuation_and_steady_sampling_overrides(tmp_path: Path):
+    from dataclasses import dataclass
+    import sys
+
+    @dataclass(frozen=True)
+    class FakeTemplateSpec:
+        name: str
+        required_fields: tuple[str, ...]
+        build_segments: object
+
+    observed_calls: list[dict] = []
+    encode_calls: list[str] = []
+
+    fake_model = SimpleNamespace(
+        generation_config=SimpleNamespace(temperature=0.9, top_p=1.0, top_k=0),
+        depth_decoder=SimpleNamespace(
+            generation_config=SimpleNamespace(temperature=0.9, top_p=1.0, top_k=0),
+        ),
+        config=SimpleNamespace(
+            codebook_pad_token_id=2048,
+            codec_config=SimpleNamespace(codebook_size=2048),
+        ),
+    )
+
+    class FakeStreamingRuntime:
+        sample_rate = 24_000
+
+        def iter_audio_chunks(self, inputs, *, request_id=None, seed=None, token_observer=None):
+            observed_calls.append({
+                "request_id": request_id,
+                "seed": seed,
+                "template_name": inputs["template_name"],
+                "segments": inputs["segments"],
+                "resolved_audio": inputs["resolved_audio"],
+                "backbone_temp": fake_model.generation_config.temperature,
+                "depth_temp": fake_model.depth_decoder.generation_config.temperature,
+                "top_p": fake_model.generation_config.top_p,
+                "top_k": fake_model.generation_config.top_k,
+            })
+            if callable(token_observer):
+                # 12 valid codec frames + 1 terminal pad frame (must be filtered out).
+                for idx in range(12):
+                    token_observer(np.full(16, idx + 1, dtype=np.int64))
+                token_observer(np.full(16, 2048, dtype=np.int64))
+            yield SimpleNamespace(audio=np.full(1200, 0.2, dtype=np.float32))
+            yield SimpleNamespace(audio=np.full(1200, -0.2, dtype=np.float32))
+
+    class FakeTemplates:
+        TemplateSpec = FakeTemplateSpec
+
+        @staticmethod
+        def _speaker_prefix(req):
+            return f"[{req.get('speaker', 'S0')}]"
+
+        @staticmethod
+        def select_template_name(req):
+            return "ref_clone_tata" if req.get("ref_audio_path") else "tts_plain"
+
+        @staticmethod
+        def get_template(name):
+            if name == "ref_clone_tata":
+                return FakeTemplateSpec(
+                    name="ref_clone_tata",
+                    required_fields=("text", "ref_audio_path", "ref_text"),
+                    build_segments=lambda req: [
+                        {"type": "text", "text": f"[S0]{req['ref_text']}"},
+                        {"type": "audio", "audio_path": req["ref_audio_path"], "append_eos": True},
+                        {"type": "text", "text": f"[S0]{req['text']}"},
+                    ],
+                )
+            return FakeTemplateSpec(
+                name="tts_plain",
+                required_fields=("text",),
+                build_segments=lambda req: [{"type": "text", "text": f"[S0]{req['text']}"}],
+            )
+
+        @staticmethod
+        def _encode_prompt_audio(_audio_tokenizer, audio_path):
+            encode_calls.append(str(audio_path))
+            return np.full((24, 16), 7, dtype=np.int16)
+
+        @staticmethod
+        def prepare_inputs(_tok, audio_tokenizer, _mod, reqs, template, **_kw):
+            segs = template.build_segments(reqs[0])
+            resolved = {}
+            for seg in segs:
+                if seg["type"] == "audio":
+                    resolved[seg["audio_path"]] = FakeTemplates._encode_prompt_audio(audio_tokenizer, seg["audio_path"])
+            return {"template_name": template.name, "segments": segs, "resolved_audio": resolved}
+
+    breeze_rt = breeze_server.BreezeTts2Runtime(tmp_path, fast_mode="eager")
+    breeze_rt._loaded = (object(), fake_model, object(), FakeStreamingRuntime(), SimpleNamespace())
+    breeze_rt._sample_rate = 24_000
+
+    prev_tpl = sys.modules.get("breeze_infer.templates")
+    sys.modules["breeze_infer.templates"] = FakeTemplates  # type: ignore[assignment]
+    try:
+        app = breeze_server.create_server_app(breeze_rt)
+        app.router.lifespan_context = lambda _a: _null_async_cm()  # type: ignore[assignment]
+        with TestClient(app) as client:
+            # 1) Turn 1 Segment 1: steady sampling overrides apply during synthesis and restore afterwards.
+            r1 = client.post(
+                "/tts/stream",
+                data={
+                    "text": "今天天气真不错，",
+                    "ref_text": "参考原声测试文本",
+                    "cfg_scale": "1.0",
+                    "session_id": "sess-1",
+                    "continuation": "true",
+                    "seed": "4242",
+                    "temperature": "0.68",
+                    "depth_temperature": "0.55",
+                    "top_p": "0.85",
+                    "top_k": "50",
+                },
+                files={"ref_audio": ("voiceA.wav", b"RIFFvoiceA", "audio/wav")},
+            )
+            assert r1.status_code == 200
+            assert observed_calls[0]["template_name"] == "ref_clone_tata"
+            assert observed_calls[0]["seed"] == 4242
+            assert observed_calls[0]["backbone_temp"] == pytest.approx(0.68)
+            assert observed_calls[0]["depth_temp"] == pytest.approx(0.55)
+            assert observed_calls[0]["top_p"] == pytest.approx(0.85)
+            assert observed_calls[0]["top_k"] == 50
+            # Model generation_config must be restored cleanly so offline /tts is unaffected.
+            assert fake_model.generation_config.temperature == pytest.approx(0.9)
+            assert fake_model.depth_decoder.generation_config.temperature == pytest.approx(0.9)
+            assert fake_model.generation_config.top_p == pytest.approx(1.0)
+            assert fake_model.generation_config.top_k == 0
+
+            # 2) Turn 1 Segment 2: automatically chains [ref, prev_codes, curr] with zero ref re-encoding.
+            r2 = client.post(
+                "/tts/stream",
+                data={
+                    "text": "我们一起去公园散步吧。",
+                    "ref_text": "参考原声测试文本",
+                    "cfg_scale": "1.0",
+                    "session_id": "sess-1",
+                    "continuation": "true",
+                },
+                files={"ref_audio": ("voiceA.wav", b"RIFFvoiceA", "audio/wav")},
+            )
+            assert r2.status_code == 200
+            assert observed_calls[1]["template_name"] == "ref_clone_tata_cont"
+            segs2 = observed_calls[1]["segments"]
+            assert len(segs2) == 5
+            assert segs2[2]["text"] == "[S0]今天天气真不错，"
+            assert segs2[3]["audio_path"] == breeze_server.INLINE_PREV_AUDIO_KEY
+            prev_codes = observed_calls[1]["resolved_audio"][breeze_server.INLINE_PREV_AUDIO_KEY]
+            assert prev_codes.shape == (12, 16)
+            assert prev_codes.dtype == np.int16
+            assert len(encode_calls) == 1  # Ref audio encoded once, hit cache on turn 2!
+
+            # 3) Switching to a different voice invalidates previous session context immediately.
+            r3 = client.post(
+                "/tts/stream",
+                data={
+                    "text": "换成新音色说话。",
+                    "ref_text": "另一个音色原文",
+                    "cfg_scale": "1.0",
+                    "session_id": "sess-1",
+                    "continuation": "true",
+                },
+                files={"ref_audio": ("voiceB.wav", b"RIFFvoiceB", "audio/wav")},
+            )
+            assert r3.status_code == 200
+            assert observed_calls[2]["template_name"] == "ref_clone_tata"
+
+            # 4) Default Breeze voice (no ref_audio) locks speaker identity using turn-1 anchor codes!
+            rd1 = client.post(
+                "/tts/stream",
+                data={"text": "默认音色第一句。", "cfg_scale": "1.0", "session_id": "sess-default", "continuation": "true"},
+            )
+            assert rd1.status_code == 200
+            assert observed_calls[3]["template_name"] == "tts_plain"
+
+            rd2 = client.post(
+                "/tts/stream",
+                data={"text": "默认音色第二句。", "cfg_scale": "1.0", "session_id": "sess-default", "continuation": "true"},
+            )
+            assert rd2.status_code == 200
+            assert observed_calls[4]["template_name"] == "tts_plain_tata_cont"
+            assert breeze_server.INLINE_ANCHOR_AUDIO_KEY in observed_calls[4]["resolved_audio"]
+
+            # 5) Session reset clears continuation cache cleanly.
+            reset_resp = client.post("/tts/session/reset", data={"session_id": "sess-default"})
+            assert reset_resp.status_code == 200
+            assert reset_resp.json()["cleared"] is True
+            rd3 = client.post(
+                "/tts/stream",
+                data={"text": "清空后重新开始。", "cfg_scale": "1.0", "session_id": "sess-default", "continuation": "true"},
+            )
+            assert rd3.status_code == 200
+            assert observed_calls[5]["template_name"] == "tts_plain"
+    finally:
+        if prev_tpl is None:
+            sys.modules.pop("breeze_infer.templates", None)
+        else:
+            sys.modules["breeze_infer.templates"] = prev_tpl
+
+
+def test_realtime_websocket_playback_state_and_soft_duck_barge_in_events(monkeypatch):
+    class ControllableVAD:
+        def __init__(self, _path: str):
+            self.prob = 0.0
+
+        def reset(self) -> None:
+            pass
+
+        def __call__(self, _chunk: np.ndarray, _sr: int) -> float:
+            return self.prob
+
+    fake_vad = ControllableVAD("unused.onnx")
+    monkeypatch.setattr(realtime_vad, "SileroVAD", lambda _p: fake_vad)
+    monkeypatch.setattr(
+        realtime,
+        "_create_vad_session",
+        lambda **_kw: RealtimeSession(
+            "unused.onnx",
+            VADConfig(
+                threshold=0.5,
+                min_speech_ms=128,
+                barge_in_threshold_delta=0.18,
+                barge_in_duck_ms=128,
+                barge_in_unduck_silence_ms=192,
+                barge_in_min_speech_ms=320,
+            ),
+        ),
+    )
+
+    pcm_frame = np.full(1024, 1500, dtype="<i2").tobytes()
+
+    with TestClient(create_app()) as client:
+        with client.websocket_connect("/v1/realtime") as socket:
+            assert socket.receive_json()["type"] == "server.ready"
+            socket.send_json({
+                "type": "session.configure",
+                "llm_base_url": "http://127.0.0.1:11434/v1",
+                "llm_model": "qwen3:4b",
+                "tts_enabled": False,
+                "tts_engine": "breeze_tts2",
+                "prosody_continuation": True,
+            })
+            ready = socket.receive_json()
+            assert ready["type"] == "session.ready"
+            assert ready["prosody_continuation"] is True
+
+            # Simulate client speaker still playing audio tail after TTS stream finished.
+            socket.send_json({"type": "playback.state", "playing": True})
+
+            # 1) Brief burst triggers barge_in.duck -> silence recovers with barge_in.unduck!
+            fake_vad.prob = 0.82
+            socket.send_bytes(pcm_frame)
+            socket.send_bytes(pcm_frame)
+            duck_ev = socket.receive_json()
+            assert duck_ev["type"] == "barge_in.duck"
+            assert duck_ev["target_gain"] == pytest.approx(0.14)
+
+            fake_vad.prob = 0.05
+            socket.send_bytes(pcm_frame)
+            socket.send_bytes(pcm_frame)
+            socket.send_bytes(pcm_frame)
+            unduck_ev = socket.receive_json()
+            assert unduck_ev["type"] == "barge_in.unduck"
+
+            # 2) Sustained human voice during playback tail triggers duck -> speech_start -> interrupt.ack!
+            fake_vad.prob = 0.88
+            for _ in range(5):
+                socket.send_bytes(pcm_frame)
+            events = [socket.receive_json(), socket.receive_json(), socket.receive_json()]
+            types = [ev["type"] for ev in events]
+            assert types == ["barge_in.duck", "vad", "interrupt.ack"]
+            assert events[1]["transition"] == "speech_start"
+            assert events[2]["accepted"] is True
+            assert events[2]["reason"] == "vad_barge_in"

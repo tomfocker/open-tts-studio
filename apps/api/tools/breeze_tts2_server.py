@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager, contextmanager
 import gc
 import hashlib
 import importlib
+import inspect
 from io import BytesIO
 import logging
 import math
@@ -30,6 +31,66 @@ SERVER_ID = "opentts-breeze-tts2"
 
 ALLOWED_REFERENCE_SUFFIXES = {".wav", ".flac", ".ogg", ".mp3"}
 DEFAULT_REF_CACHE_CAPACITY = 16
+DEFAULT_SESSION_CONTEXT_CAPACITY = 8
+CONTINUATION_MIN_FRAMES = 4
+CONTINUATION_MAX_SEGMENT_FRAMES = 125
+CONTINUATION_MAX_TOTAL_PROMPT_FRAMES = 280
+INLINE_ANCHOR_AUDIO_KEY = "__opentts_anchor_codes__"
+INLINE_PREV_AUDIO_KEY = "__opentts_prev_codes__"
+
+
+def _codec_frame_count(codes: object) -> int:
+    shape = getattr(codes, "shape", None)
+    if shape is not None and len(shape) >= 1:
+        return int(shape[0])
+    try:
+        return len(codes)  # type: ignore[arg-type]
+    except TypeError:
+        return 0
+
+
+def _pack_collected_codec_frames(frames: list[object], model: object) -> object | None:
+    """Stack observed per-step codec frames into a CPU contiguous (T, C) int16 tensor."""
+    if not frames:
+        return None
+    config = getattr(model, "config", None)
+    pad_token_id = getattr(config, "codebook_pad_token_id", None)
+    codec_cfg = getattr(config, "codec_config", None)
+    codebook_size = getattr(codec_cfg, "codebook_size", None)
+
+    first = frames[0]
+    if hasattr(first, "detach") and hasattr(first, "dim"):
+        import torch
+
+        stacked = torch.stack([f.detach() for f in frames], dim=0).cpu()
+        if stacked.ndim != 2:
+            return None
+        valid_mask = torch.ones(stacked.shape[0], dtype=torch.bool)
+        if pad_token_id is not None:
+            valid_mask &= ~(stacked == int(pad_token_id)).all(dim=1)
+        valid_mask &= (stacked >= 0).all(dim=1)
+        if codebook_size is not None:
+            valid_mask &= (stacked < int(codebook_size)).all(dim=1)
+        filtered = stacked[valid_mask]
+        if filtered.shape[0] < CONTINUATION_MIN_FRAMES:
+            return None
+        return filtered.to(dtype=torch.int16).contiguous()
+
+    import numpy as np
+
+    arr = np.stack([np.asarray(f) for f in frames], axis=0)
+    if arr.ndim != 2:
+        return None
+    valid_mask = np.ones(arr.shape[0], dtype=bool)
+    if pad_token_id is not None:
+        valid_mask &= ~np.all(arr == int(pad_token_id), axis=1)
+    valid_mask &= np.all(arr >= 0, axis=1)
+    if codebook_size is not None:
+        valid_mask &= np.all(arr < int(codebook_size), axis=1)
+    filtered = arr[valid_mask]
+    if filtered.shape[0] < CONTINUATION_MIN_FRAMES:
+        return None
+    return np.ascontiguousarray(filtered.astype(np.int16, copy=False))
 
 
 def _import_submodule(name: str):
@@ -146,6 +207,9 @@ class BreezeTts2Runtime:
         self._ref_code_cache: OrderedDict[str, object] = OrderedDict()
         self._ref_cache_hits = 0
         self._ref_cache_misses = 0
+        self._session_context: OrderedDict[str, dict[str, object]] = OrderedDict()
+        self._session_context_capacity = DEFAULT_SESSION_CONTEXT_CAPACITY
+        self._continuation_hits = 0
         self._codec_warmed = False
         self._ref_stream_warmed = False
         self._state_lock = Lock()
@@ -305,18 +369,90 @@ class BreezeTts2Runtime:
                 "ref_cache_size": len(self._ref_code_cache),
                 "ref_cache_hits": self._ref_cache_hits,
                 "ref_cache_misses": self._ref_cache_misses,
+                "session_context_count": len(self._session_context),
+                "continuation_hits": self._continuation_hits,
             }
 
+    def reset_session_context(self, session_id: str | None = None) -> bool:
+        with self._infer_lock:
+            if session_id:
+                return self._session_context.pop(session_id, None) is not None
+            had_any = bool(self._session_context)
+            self._session_context.clear()
+            return had_any
+
     @contextmanager
-    def _scoped_reference_code_cache(self, templates_mod, ref_path: str | None, ref_sha256: str | None):
-        """Deduplicate reference audio tokenization across CFG branches and repeated requests."""
+    def _scoped_sampling_overrides(
+        self,
+        model: object,
+        *,
+        temperature: float | None = None,
+        depth_temperature: float | None = None,
+        top_p: float | None = None,
+        top_k: int | None = None,
+    ):
+        """Temporarily override Breeze backbone & depth decoder sampling params without recapturing CUDA Graphs."""
+        if temperature is None and depth_temperature is None and top_p is None and top_k is None:
+            yield
+            return
+
+        saved: list[tuple[object, str, bool, object]] = []
+
+        def _set_attr(cfg: object | None, name: str, value: object | None) -> None:
+            if cfg is None or value is None:
+                return
+            existed = hasattr(cfg, name)
+            prev = getattr(cfg, name, None)
+            saved.append((cfg, name, existed, prev))
+            setattr(cfg, name, value)
+
+        backbone_cfg = getattr(model, "generation_config", None)
+        depth_decoder = getattr(model, "depth_decoder", None)
+        depth_cfg = getattr(depth_decoder, "generation_config", None) if depth_decoder is not None else None
+
+        _set_attr(backbone_cfg, "temperature", temperature)
+        _set_attr(backbone_cfg, "top_p", top_p)
+        _set_attr(backbone_cfg, "top_k", top_k)
+
+        resolved_depth_temp = depth_temperature if depth_temperature is not None else temperature
+        _set_attr(depth_cfg, "temperature", resolved_depth_temp)
+        _set_attr(depth_cfg, "top_p", top_p)
+        _set_attr(depth_cfg, "top_k", top_k)
+
+        try:
+            yield
+        finally:
+            for cfg, name, existed, prev in reversed(saved):
+                if existed:
+                    setattr(cfg, name, prev)
+                else:
+                    try:
+                        delattr(cfg, name)
+                    except AttributeError:
+                        pass
+
+    @contextmanager
+    def _scoped_reference_code_cache(
+        self,
+        templates_mod,
+        ref_path: str | None,
+        ref_sha256: str | None,
+        *,
+        inline_codes: dict[str, object] | None = None,
+    ):
+        """Deduplicate reference audio tokenization and inject cached session continuation codes."""
         original = getattr(templates_mod, "_encode_prompt_audio", None)
-        if not callable(original) or not ref_path or not ref_sha256 or self.ref_cache_capacity <= 0:
+        has_ref_cache = bool(ref_path and ref_sha256 and self.ref_cache_capacity > 0)
+        if not callable(original) or (not has_ref_cache and not inline_codes):
             yield
             return
 
         def cached_encode(audio_tokenizer, audio_path):
-            if str(audio_path) == ref_path:
+            key = str(audio_path)
+            if inline_codes and key in inline_codes:
+                cached_inline = inline_codes[key]
+                return cached_inline.clone() if hasattr(cached_inline, "clone") else cached_inline
+            if has_ref_cache and key == ref_path and ref_sha256 is not None:
                 cached = self._ref_code_cache.get(ref_sha256)
                 if cached is not None:
                     self._ref_code_cache.move_to_end(ref_sha256)
@@ -337,6 +473,148 @@ class BreezeTts2Runtime:
             yield
         finally:
             templates_mod._encode_prompt_audio = original
+
+    def _build_continuation_template(
+        self,
+        templates_mod,
+        request: dict[str, str],
+        *,
+        session_id: str | None,
+        ref_sha256: str | None,
+        continuation: bool,
+        cfg: float,
+    ) -> tuple[object | None, dict[str, object]]:
+        """Build a native TATA multi-segment prompt chaining fixed ref/anchor + previous segment codes."""
+        if not session_id or not continuation or cfg != 1.0 or request.get("instruction"):
+            return None, {}
+        template_spec_cls = getattr(templates_mod, "TemplateSpec", None)
+        if template_spec_cls is None:
+            return None, {}
+        entry = self._session_context.get(session_id)
+        if entry is None:
+            return None, {}
+        if entry.get("ref_sha256") != ref_sha256:
+            self._session_context.pop(session_id, None)
+            return None, {}
+        self._session_context.move_to_end(session_id)
+
+        speaker_prefix_fn = getattr(templates_mod, "_speaker_prefix", None)
+        prefix = speaker_prefix_fn(request) if callable(speaker_prefix_fn) else f"[{request.get('speaker', 'S0')}]"
+
+        inline_codes: dict[str, object] = {}
+        has_ref = bool(request.get("ref_audio_path") and request.get("ref_text") and ref_sha256)
+        prev_text = str(entry.get("prev_text") or "").strip()
+        prev_codes = entry.get("prev_codes")
+        prev_frames = _codec_frame_count(prev_codes) if prev_codes is not None else 0
+
+        if has_ref:
+            if not prev_text or prev_codes is None or not (CONTINUATION_MIN_FRAMES <= prev_frames <= CONTINUATION_MAX_SEGMENT_FRAMES):
+                return None, {}
+            cached_ref = self._ref_code_cache.get(ref_sha256) if ref_sha256 else None
+            ref_frames = _codec_frame_count(cached_ref) if cached_ref is not None else 0
+            if ref_frames + prev_frames > CONTINUATION_MAX_TOTAL_PROMPT_FRAMES:
+                return None, {}
+            inline_codes[INLINE_PREV_AUDIO_KEY] = prev_codes
+
+            def _build_ref_cont_segments(req: dict[str, str]) -> list[dict[str, object]]:
+                return [
+                    {"type": "text", "text": f"{prefix}{req['ref_text']}"},
+                    {"type": "audio", "audio_path": req["ref_audio_path"], "append_eos": True, "drop_last_frame": False},
+                    {"type": "text", "text": f"{prefix}{prev_text}"},
+                    {"type": "audio", "audio_path": INLINE_PREV_AUDIO_KEY, "append_eos": True, "drop_last_frame": False},
+                    {"type": "text", "text": f"{prefix}{req['text']}"},
+                ]
+
+            self._continuation_hits += 1
+            return (
+                template_spec_cls(
+                    name="ref_clone_tata_cont",
+                    required_fields=("text", "ref_audio_path", "ref_text"),
+                    build_segments=_build_ref_cont_segments,
+                ),
+                inline_codes,
+            )
+
+        # Default Breeze voice (no ref_audio): lock speaker identity to turn-1 anchor + optional prev segment.
+        anchor_text = str(entry.get("anchor_text") or "").strip()
+        anchor_codes = entry.get("anchor_codes")
+        anchor_frames = _codec_frame_count(anchor_codes) if anchor_codes is not None else 0
+        if not anchor_text or anchor_codes is None or anchor_frames < CONTINUATION_MIN_FRAMES:
+            return None, {}
+        inline_codes[INLINE_ANCHOR_AUDIO_KEY] = anchor_codes
+        use_prev = (
+            bool(prev_text)
+            and prev_codes is not None
+            and prev_codes is not anchor_codes
+            and CONTINUATION_MIN_FRAMES <= prev_frames <= CONTINUATION_MAX_SEGMENT_FRAMES
+            and (anchor_frames + prev_frames) <= CONTINUATION_MAX_TOTAL_PROMPT_FRAMES
+        )
+        if use_prev and prev_codes is not None:
+            inline_codes[INLINE_PREV_AUDIO_KEY] = prev_codes
+
+        def _build_default_cont_segments(req: dict[str, str]) -> list[dict[str, object]]:
+            segs: list[dict[str, object]] = [
+                {"type": "text", "text": f"{prefix}{anchor_text}"},
+                {"type": "audio", "audio_path": INLINE_ANCHOR_AUDIO_KEY, "append_eos": True, "drop_last_frame": False},
+            ]
+            if use_prev:
+                segs.extend(
+                    [
+                        {"type": "text", "text": f"{prefix}{prev_text}"},
+                        {"type": "audio", "audio_path": INLINE_PREV_AUDIO_KEY, "append_eos": True, "drop_last_frame": False},
+                    ]
+                )
+            segs.append({"type": "text", "text": f"{prefix}{req['text']}"})
+            return segs
+
+        self._continuation_hits += 1
+        return (
+            template_spec_cls(
+                name="tts_plain_tata_cont",
+                required_fields=("text",),
+                build_segments=_build_default_cont_segments,
+            ),
+            inline_codes,
+        )
+
+    def _record_session_continuation(
+        self,
+        session_id: str | None,
+        ref_sha256: str | None,
+        text: str,
+        collected_frames: list[object],
+        model: object,
+    ) -> None:
+        if not session_id or not collected_frames:
+            return
+        cleaned_text = text.strip()
+        if len(cleaned_text) < 2:
+            return
+        packed = _pack_collected_codec_frames(collected_frames, model)
+        if packed is None:
+            return
+        frame_count = _codec_frame_count(packed)
+        if not (CONTINUATION_MIN_FRAMES <= frame_count <= CONTINUATION_MAX_SEGMENT_FRAMES):
+            return
+        entry = self._session_context.get(session_id)
+        if entry is None or entry.get("ref_sha256") != ref_sha256:
+            entry = {
+                "ref_sha256": ref_sha256,
+                "anchor_text": cleaned_text if ref_sha256 is None else None,
+                "anchor_codes": packed if ref_sha256 is None else None,
+                "prev_text": cleaned_text,
+                "prev_codes": packed,
+            }
+            self._session_context[session_id] = entry
+        else:
+            if ref_sha256 is None and entry.get("anchor_codes") is None:
+                entry["anchor_text"] = cleaned_text
+                entry["anchor_codes"] = packed
+            entry["prev_text"] = cleaned_text
+            entry["prev_codes"] = packed
+        self._session_context.move_to_end(session_id)
+        while len(self._session_context) > self._session_context_capacity:
+            self._session_context.popitem(last=False)
 
     def _fallback_to_eager_runtime(self) -> object:
         fast_streaming_mod = _import_submodule("models.fast_streaming")
@@ -495,6 +773,14 @@ class BreezeTts2Runtime:
         reference_bytes: bytes | None,
         reference_filename: str | None = None,
         cancel_event: Event | None = None,
+        *,
+        session_id: str | None = None,
+        continuation: bool = True,
+        seed: int | None = None,
+        temperature: float | None = None,
+        depth_temperature: float | None = None,
+        top_p: float | None = None,
+        top_k: int | None = None,
     ) -> Iterator[bytes]:
         with self._state_lock:
             loaded = self._loaded
@@ -516,6 +802,7 @@ class BreezeTts2Runtime:
             if isinstance(libsndfile_error, type) and issubclass(libsndfile_error, BaseException)
             else ()
         )
+        cleaned_session_id = (session_id or "").strip() or None
         with self._infer_lock, tempfile.TemporaryDirectory(prefix="opentts-breeze-") as directory:
             if cancel_event is not None and cancel_event.is_set():
                 return
@@ -528,9 +815,22 @@ class BreezeTts2Runtime:
                 ref_path_str = str(ref_path)
                 request["ref_audio_path"] = ref_path_str
 
-            template = get_template(select_template_name(request))
+            cont_template, inline_codes = self._build_continuation_template(
+                templates_mod,
+                request,
+                session_id=cleaned_session_id,
+                ref_sha256=ref_sha256,
+                continuation=continuation,
+                cfg=cfg,
+            )
+            template = cont_template if cont_template is not None else get_template(select_template_name(request))
             try:
-                with self._scoped_reference_code_cache(templates_mod, ref_path_str, ref_sha256):
+                with self._scoped_reference_code_cache(
+                    templates_mod,
+                    ref_path_str,
+                    ref_sha256,
+                    inline_codes=inline_codes or None,
+                ):
                     inputs = prepare_inputs(
                         tokenizer,
                         audio_tokenizer,
@@ -548,24 +848,66 @@ class BreezeTts2Runtime:
 
             def _iter_once(active_runtime) -> Iterator[bytes]:
                 nonlocal emitted_any
-                stream = active_runtime.iter_audio_chunks(inputs, request_id=request["id"])
+                collected_frames: list[object] = []
+                should_collect = bool(cleaned_session_id and continuation and cfg == 1.0 and not request.get("instruction"))
+
+                def _observe_frame(frame: object) -> None:
+                    if cancel_event is not None and cancel_event.is_set():
+                        return
+                    # Detach on-device without forcing a per-step GPU->CPU sync.
+                    collected_frames.append(frame.detach() if hasattr(frame, "detach") else frame)
+
+                iter_fn = active_runtime.iter_audio_chunks
+                iter_kwargs: dict[str, object] = {"request_id": request["id"]}
                 try:
-                    for chunk in stream:
-                        if cancel_event is not None and cancel_event.is_set():
-                            return
-                        pcm = self._audio_to_pcm16(chunk.audio)
-                        if pcm:
-                            emitted_any = True
-                            self._codec_warmed = True
-                            if reference_bytes:
-                                self._ref_stream_warmed = True
-                            yield pcm
-                        if cancel_event is not None and cancel_event.is_set():
-                            return
-                finally:
-                    close = getattr(stream, "close", None)
-                    if callable(close):
-                        close()
+                    sig = inspect.signature(iter_fn)
+                    has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+                    if seed is not None and (has_var_kw or "seed" in sig.parameters):
+                        iter_kwargs["seed"] = int(seed)
+                    if should_collect and (has_var_kw or "token_observer" in sig.parameters):
+                        iter_kwargs["token_observer"] = _observe_frame
+                except (TypeError, ValueError):
+                    pass
+
+                completed_cleanly = False
+                with self._scoped_sampling_overrides(
+                    model,
+                    temperature=temperature,
+                    depth_temperature=depth_temperature,
+                    top_p=top_p,
+                    top_k=top_k,
+                ):
+                    stream = iter_fn(inputs, **iter_kwargs)
+                    try:
+                        for chunk in stream:
+                            if cancel_event is not None and cancel_event.is_set():
+                                return
+                            pcm = self._audio_to_pcm16(chunk.audio)
+                            if pcm:
+                                emitted_any = True
+                                self._codec_warmed = True
+                                if reference_bytes:
+                                    self._ref_stream_warmed = True
+                                yield pcm
+                            if cancel_event is not None and cancel_event.is_set():
+                                return
+                        completed_cleanly = cancel_event is None or not cancel_event.is_set()
+                    finally:
+                        close = getattr(stream, "close", None)
+                        if callable(close):
+                            close()
+
+                if completed_cleanly and should_collect and collected_frames:
+                    try:
+                        self._record_session_continuation(
+                            cleaned_session_id,
+                            ref_sha256,
+                            request.get("text", ""),
+                            collected_frames,
+                            model,
+                        )
+                    except Exception as exc:
+                        LOGGER.warning("Breeze TTS 2 记录跨句声学续接状态失败（已忽略）：%s", exc)
 
             try:
                 yield from _iter_once(runtime)
@@ -737,6 +1079,12 @@ def create_server_app(runtime: BreezeTts2Runtime) -> FastAPI:
     async def cancel_tts(request_id: str) -> dict:
         return {"cancelled": runtime.cancel_request(request_id), "request_id": request_id}
 
+    @app.post("/tts/session/reset")
+    async def reset_tts_session(session_id: str | None = Form(None)) -> dict:
+        cleaned = (session_id or "").strip() or None
+        cleared = await run_in_threadpool(runtime.reset_session_context, cleaned)
+        return {"cleared": cleared, "session_id": cleaned}
+
     @app.post("/tts/warmup")
     async def warmup_tts(
         ref_text: str | None = Form(None),
@@ -778,6 +1126,13 @@ def create_server_app(runtime: BreezeTts2Runtime) -> FastAPI:
         ref_audio: UploadFile | None = File(None),
         cfg_scale: float | None = Form(None),
         request_id: str | None = Form(None),
+        session_id: str | None = Form(None),
+        continuation: bool = Form(True),
+        seed: int | None = Form(None),
+        temperature: float | None = Form(None),
+        depth_temperature: float | None = Form(None),
+        top_p: float | None = Form(None),
+        top_k: int | None = Form(None),
     ) -> StreamingResponse:
         try:
             if not text.strip():
@@ -794,9 +1149,18 @@ def create_server_app(runtime: BreezeTts2Runtime) -> FastAPI:
                 raise ValueError("纯克隆和纯文本模式只支持 cfg_scale=1.0。")
             if not math.isfinite(cfg) or not 1.0 <= cfg <= 6.0:
                 raise ValueError("cfg_scale 必须是 1.0 到 6.0 之间的有限数值。")
+            if temperature is not None and (not math.isfinite(temperature) or not 0.05 <= temperature <= 2.0):
+                raise ValueError("temperature 必须是 0.05 到 2.0 之间的有限数值。")
+            if depth_temperature is not None and (not math.isfinite(depth_temperature) or not 0.05 <= depth_temperature <= 2.0):
+                raise ValueError("depth_temperature 必须是 0.05 到 2.0 之间的有限数值。")
+            if top_p is not None and (not math.isfinite(top_p) or not 0.05 <= top_p <= 1.0):
+                raise ValueError("top_p 必须是 0.05 到 1.0 之间的有限数值。")
+            if top_k is not None and not 0 <= top_k <= 1024:
+                raise ValueError("top_k 必须是 0 到 1024 之间的整数。")
 
             sample_rate = runtime.get_sample_rate()
             req_id = (request_id or "").strip() or uuid4().hex
+            cleaned_session_id = (session_id or "").strip() or None
             payload_request = {"id": req_id, "speaker": "S0", "text": text}
             if instruction:
                 payload_request["instruction"] = instruction
@@ -830,6 +1194,13 @@ def create_server_app(runtime: BreezeTts2Runtime) -> FastAPI:
                     ref_bytes,
                     ref_filename,
                     cancel_event=cancel_event,
+                    session_id=cleaned_session_id,
+                    continuation=continuation,
+                    seed=seed,
+                    temperature=temperature,
+                    depth_temperature=depth_temperature,
+                    top_p=top_p,
+                    top_k=top_k,
                 ):
                     if cancel_event.is_set():
                         break

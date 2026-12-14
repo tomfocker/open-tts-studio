@@ -24,6 +24,10 @@ from tts_api.config import Settings
 
 
 REALTIME_VOXCPM2_DEFAULT_STEPS = 6
+REALTIME_BREEZE_TEMPERATURE = 0.68
+REALTIME_BREEZE_DEPTH_TEMPERATURE = 0.55
+REALTIME_BREEZE_TOP_P = 0.85
+REALTIME_BREEZE_TOP_K = 50
 STREAM_CONNECT_TIMEOUT = 10.0
 STREAM_FIRST_CHUNK_TIMEOUT = 45.0
 STREAM_READ_TIMEOUT = 90.0
@@ -179,6 +183,13 @@ async def stream_breeze_tts2_pcm16(
     reference_text: str | None,
     cancel_event: asyncio.Event,
     client: httpx.AsyncClient | None = None,
+    session_id: str | None = None,
+    continuation: bool = True,
+    seed: int | None = None,
+    temperature: float | None = REALTIME_BREEZE_TEMPERATURE,
+    depth_temperature: float | None = REALTIME_BREEZE_DEPTH_TEMPERATURE,
+    top_p: float | None = REALTIME_BREEZE_TOP_P,
+    top_k: int | None = REALTIME_BREEZE_TOP_K,
 ) -> AsyncIterator[RealtimePcmChunk]:
     """Stream mono PCM16LE from managed Breeze TTS 2.0 in single-branch cfg=1.0 mode."""
     cleaned_ref_audio = (reference_audio or "").strip() or None
@@ -194,7 +205,20 @@ async def stream_breeze_tts2_pcm16(
         "text": text,
         "cfg_scale": "1.0",
         "request_id": request_id,
+        "continuation": "true" if continuation else "false",
     }
+    if session_id and session_id.strip():
+        data["session_id"] = session_id.strip()
+    if seed is not None:
+        data["seed"] = str(int(seed))
+    if temperature is not None:
+        data["temperature"] = f"{float(temperature):.3f}"
+    if depth_temperature is not None:
+        data["depth_temperature"] = f"{float(depth_temperature):.3f}"
+    if top_p is not None:
+        data["top_p"] = f"{float(top_p):.3f}"
+    if top_k is not None:
+        data["top_k"] = str(int(top_k))
     files: dict[str, tuple[str, bytes, str]] | None = None
     if cleaned_ref_audio and cleaned_ref_text:
         ref_path = Path(cleaned_ref_audio)
@@ -221,6 +245,27 @@ async def stream_breeze_tts2_pcm16(
             yield chunk
     finally:
         manager.finish_request()
+        if owns_client:
+            await active_client.aclose()
+
+
+async def reset_breeze_session_context(
+    settings: Settings,
+    session_id: str | None,
+    *,
+    client: httpx.AsyncClient | None = None,
+) -> None:
+    """Best-effort reset of Breeze TATA acoustic continuation cache for a session."""
+    manager = get_breeze_tts2_service_manager(settings)
+    if not _is_manager_hot(manager):
+        return
+    owns_client = client is None
+    active_client = client or _build_loopback_async_client()
+    try:
+        payload = {"session_id": session_id.strip()} if session_id and session_id.strip() else {}
+        with contextlib.suppress(Exception):
+            await active_client.post(f"{manager.api_base}/tts/session/reset", data=payload, timeout=1.5)
+    finally:
         if owns_client:
             await active_client.aclose()
 

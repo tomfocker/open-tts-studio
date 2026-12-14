@@ -20,9 +20,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import inspect
 import json
 import logging
 import os
+import random
 import tempfile
 import threading
 import wave
@@ -48,6 +50,7 @@ from tts_api.adapters.realtime_tts import (
     REALTIME_VOXCPM2_DEFAULT_STEPS,
     RealtimeTtsGenerationError,
     RealtimeTtsUnavailable,
+    reset_breeze_session_context,
     stream_breeze_tts2_pcm16,
     stream_voxcpm2_pcm16,
     warmup_realtime_voice_sync,
@@ -784,6 +787,7 @@ class RealtimeOptions:
     smart_turn_enabled: bool = True
     silence_ms: int = DEFAULT_SILENCE_MS
     vad_threshold: float = DEFAULT_VAD_THRESHOLD
+    prosody_continuation: bool = True
 
 
 @dataclass
@@ -1270,6 +1274,10 @@ async def realtime_websocket(websocket: WebSocket) -> None:
     send_lock = asyncio.Lock()
     active_task: asyncio.Task[None] | None = None
     active_turn: ActiveTurnState | None = None
+    client_playing = False
+    tts_session_id = f"rt-{uuid4().hex[:10]}"
+    tts_session_seed = random.randint(1_000, 999_999)
+    tts_segment_seq = 0
     last_assistant_spoken_text = ""
     last_assistant_spoken_at = 0.0
     closed = False
@@ -1379,14 +1387,29 @@ async def realtime_websocket(websocket: WebSocket) -> None:
 
             loopback_client = _get_tts_loopback_client()
             if resolved_engine == "breeze_tts2":
-                chunk_stream = stream_breeze_tts2_pcm16(
-                    settings,
-                    text=text,
-                    reference_audio=reference_audio,
-                    reference_text=reference_text,
-                    cancel_event=cancel_event,
-                    client=loopback_client,
-                )
+                nonlocal tts_segment_seq
+                breeze_kwargs: dict[str, object] = {
+                    "text": text,
+                    "reference_audio": reference_audio,
+                    "reference_text": reference_text,
+                    "cancel_event": cancel_event,
+                    "client": loopback_client,
+                }
+                try:
+                    breeze_sig = inspect.signature(stream_breeze_tts2_pcm16)
+                    has_var_kw = any(
+                        p.kind == inspect.Parameter.VAR_KEYWORD for p in breeze_sig.parameters.values()
+                    )
+                    if has_var_kw or "session_id" in breeze_sig.parameters:
+                        breeze_kwargs["session_id"] = tts_session_id
+                    if has_var_kw or "continuation" in breeze_sig.parameters:
+                        breeze_kwargs["continuation"] = options.prosody_continuation
+                    if has_var_kw or "seed" in breeze_sig.parameters:
+                        breeze_kwargs["seed"] = tts_session_seed + tts_segment_seq
+                except (TypeError, ValueError):
+                    pass
+                tts_segment_seq += 1
+                chunk_stream = stream_breeze_tts2_pcm16(settings, **breeze_kwargs)  # type: ignore[arg-type]
             else:
                 chunk_stream = stream_voxcpm2_pcm16(
                     settings,
@@ -1803,10 +1826,15 @@ async def realtime_websocket(websocket: WebSocket) -> None:
             await send_event("assistant.error", turn_id=turn_id, request_id=request_id, message=str(exc))
         finally:
             if not history_committed:
+                effective_played_ms = turn_state.interrupt_played_ms
+                if effective_played_ms is None and cancel_event.is_set():
+                    first_audio_at_val = metrics.get("first_audio_at")
+                    if isinstance(first_audio_at_val, float):
+                        effective_played_ms = max(0.0, (perf_counter() - first_audio_at_val) * 1000.0 - 260.0)
                 truncated = (
                     _truncate_interrupted_text(
                         full_text,
-                        turn_state.interrupt_played_ms,
+                        effective_played_ms,
                         turn_state.total_audio_ms_sent,
                         tts_finished=tts_all_finished,
                     )
@@ -1886,13 +1914,16 @@ async def realtime_websocket(websocket: WebSocket) -> None:
         asyncio.create_task(continue_after_turn(active_task, turn_state))
 
     async def interrupt(reason: str, *, played_ms: float | None = None) -> None:
+        nonlocal client_playing
+        accepted = bool((active_task and not active_task.done()) or client_playing)
         if active_turn is not None:
             if played_ms is not None:
                 active_turn.interrupt_played_ms = played_ms
             active_turn.cancel_event.set()
+        client_playing = False
         await send_event(
             "interrupt.ack",
-            accepted=bool(active_task and not active_task.done()),
+            accepted=accepted,
             reason=reason,
         )
 
@@ -1962,8 +1993,13 @@ async def realtime_websocket(websocket: WebSocket) -> None:
                     continue
                 samples = _pcm16_to_float32(raw_audio)
                 was_speaking = vad.speaking
-                vad.generating = bool(active_task and not active_task.done())
+                ai_active = bool(active_task and not active_task.done()) or client_playing
+                vad.generating = ai_active
                 transition = vad.push_chunk(samples)
+                if transition == "duck" and ai_active:
+                    await send_event("barge_in.duck", target_gain=0.14)
+                elif transition == "unduck":
+                    await send_event("barge_in.unduck")
                 if not was_speaking and vad.speaking:
                     if asr_caps.streaming_partial:
                         asr_stream.reset()
@@ -1972,9 +2008,11 @@ async def realtime_websocket(websocket: WebSocket) -> None:
                     partial = await asyncio.to_thread(asr_stream.accept_chunk, samples)
                     if partial:
                         await send_event("asr.partial", text=partial)
-                if transition == "interrupt" and active_turn is not None and not active_turn.cancel_event.is_set():
-                    conversation.pending_turns.clear()
-                    await interrupt("vad_barge_in")
+                if transition == "interrupt":
+                    has_running_turn = active_turn is not None and not active_turn.cancel_event.is_set()
+                    if has_running_turn or client_playing:
+                        conversation.pending_turns.clear()
+                        await interrupt("vad_barge_in")
                 if transition == "speech_end":
                     await dispatch_completed_speech(vad)
                 continue
@@ -2027,6 +2065,8 @@ async def realtime_websocket(websocket: WebSocket) -> None:
                         conversation.options.vad_threshold = vad_threshold
                         if conversation.vad is not None:
                             conversation.vad.config.threshold = vad_threshold
+                    if "prosody_continuation" in payload and payload.get("prosody_continuation") is not None:
+                        conversation.options.prosody_continuation = bool(payload["prosody_continuation"])
                     if "smart_turn_enabled" in payload or "silence_ms" in payload:
                         smart_turn_enabled = bool(payload.get("smart_turn_enabled", conversation.options.smart_turn_enabled))
                         silence_ms = max(250, min(2000, int(payload.get("silence_ms", conversation.options.silence_ms))))
@@ -2071,8 +2111,15 @@ async def realtime_websocket(websocket: WebSocket) -> None:
                     asr_backend=asr_caps.backend,
                     turn_detector="smart-turn-v3" if (conversation.vad and conversation.vad.turn_detector) else "silero-silence",
                     vad_threshold=conversation.options.vad_threshold,
+                    prosody_continuation=conversation.options.prosody_continuation,
                     api_key_persisted=False,
                 )
+                continue
+            if message_type == "playback.state":
+                now_playing = bool(payload.get("playing"))
+                if client_playing and not now_playing:
+                    last_assistant_spoken_at = max(last_assistant_spoken_at, perf_counter())
+                client_playing = now_playing
                 continue
             if message_type == "audio.commit":
                 vad = conversation.vad
@@ -2112,6 +2159,16 @@ async def realtime_websocket(websocket: WebSocket) -> None:
                 if conversation.vad is not None:
                     conversation.vad.reset()
                 asr_stream.reset()
+                old_session_id = tts_session_id
+                tts_session_id = f"rt-{uuid4().hex[:10]}"
+                tts_session_seed = random.randint(1_000, 999_999)
+                tts_segment_seq = 0
+                with contextlib.suppress(Exception):
+                    await reset_breeze_session_context(
+                        resolve_runtime_settings(get_settings()),
+                        old_session_id,
+                        client=_get_tts_loopback_client(),
+                    )
                 await send_event("context.cleared")
                 continue
             if message_type == "ping":
@@ -2131,3 +2188,9 @@ async def realtime_websocket(websocket: WebSocket) -> None:
             active_task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await active_task
+        with contextlib.suppress(Exception):
+            await reset_breeze_session_context(
+                resolve_runtime_settings(get_settings()),
+                tts_session_id,
+                client=_get_tts_loopback_client(),
+            )

@@ -49,7 +49,7 @@ type ConnectionState = "offline" | "connecting" | "ready" | "error";
 type ChatRole = "user" | "assistant" | "system";
 type RealtimeRuntimeState = "idle" | "reserving" | "ready" | "error";
 type MicMode = "vad" | "ptt";
-type EchoGuardMode = "half_duplex" | "full_duplex";
+type EchoGuardMode = "smart_duck" | "half_duplex";
 type ActiveDrawer = "none" | "settings" | "transcript";
 
 type RealtimeWorkspaceProps = {
@@ -212,7 +212,10 @@ export function RealtimeWorkspace({
     window.localStorage.getItem("opentts-realtime-mic-mode") === "ptt" ? "ptt" : "vad"
   ));
   const [echoGuardMode, setEchoGuardMode] = useState<EchoGuardMode>(() => (
-    window.localStorage.getItem("opentts-realtime-echo-guard") === "full_duplex" ? "full_duplex" : "half_duplex"
+    window.localStorage.getItem("opentts-realtime-bargein-mode") === "half_duplex" ? "half_duplex" : "smart_duck"
+  ));
+  const [prosodyContinuation, setProsodyContinuation] = useState<boolean>(() => (
+    window.localStorage.getItem("opentts-realtime-prosody-continuation") !== "false"
   ));
   const [vadThreshold, setVadThreshold] = useState<number>(() => {
     const raw = Number(window.localStorage.getItem("opentts-realtime-vad-threshold"));
@@ -240,6 +243,7 @@ export function RealtimeWorkspace({
   const [vadSpeaking, setVadSpeaking] = useState(false);
   const [sending, setSending] = useState(false);
   const [assistantSpeaking, setAssistantSpeaking] = useState(false);
+  const [assistantDucked, setAssistantDucked] = useState(false);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [aecActive, setAecActive] = useState(false);
   const [capabilities, setCapabilities] = useState<RealtimeCapabilities | null>(null);
@@ -271,6 +275,7 @@ export function RealtimeWorkspace({
   const micOpeningRef = useRef(false);
   const sendingRef = useRef(false);
   const assistantSpeakingRef = useRef(false);
+  const lastSentPlayingRef = useRef(false);
   const playerRef = useRef<RealtimeAecAudioPlayer | null>(null);
   const messageListRef = useRef<HTMLDivElement | null>(null);
   const settingsSaveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
@@ -303,8 +308,12 @@ export function RealtimeWorkspace({
 
   useEffect(() => {
     echoGuardModeRef.current = echoGuardMode;
-    window.localStorage.setItem("opentts-realtime-echo-guard", echoGuardMode);
+    window.localStorage.setItem("opentts-realtime-bargein-mode", echoGuardMode);
   }, [echoGuardMode]);
+
+  useEffect(() => {
+    window.localStorage.setItem("opentts-realtime-prosody-continuation", prosodyContinuation ? "true" : "false");
+  }, [prosodyContinuation]);
 
   useEffect(() => {
     window.localStorage.setItem("opentts-realtime-vox-steps", String(voxcpmSteps));
@@ -331,6 +340,15 @@ export function RealtimeWorkspace({
     return () => window.clearInterval(timer);
   }, [runtimeState]);
 
+  const sendPlaybackState = useCallback((playing: boolean) => {
+    if (lastSentPlayingRef.current === playing) return;
+    lastSentPlayingRef.current = playing;
+    const socket = socketRef.current;
+    if (socket?.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: "playback.state", playing }));
+    }
+  }, []);
+
   useEffect(() => {
     if (!assistantSpeaking) return;
     let quietCount = 0;
@@ -342,11 +360,14 @@ export function RealtimeWorkspace({
       }
       quietCount += 1;
       if (quietCount >= 3) {
+        assistantSpeakingRef.current = false;
         setAssistantSpeaking(false);
+        setAssistantDucked(false);
+        sendPlaybackState(false);
       }
     }, 110);
     return () => window.clearInterval(timer);
-  }, [assistantSpeaking]);
+  }, [assistantSpeaking, sendPlaybackState]);
 
   useEffect(() => {
     if (activeDrawer === "none") return;
@@ -535,8 +556,10 @@ export function RealtimeWorkspace({
   const stopPlayback = useCallback((): number => {
     assistantSpeakingRef.current = false;
     setAssistantSpeaking(false);
+    setAssistantDucked(false);
+    sendPlaybackState(false);
     return playerRef.current?.stop() ?? 0;
-  }, []);
+  }, [sendPlaybackState]);
 
   const sessionPayload = useCallback(() => ({
     type: "session.configure",
@@ -554,8 +577,9 @@ export function RealtimeWorkspace({
     asr_language: "auto",
     smart_turn_enabled: micMode !== "ptt",
     silence_ms: micMode === "ptt" ? 2000 : 550,
-    vad_threshold: vadThreshold
-  }), [llmApiKey, llmBaseUrl, llmModel, micMode, preferredEngine, systemPrompt, ttsBackend, ttsEnabled, vadThreshold, voiceId, voxcpmSteps]);
+    vad_threshold: vadThreshold,
+    prosody_continuation: prosodyContinuation
+  }), [llmApiKey, llmBaseUrl, llmModel, micMode, preferredEngine, prosodyContinuation, systemPrompt, ttsBackend, ttsEnabled, vadThreshold, voiceId, voxcpmSteps]);
 
   const configureOpenSession = useCallback(() => {
     const socket = socketRef.current;
@@ -582,11 +606,13 @@ export function RealtimeWorkspace({
     if (socket && socket.readyState < WebSocket.CLOSING) {
       socket.close();
     }
+    lastSentPlayingRef.current = false;
     setConnectionState("offline");
     setVadSpeaking(false);
     setPartialTranscript("");
     setSending(false);
     setAssistantSpeaking(false);
+    setAssistantDucked(false);
   }, [clearHeartbeat]);
 
   const connect = useCallback(async (): Promise<boolean> => {
@@ -631,6 +657,7 @@ export function RealtimeWorkspace({
       socket.binaryType = "arraybuffer";
       socketRef.current = socket;
       socket.onopen = () => {
+        lastSentPlayingRef.current = false;
         socket.send(JSON.stringify(sessionPayload()));
         clearHeartbeat();
         heartbeatTimerRef.current = window.setInterval(() => {
@@ -708,9 +735,21 @@ export function RealtimeWorkspace({
           if (text) appendMessage({ id: `user-${Date.now()}`, role: "user", text });
           return;
         }
+        if (type === "barge_in.duck") {
+          const targetGain = typeof payload.target_gain === "number" ? payload.target_gain : 0.14;
+          playerRef.current?.duck(targetGain);
+          setAssistantDucked(true);
+          return;
+        }
+        if (type === "barge_in.unduck") {
+          playerRef.current?.unduck();
+          setAssistantDucked(false);
+          return;
+        }
         if (type === "assistant.started") {
           const turnId = String(payload.turn_id || crypto.randomUUID());
           playerRef.current?.beginTurn();
+          setAssistantDucked(false);
           sendingRef.current = true;
           setSending(true);
           appendMessage({ id: turnId, role: "assistant", text: "", pending: true });
@@ -729,8 +768,10 @@ export function RealtimeWorkspace({
           playerRef.current?.beginSegment(String(payload.audio_id || crypto.randomUUID()));
           (socket as WebSocket & { __openTtsSampleRate?: number }).__openTtsSampleRate = sampleRate;
           setPlaybackError(null);
+          setAssistantDucked(false);
           assistantSpeakingRef.current = true;
           setAssistantSpeaking(true);
+          sendPlaybackState(true);
           return;
         }
         if (type === "assistant.audio.completed") {
@@ -768,6 +809,8 @@ export function RealtimeWorkspace({
           if (Boolean(payload.interrupted)) {
             assistantSpeakingRef.current = false;
             setAssistantSpeaking(false);
+            setAssistantDucked(false);
+            sendPlaybackState(false);
           }
           return;
         }
@@ -796,11 +839,13 @@ export function RealtimeWorkspace({
       socket.onclose = () => {
         clearHeartbeat();
         if (socketRef.current === socket) socketRef.current = null;
+        lastSentPlayingRef.current = false;
         setMicrophoneActive(false);
         setVadSpeaking(false);
         setPartialTranscript("");
         setSending(false);
         setAssistantSpeaking(false);
+        setAssistantDucked(false);
         setConnectionState((state) => (state === "error" ? "error" : "offline"));
         settle(false);
       };
@@ -816,6 +861,7 @@ export function RealtimeWorkspace({
     llmModel,
     runtimeMessage,
     runtimeState,
+    sendPlaybackState,
     sessionPayload,
     stopPlayback,
     ttsEnabled
@@ -851,7 +897,9 @@ export function RealtimeWorkspace({
     micOpeningRef.current = true;
     try {
       await stopMicrophone();
-      void activatePlayback().catch(() => {
+      // Ensure the WebRTC loopback <audio> render sink is active BEFORE getUserMedia
+      // so Chromium's AEC3 reference pipeline binds cleanly to the microphone stream.
+      await activatePlayback().catch(() => {
         setPlaybackError("无法激活系统音频输出；请检查应用音量和默认播放设备。");
       });
       const connected = await connect();
@@ -865,7 +913,8 @@ export function RealtimeWorkspace({
         channelCount: 1,
         echoCancellation: true,
         noiseSuppression: true,
-        autoGainControl: true,
+        // Disable AGC so residual speaker echo is not boosted up to human-speech volume.
+        autoGainControl: false,
         ...(wantedId ? { deviceId: { ideal: wantedId } } : {})
       };
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -1252,7 +1301,8 @@ export function RealtimeWorkspace({
     if (pttHolding) return "正在聆听 · 松开即发送";
     if (vadSpeaking) return "正在聆听…";
     if (assistantSpeaking) {
-      return echoGuardMode === "full_duplex" ? "正在回复 · 开口可打断" : "正在回复 · 点击光球可打断";
+      if (assistantDucked) return "正在让出话筒…";
+      return echoGuardMode === "smart_duck" ? "正在回复 · 开口压音可打断" : "正在回复 · 点击光球可打断";
     }
     if (sending) return "正在思考…";
     if (microphoneActive) {
@@ -1260,6 +1310,7 @@ export function RealtimeWorkspace({
     }
     return "点击光球开始对话";
   }, [
+    assistantDucked,
     assistantSpeaking,
     connectionState,
     echoGuardMode,
@@ -1481,9 +1532,9 @@ export function RealtimeWorkspace({
                   {microphoneActive
                     ? (micMode === "ptt"
                       ? "按住空格键或光球说话，松开 0 延迟识别"
-                      : echoGuardMode === "full_duplex"
-                        ? "耳机全双工 · 回答时开口可随时软打断"
-                        : "外放防回声已开启 · 回答完毕自动继续聆听，点击光球可随时打断")
+                      : echoGuardMode === "smart_duck"
+                        ? "智能压音插言已开启 · AI 说话时直接开口会自动压低音量并接管"
+                        : "外放强防回声已开启 · 回答完毕自动继续聆听，点击光球可随时打断")
                     : "点击中央光球或下方麦克风即可开始自然语音对话"}
                 </p>
               )}
@@ -1523,7 +1574,7 @@ export function RealtimeWorkspace({
               {micMode === "vad" && (
                 <>
                   <span className="siriMetaDot">·</span>
-                  <span>{echoGuardMode === "full_duplex" ? "耳机全双工" : "外放防回声"}</span>
+                  <span>{echoGuardMode === "smart_duck" ? "智能压音插言" : "外放强防回声"}</span>
                 </>
               )}
               {aecActive && (
@@ -1851,6 +1902,17 @@ export function RealtimeWorkspace({
               <input type="checkbox" checked={ttsEnabled} onChange={(event) => setTtsEnabled(event.target.checked)} />
               <span><Volume2 size={15} /> 开启实时流式语音回复</span>
             </label>
+
+            {effectiveEngine === "breeze_tts2" && ttsEnabled && (
+              <label className="realtimeSwitch" title="利用 Breeze 原生 TATA 声学上下文续接上一句的音色、语速与情绪起伏">
+                <input
+                  type="checkbox"
+                  checked={prosodyContinuation}
+                  onChange={(event) => setProsodyContinuation(event.target.checked)}
+                />
+                <span><Sparkles size={15} /> 跨句声学续接（音色/语气连贯）</span>
+              </label>
+            )}
           </div>
 
           <div className="siriSettingsGroup">
@@ -1918,23 +1980,23 @@ export function RealtimeWorkspace({
                   <div className="realtimeSegmented" role="radiogroup" aria-label="防回声与打断策略">
                     <button
                       type="button"
-                      className={echoGuardMode === "half_duplex" ? "active" : ""}
-                      onClick={() => setEchoGuardMode("half_duplex")}
+                      className={echoGuardMode === "smart_duck" ? "active" : ""}
+                      onClick={() => setEchoGuardMode("smart_duck")}
                     >
-                      外放防回声（推荐）
+                      智能压音插言（推荐）
                     </button>
                     <button
                       type="button"
-                      className={echoGuardMode === "full_duplex" ? "active" : ""}
-                      onClick={() => setEchoGuardMode("full_duplex")}
+                      className={echoGuardMode === "half_duplex" ? "active" : ""}
+                      onClick={() => setEchoGuardMode("half_duplex")}
                     >
-                      开口打断（戴耳机）
+                      外放强防回声（禁插言）
                     </button>
                   </div>
                   <small>
-                    {echoGuardMode === "half_duplex"
-                      ? "AI 回答期间自动暂停送麦并在播完留 0.4s 余韵缓冲，彻底杜绝外放/远程桌面自听回声反复横跳；点击光球或红钮可随时打断。"
-                      : "允许回答时直接开口软打断，仅建议佩戴耳机时使用（外放容易触发回声循环）。"}
+                    {echoGuardMode === "smart_duck"
+                      ? "检测到说话先压低 AI 音量约 17 dB 验证是否回声：若是回声则平滑恢复不断字，确认真人插言则立刻切停并接管（已修复 AEC3 与关闭 AGC）。"
+                      : "高延迟外放或远程桌面兜底方案：AI 回答期间暂停送麦并留 0.4s 缓冲，点击光球或红钮可随时打断。"}
                   </small>
                 </div>
 
