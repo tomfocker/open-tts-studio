@@ -58,6 +58,7 @@ import { CSSProperties, ChangeEvent, KeyboardEvent as ReactKeyboardEvent, MouseE
 import { flushSync } from "react-dom";
 
 import { ConfirmationDialog, type ConfirmationRequest } from "./ConfirmationDialog";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 
 import {
   activateVoiceReference,
@@ -765,9 +766,7 @@ export function App() {
                     ? "voice-save"
                     : monitorPanelOpen
                       ? "monitor"
-                      : activeWorkspace === "transcription" || activeWorkspace === "sampler" || activeWorkspace === "enhancement" || activeWorkspace === "separation"
-                        ? "workspace"
-                        : null;
+                      : null;
 
   const localModels = useMemo(
     () => models.filter(isLocalSynthesisModel),
@@ -6385,7 +6384,7 @@ export function App() {
   }, [topmostModalKey]);
 
   useEffect(() => {
-    if (!topmostModalKey && !drawMenuOpen && !vocalMenuOpen && !voiceImportMenuOpen && !avatarPickerOpen && activeWorkspace === "creation") {
+    if (!topmostModalKey && !drawMenuOpen && !vocalMenuOpen && !voiceImportMenuOpen && !avatarPickerOpen) {
       return undefined;
     }
 
@@ -6438,13 +6437,10 @@ export function App() {
             case "voice-save":
               closeVoiceLibrarySaveDialog();
               break;
-          case "monitor":
-            setMonitorPanelOpen(false);
-            break;
+            case "monitor":
+              setMonitorPanelOpen(false);
+              break;
             default:
-              if (activeWorkspace !== "creation") {
-                selectWorkspace("creation");
-              }
               break;
           }
         }
@@ -6732,12 +6728,40 @@ export function App() {
       (project) => project.status === "queued" || project.status === "running" || project.status === "cancelling"
     );
     void window.desktopSystem?.setKeepAwake(hasActiveBatch, "batch-tts");
+    void window.desktopSystem?.setActiveTasks?.("batch-tts", hasActiveBatch, "批量配音任务");
     return () => {
       if (hasActiveBatch) {
         void window.desktopSystem?.setKeepAwake(false, "batch-tts");
+        void window.desktopSystem?.setActiveTasks?.("batch-tts", false);
       }
     };
   }, [batchProjects]);
+
+  useEffect(() => {
+    const activeSingleSpeech = loading || Boolean(
+      activeSpeechJob && (activeSpeechJob.status === "queued" || activeSpeechJob.status === "running")
+    );
+    void window.desktopSystem?.setActiveTasks?.("single-tts", activeSingleSpeech, "语音合成");
+    return () => {
+      if (activeSingleSpeech) {
+        void window.desktopSystem?.setActiveTasks?.("single-tts", false);
+      }
+    };
+  }, [activeSpeechJob, loading]);
+
+  useEffect(() => {
+    const onStatusChanged = window.desktopBackend?.onStatusChanged;
+    if (!onStatusChanged) {
+      return undefined;
+    }
+    return onStatusChanged((payload) => {
+      if (payload.ready) {
+        setBackendError((current) => (current && current.includes("本地后端") ? null : current));
+      } else if (payload.error) {
+        setBackendError(payload.error);
+      }
+    });
+  }, []);
 
   useEffect(() => {
     if (activeWorkspace !== "batch") {
@@ -7690,6 +7714,58 @@ export function App() {
         </div>
       </header>
 
+      {backendError && window.desktopBackend && (
+        <div
+          role="alert"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+            padding: "8px 16px",
+            fontSize: "13px",
+            background: "rgba(220, 38, 38, 0.12)",
+            borderBottom: "1px solid rgba(220, 38, 38, 0.28)",
+            color: "var(--text, inherit)"
+          }}
+        >
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+            <AlertCircle size={15} />
+            <span>{backendError}</span>
+          </span>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
+            {window.desktopBackend.restart && (
+              <button
+                type="button"
+                className="secondary compact"
+                onClick={async () => {
+                  setBackendError("正在手动重启本地后端…");
+                  const res = await window.desktopBackend?.restart?.();
+                  if (res?.ready) {
+                    setBackendError(null);
+                    void loadModels();
+                    void loadVoices();
+                  } else {
+                    setBackendError(res?.message || "重启本地后端失败，请打开日志目录排查。");
+                  }
+                }}
+              >
+                <RefreshCw size={13} /> 一键重启后端
+              </button>
+            )}
+            {window.desktopSystem?.openLogsDir && (
+              <button
+                type="button"
+                className="secondary compact"
+                onClick={() => void window.desktopSystem?.openLogsDir?.()}
+              >
+                <FolderOpen size={13} /> 打开日志目录
+              </button>
+            )}
+          </span>
+        </div>
+      )}
+
       <section className={activeWorkspace === "creation" ? "workbench" : "workbench workspaceWorkbench"}>
         <aside className={activeWorkspace === "creation" ? "leftRail leftRailTabbed" : "leftRail leftRailTabbed workspaceRailHidden"}>
           <section className="softPanel voicePanel leftRailVoicePane">
@@ -8398,6 +8474,26 @@ export function App() {
                               : "音频分轨工作台"
               }
             >
+              <ErrorBoundary
+                resetKey={activeWorkspace}
+                scopeLabel={
+                  activeWorkspace === "doubao"
+                    ? "云端 TTS 工作台"
+                    : activeWorkspace === "batch"
+                      ? "批量配音工作台"
+                      : activeWorkspace === "realtime"
+                        ? "实时对话工作台"
+                        : activeWorkspace === "transcription"
+                          ? "音视频转写工作台"
+                          : activeWorkspace === "sampler"
+                            ? "媒体采样工作台"
+                            : activeWorkspace === "enhancement"
+                              ? "语音增强工作台"
+                              : activeWorkspace === "assets"
+                                ? "成果中心"
+                                : "音频分轨工作台"
+                }
+              >
               {activeWorkspace === "doubao" ? (
                 <DoubaoWorkspace
                   key={`doubao-${doubaoInitialTab}`}
@@ -8588,6 +8684,7 @@ export function App() {
                   onOpenToolSettings={() => openSettings("tools")}
                 />
               )}
+              </ErrorBoundary>
             </section>
           )}
         </section>

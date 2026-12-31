@@ -10,7 +10,7 @@ from fastapi import APIRouter, Body, HTTPException, Query
 from fastapi.responses import JSONResponse
 
 from tts_api.config import get_app_version, get_settings, save_user_settings
-from tts_api.doubao_cookies import DoubaoCookiePool
+from tts_api.doubao_cookies import DoubaoCookiePool, get_doubao_cookie_pool
 from tts_api.doubao_legacy_config import DoubaoDeviceIdStore, DoubaoLegacyConfig
 from tts_api.routes.legado import reset_legado_services
 
@@ -64,7 +64,7 @@ def _device_store() -> DoubaoDeviceIdStore:
 
 @router.get("/console/cookies")
 def console_cookies() -> dict:
-    pool = DoubaoCookiePool(get_settings().doubao_cookie_file)
+    pool = get_doubao_cookie_pool(get_settings().doubao_cookie_file)
     records = pool.list()
     stats = pool.stats()
     return _success(
@@ -81,7 +81,7 @@ def console_cookies() -> dict:
                 {
                     "id": record["id"],
                     "name": record["name"],
-                    "valid": bool(record.get("health", {}).get("isHealthy")),
+                    "valid": bool(record.get("status", {}).get("isValid")),
                     "isActive": bool(record.get("status", {}).get("isActive")),
                 }
                 for record in records

@@ -107,18 +107,40 @@ def inspect_voice_quality(
 def _estimate_silence_ratio(raw: bytes, sample_width: int, sample_rate: int, channels: int) -> float | None:
     if not raw or sample_rate <= 0 or channels <= 0 or sample_width not in {1, 2, 3, 4}:
         return None
+    import numpy as np
+
     frame_width = sample_width * channels
-    window_frames = max(1, sample_rate // 10)
-    window_bytes = window_frames * frame_width
-    loudness_values = [
-        _mean_absolute_amplitude(raw[offset : offset + window_bytes], sample_width)
-        for offset in range(0, len(raw), window_bytes)
-        if raw[offset : offset + window_bytes]
-    ]
-    if not loudness_values:
+    usable = len(raw) - (len(raw) % frame_width)
+    if usable <= 0:
         return None
-    threshold = max(80, int(max(loudness_values) * 0.025))
-    return sum(value <= threshold for value in loudness_values) / len(loudness_values)
+    buf = raw[:usable]
+    if sample_width == 1:
+        samples = (np.frombuffer(buf, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
+    elif sample_width == 2:
+        samples = np.frombuffer(buf, dtype="<i2").astype(np.float32) / 32768.0
+    elif sample_width == 4:
+        samples = np.frombuffer(buf, dtype="<i4").astype(np.float32) / 2147483648.0
+    else:
+        raw_u8 = np.frombuffer(buf, dtype=np.uint8).reshape(-1, 3).astype(np.int32)
+        signed = raw_u8[:, 0] | (raw_u8[:, 1] << 8) | (raw_u8[:, 2] << 16)
+        signed = np.where(signed >= 0x800000, signed - 0x1000000, signed)
+        samples = signed.astype(np.float32) / 8388608.0
+
+    abs_samples = np.abs(samples)
+    window_samples = max(1, (sample_rate // 10) * channels)
+    full_windows = abs_samples.size // window_samples
+    loudness: list[float] = []
+    if full_windows > 0:
+        reshaped = abs_samples[: full_windows * window_samples].reshape(full_windows, window_samples)
+        loudness.extend(float(v) for v in reshaped.mean(axis=1))
+    rem = abs_samples[full_windows * window_samples :]
+    if rem.size:
+        loudness.append(float(rem.mean()))
+    if not loudness:
+        return None
+    # Equivalent to 80 / 32768 (~0.00244) normalized across all bit depths.
+    threshold = max(80.0 / 32768.0, max(loudness) * 0.025)
+    return sum(value <= threshold for value in loudness) / len(loudness)
 
 
 def _mean_absolute_amplitude(raw: bytes, sample_width: int) -> float:

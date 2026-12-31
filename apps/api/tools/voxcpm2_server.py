@@ -20,6 +20,7 @@ from pathlib import Path
 import re
 import tempfile
 import threading
+import time
 import traceback
 from typing import Iterator
 from uuid import uuid4
@@ -845,6 +846,27 @@ def create_server_app(runtime: _ManagedVoxCpm2Runtime) -> FastAPI:
         parsed_normalize = _parse_bool(normalize, True)
         parsed_denoise = _parse_bool(denoise, False)
 
+        def _put_cancellable(item: tuple[str, object], *, max_wait_s: float = 30.0) -> bool:
+            deadline = time.monotonic() + max_wait_s
+            while not cancel_event.is_set():
+                async def _try_put() -> bool:
+                    try:
+                        queue.put_nowait(item)
+                        return True
+                    except asyncio.QueueFull:
+                        return False
+
+                try:
+                    placed = asyncio.run_coroutine_threadsafe(_try_put(), loop).result(timeout=1.0)
+                except Exception:
+                    return False
+                if placed:
+                    return True
+                if time.monotonic() >= deadline:
+                    return False
+                cancel_event.wait(0.02)
+            return False
+
         def _producer() -> None:
             try:
                 for pcm in runtime.stream_pcm16(
@@ -861,18 +883,15 @@ def create_server_app(runtime: _ManagedVoxCpm2Runtime) -> FastAPI:
                 ):
                     if cancel_event.is_set():
                         break
-                    asyncio.run_coroutine_threadsafe(queue.put(("chunk", pcm)), loop).result(timeout=30.0)
+                    if not _put_cancellable(("chunk", pcm), max_wait_s=30.0):
+                        cancel_event.set()
+                        break
             except Exception as exc:
                 if not cancel_event.is_set():
-                    try:
-                        asyncio.run_coroutine_threadsafe(queue.put(("error", exc)), loop).result(timeout=5.0)
-                    except Exception:
-                        pass
+                    _put_cancellable(("error", exc), max_wait_s=5.0)
             finally:
-                try:
-                    asyncio.run_coroutine_threadsafe(queue.put(("done", None)), loop).result(timeout=5.0)
-                except Exception:
-                    pass
+                if not cancel_event.is_set():
+                    _put_cancellable(("done", None), max_wait_s=2.0)
 
         producer_future = loop.run_in_executor(runtime._gpu_executor, _producer)
 
@@ -896,6 +915,11 @@ def create_server_app(runtime: _ManagedVoxCpm2Runtime) -> FastAPI:
                         break
             finally:
                 cancel_event.set()
+                while True:
+                    try:
+                        queue.get_nowait()
+                    except asyncio.QueueEmpty:
+                        break
                 try:
                     await producer_future
                 except Exception:

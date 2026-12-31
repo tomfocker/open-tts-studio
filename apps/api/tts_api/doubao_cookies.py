@@ -150,12 +150,19 @@ class DoubaoCookiePool:
         payload["metadata"]["lastUpdated"] = _utc_now()
         for cookie in payload["cookies"]:
             cookie["value"] = self.codec.protect(cookie["value"])
-        temporary_path = self.path.with_suffix(self.path.suffix + ".tmp")
-        temporary_path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
-        temporary_path.replace(self.path)
+        temporary_path = self.path.with_name(f"{self.path.name}.{uuid4().hex}.tmp")
+        try:
+            temporary_path.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            os.replace(temporary_path, self.path)
+        finally:
+            if temporary_path.exists():
+                try:
+                    temporary_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
         if os.name != "nt":
             self.path.chmod(0o600)
 
@@ -428,3 +435,23 @@ class DoubaoCookiePool:
         self._set_active(selected)
         self._data["metadata"]["totalRotations"] += 1
         return selected
+
+
+_cookie_pools_lock = threading.RLock()
+_cookie_pools: dict[str, DoubaoCookiePool] = {}
+
+
+def get_doubao_cookie_pool(path: Path, *, codec: CookieSecretCodec | None = None) -> DoubaoCookiePool:
+    """Return a process-wide singleton DoubaoCookiePool per resolved file path."""
+    resolved = str(Path(path).resolve())
+    with _cookie_pools_lock:
+        pool = _cookie_pools.get(resolved)
+        if pool is None:
+            pool = DoubaoCookiePool(Path(path), codec=codec)
+            _cookie_pools[resolved] = pool
+        return pool
+
+
+def reset_doubao_cookie_pools() -> None:
+    with _cookie_pools_lock:
+        _cookie_pools.clear()

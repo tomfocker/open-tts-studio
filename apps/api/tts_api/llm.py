@@ -255,8 +255,19 @@ def test_chat_connection(
     }
 
 
+def strip_thinking_tags(content: str) -> str:
+    """Remove <think>/<thought> reasoning blocks emitted by reasoning models."""
+    if not content:
+        return ""
+    from tts_api.realtime_text_segmenter import ThinkingTagStripper
+
+    stripper = ThinkingTagStripper()
+    return (stripper.feed(content) + stripper.flush()).strip()
+
+
 def parse_json_content(content: str) -> dict[str, Any] | None:
-    candidate = content.strip()
+    stripped = strip_thinking_tags(content) or content
+    candidate = stripped.strip()
     if candidate.startswith("```"):
         candidate = candidate.split("\n", 1)[1] if "\n" in candidate else candidate
         candidate = candidate.rsplit("```", 1)[0].strip()

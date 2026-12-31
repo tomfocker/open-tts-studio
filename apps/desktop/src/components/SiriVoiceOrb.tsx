@@ -215,11 +215,18 @@ export function SiriVoiceOrb({
   const progressRef = useRef<number>(progress);
   const pausedRef = useRef<boolean>(paused);
   const readAudioRef = useRef(readAudio);
+  const resumeLoopRef = useRef<(() => void) | null>(null);
 
   modeRef.current = mode;
   progressRef.current = progress;
   pausedRef.current = paused;
   readAudioRef.current = readAudio;
+
+  useEffect(() => {
+    if (!paused) {
+      resumeLoopRef.current?.();
+    }
+  }, [paused]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -556,20 +563,16 @@ export function SiriVoiceOrb({
     };
 
     // Draw initial frame immediately so paused/drawer states never render blank.
+    resumeLoopRef.current = startLoop;
     drawFrame(performance.now(), true);
     if (!pausedRef.current && !isHidden) {
       startLoop();
     }
 
     document.addEventListener("visibilitychange", onVisibility);
-    const resumeCheck = window.setInterval(() => {
-      if (!pausedRef.current && !isHidden && rafId === 0) {
-        startLoop();
-      }
-    }, 180);
 
     return () => {
-      window.clearInterval(resumeCheck);
+      resumeLoopRef.current = null;
       document.removeEventListener("visibilitychange", onVisibility);
       if (rafId !== 0) {
         window.cancelAnimationFrame(rafId);

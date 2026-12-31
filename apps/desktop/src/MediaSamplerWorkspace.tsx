@@ -1034,11 +1034,15 @@ export function MediaSamplerWorkspace({ onClose, onOpenToolSettings, existingVoi
 
   useEffect(() => {
     const hasRunningJob = jobs.some((job) => job.status === "queued" || job.status === "running");
+    if (!hasRunningJob) {
+      return undefined;
+    }
     const timer = window.setInterval(() => {
-      void refresh(hasRunningJob || Boolean(selectedJobId)).catch(() => undefined);
-    }, hasRunningJob ? 2000 : 6000);
+      if (document.hidden) return;
+      void refresh(true).catch(() => undefined);
+    }, 2000);
     return () => window.clearInterval(timer);
-  }, [jobs, selectedJobId]);
+  }, [jobs]);
 
   useEffect(() => {
     setSelected((currentSelected) => (currentSelected && history.some((entry) => entry.id === currentSelected.id && entry.exists) ? currentSelected : null));
@@ -1074,9 +1078,6 @@ export function MediaSamplerWorkspace({ onClose, onOpenToolSettings, existingVoi
             </button>
             <button type="button" onClick={() => setDownloaderOpen((open) => !open)}>
               <Sparkles size={16} />从 B 站下载
-            </button>
-            <button className="icon" type="button" aria-label="关闭媒体取样" onClick={onClose}>
-              <X size={18} />
             </button>
           </div>
         </header>

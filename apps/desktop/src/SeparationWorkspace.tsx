@@ -10,8 +10,7 @@ import {
   Square,
   Upload,
   Volume2,
-  Waves,
-  X
+  Waves
 } from "lucide-react";
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 
@@ -134,14 +133,26 @@ export function SeparationWorkspace({ onClose, onOpenToolSettings }: SeparationW
   useEffect(() => {
     void refreshJobs();
     refreshReadiness();
-    const timer = window.setInterval(() => void refreshJobs(true), 1600);
     const onToolsChanged = () => refreshReadiness();
     window.addEventListener("opentts:tools-changed", onToolsChanged);
     return () => {
-      window.clearInterval(timer);
       window.removeEventListener("opentts:tools-changed", onToolsChanged);
     };
   }, []);
+
+  const hasActiveJobs = useMemo(
+    () => jobs.some((job) => job.status === "queued" || job.status === "running"),
+    [jobs]
+  );
+
+  useEffect(() => {
+    if (!hasActiveJobs) return undefined;
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      void refreshJobs(true);
+    }, 1600);
+    return () => window.clearInterval(timer);
+  }, [hasActiveJobs]);
 
   const selectMedia = () => {
     setError(null);
@@ -233,9 +244,9 @@ export function SeparationWorkspace({ onClose, onOpenToolSettings }: SeparationW
     setError(null);
     try {
       updateJob(await retryAudioSeparationJob(selectedJob.id));
-      setMessage("音频分轨任务已重新加入本地队列。 ");
+      setMessage("音频分轨任务已重新加入本地队列。");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "重试音频分轨任务失败。 ");
+      setError(reason instanceof Error ? reason.message : "重试音频分轨任务失败。");
     } finally {
       setPendingAction(null);
     }
@@ -243,23 +254,22 @@ export function SeparationWorkspace({ onClose, onOpenToolSettings }: SeparationW
 
   const revealOutput = async (filePath: string) => {
     if (!window.desktopFiles?.revealInFolder) {
-      setError("请在桌面软件中定位生成文件。 ");
+      setError("请在桌面软件中定位生成文件。");
       return;
     }
     setError(null);
     try {
       await window.desktopFiles.revealInFolder(filePath);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "无法定位生成文件。 ");
+      setError(reason instanceof Error ? reason.message : "无法定位生成文件。");
     }
   };
 
   return (
-    <div className="enhancementOverlay" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <div className="enhancementOverlay" role="presentation">
       <section className="enhancementWorkspace" role="region" aria-label="人声伴奏分轨">
         <header className="enhancementHeader">
           <div className="enhancementHeading"><span className="enhancementHeadingIcon"><Waves size={20} /></span><span><strong>人声伴奏分轨</strong><small>本地 MDX / MDXC 分轨，不修改原文件</small></span></div>
-          <button className="enhancementIconButton" type="button" aria-label="关闭" onClick={onClose}><X size={18} /></button>
         </header>
 
         <div className="enhancementBody">

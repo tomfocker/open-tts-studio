@@ -210,19 +210,21 @@ class IndexTts2WorkerClient:
 
         self._stdout_queue = queue.Queue()
         self._open_process_log()
+        popen_kwargs: dict = {
+            "stdin": subprocess.PIPE,
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.STDOUT,
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+            "cwd": str(self.source_dir),
+            "env": self.build_environment(),
+            "bufsize": 1,
+        }
+        if self.popen is subprocess.Popen and os.name == "nt":
+            popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
-            self.process = self.popen(
-                self.build_command(),
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                cwd=str(self.source_dir),
-                env=self.build_environment(),
-                bufsize=1,
-            )
+            self.process = self.popen(self.build_command(), **popen_kwargs)
             self._start_reader_thread(self.process.stdout)
             message = self._read_message(timeout_seconds=self.ready_timeout_seconds)
         except Exception:
@@ -483,8 +485,8 @@ def get_indextts2_worker_status(settings: Settings) -> dict:
 
 
 def shutdown_indextts2_workers() -> None:
-    for client in _worker_clients.values():
-        client.shutdown()
+    for client in list(_worker_clients.values()):
+        client.shutdown(force=True)
     _worker_clients.clear()
 
 

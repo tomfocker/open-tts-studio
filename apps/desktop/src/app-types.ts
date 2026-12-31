@@ -62,9 +62,15 @@ declare global {
     };
     desktopBackend?: {
       ensureOnline: () => Promise<{ ready: boolean; status: string; message?: string | null }>;
+      restart?: () => Promise<{ ready: boolean; status: string; message?: string | null }>;
+      onStatusChanged?: (
+        listener: (payload: { ready: boolean; status: string; error?: string | null; retries?: number }) => void
+      ) => () => void;
     };
     desktopSystem?: {
       setKeepAwake: (active: boolean, reason?: string) => Promise<{ active: boolean; reasons: string[] }>;
+      setActiveTasks?: (reason: string, active: boolean, label?: string) => Promise<{ hasActive: boolean; reasons: string[]; labels: string[] }>;
+      openLogsDir?: () => Promise<string>;
     };
     desktopStorage?: {
       getInfo: () => Promise<DesktopStorageInfo>;

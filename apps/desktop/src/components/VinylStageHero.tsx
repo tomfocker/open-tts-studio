@@ -234,12 +234,20 @@ export function VinylStageHero({
       return;
     }
     const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const active = isPlaying || voiceSamplePlaying || loading;
+    // Cache theme accent colors once per theme change instead of calling getComputedStyle every frame.
+    const cs = getComputedStyle(document.documentElement);
+    const ac = cs.getPropertyValue("--accent").trim() || "#3d82d6";
+    const ac2 = cs.getPropertyValue("--accent-2").trim() || "#35b4d9";
+    const minFrameMs = active ? 33 : 84; // ~30fps when active, ~12fps gentle idle breathing to spare GPU for CUDA TTS
     let frameId = 0;
+    let lastDrawTs = 0;
+    let isHidden = document.hidden;
 
-    const drawHorizon = (ts: number) => {
+    const renderRibbonFrame = (ts: number) => {
       const rect = canvas.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
-        const dpr = window.devicePixelRatio || 1;
+        const dpr = Math.min(1.5, window.devicePixelRatio || 1);
         const cw = Math.round(rect.width * dpr);
         const ch = Math.round(rect.height * dpr);
         if (canvas.width !== cw || canvas.height !== ch) {
@@ -250,12 +258,7 @@ export function VinylStageHero({
         if (ctx) {
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
           ctx.clearRect(0, 0, rect.width, rect.height);
-          const cs = getComputedStyle(document.documentElement);
-          const ac = cs.getPropertyValue("--accent").trim() || "#3d82d6";
-          const ac2 = cs.getPropertyValue("--accent-2").trim() || "#35b4d9";
-
           const t = reducedMotion ? 0.4 : ts * 0.001;
-          const active = isPlaying || voiceSamplePlaying || loading;
           const midY = rect.height * 0.56;
 
           const drawRibbon = (freq: number, speed: number, amp: number, alpha: number, width: number, phase: number) => {
@@ -287,13 +290,44 @@ export function VinylStageHero({
           ctx.globalAlpha = 1;
         }
       }
+    };
+
+    const drawHorizon = (ts: number) => {
+      if (isHidden) {
+        frameId = 0;
+        return;
+      }
+      if (lastDrawTs === 0 || ts - lastDrawTs >= minFrameMs) {
+        lastDrawTs = ts;
+        renderRibbonFrame(ts);
+      }
       if (!reducedMotion) {
         frameId = requestAnimationFrame(drawHorizon);
       }
     };
 
-    frameId = requestAnimationFrame(drawHorizon);
-    return () => cancelAnimationFrame(frameId);
+    const onVisibilityChange = () => {
+      isHidden = document.hidden;
+      if (isHidden && frameId !== 0) {
+        cancelAnimationFrame(frameId);
+        frameId = 0;
+      } else if (!isHidden && !reducedMotion && frameId === 0) {
+        lastDrawTs = 0;
+        frameId = requestAnimationFrame(drawHorizon);
+      }
+    };
+
+    renderRibbonFrame(performance.now());
+    if (!reducedMotion && !isHidden) {
+      frameId = requestAnimationFrame(drawHorizon);
+    }
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      if (frameId !== 0) {
+        cancelAnimationFrame(frameId);
+      }
+    };
   }, [accentTheme, isPlaying, loading, theme, voiceSamplePlaying]);
 
   const handleHoloMove = (event: MouseEvent<HTMLButtonElement>) => {

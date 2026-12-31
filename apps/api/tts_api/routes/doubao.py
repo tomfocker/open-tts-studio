@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from tts_api.adapters.doubao_web import DoubaoWebAdapter, resolve_doubao_voice_id
 from tts_api.config import get_settings
-from tts_api.doubao_cookies import DoubaoCookiePool
+from tts_api.doubao_cookies import DoubaoCookiePool, get_doubao_cookie_pool
 from tts_api.doubao_protocol import DOUBAO_TTS_WS_URL, DoubaoWebSocketClient
 from tts_api.doubao_qr_login import get_qr_login_manager
 from tts_api.schemas import SpeechRequest
@@ -67,7 +67,7 @@ class QrConfirmRequest(QrStatusRequest):
 
 
 def _pool() -> DoubaoCookiePool:
-    return DoubaoCookiePool(get_settings().doubao_cookie_file)
+    return get_doubao_cookie_pool(get_settings().doubao_cookie_file)
 
 
 def _success(data=None, message: str | None = None, **extra) -> dict:

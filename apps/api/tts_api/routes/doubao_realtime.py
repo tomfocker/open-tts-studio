@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from tts_api.adapters.doubao_web import DEFAULT_DOUBAO_VOICE, DoubaoWebAdapter
 from tts_api.jobs import get_job_store
 from tts_api.llm import DEFAULT_SYSTEM_PROMPT, chat_completion
+from tts_api.realtime_text_segmenter import ThinkingTagStripper, sanitize_for_speech
 from tts_api.schemas import SpeechRequest
 
 
@@ -81,12 +82,25 @@ def generate_doubao_realtime_turn(request: DoubaoRealtimeTurnRequest) -> dict:
             max_tokens=request.max_tokens,
             timeout_seconds=90,
         )
-        assistant_text = str(reply["content"]).strip()
+        raw_assistant_text = str(reply["content"]).strip()
+        stripper = ThinkingTagStripper()
+        cleaned_assistant_text = (stripper.feed(raw_assistant_text) + stripper.flush()).strip()
+        assistant_text = cleaned_assistant_text or raw_assistant_text
+        spoken_text = sanitize_for_speech(assistant_text) or assistant_text
+        # Update job input to the actual assistant speech text rather than the user's prompt
+        # so Asset Center and Task Center display what was actually synthesized.
+        with store._lock:
+            stored = store._load()
+            if job.id in stored:
+                stored[job.id] = stored[job.id].model_copy(
+                    update={"request": stored[job.id].request.model_copy(update={"input": assistant_text})}
+                )
+                store._save(stored)
         store.report_progress(job.id, "starting_adapter", 55, "LLM 回复已返回，正在交给豆包整段合成。")
         audio = DoubaoWebAdapter().synthesize(
             SpeechRequest(
                 model="doubao-web",
-                input=assistant_text,
+                input=spoken_text,
                 voice=request.voice_id,
                 speed=max(0.25, min(4.0, 1 + request.speech_rate / 50)),
                 pitch=request.pitch,

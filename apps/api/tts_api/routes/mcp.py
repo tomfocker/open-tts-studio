@@ -18,6 +18,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from tts_api.adapters.doubao_web import DoubaoWebAdapter, load_doubao_voice_catalog
 from tts_api.alignment import get_alignment_store
@@ -1042,7 +1043,7 @@ async def mcp_rpc(request: Request) -> Response:
             )
         responses = []
         for item in payload:
-            result, session_id = _dispatch_jsonrpc(item)
+            result, session_id = await run_in_threadpool(_dispatch_jsonrpc, item)
             if session_id:
                 headers["Mcp-Session-Id"] = session_id
             if result is not None:
@@ -1051,7 +1052,7 @@ async def mcp_rpc(request: Request) -> Response:
             return Response(status_code=202, headers=headers)
         return JSONResponse(content=responses, headers=headers)
 
-    result, session_id = _dispatch_jsonrpc(payload)
+    result, session_id = await run_in_threadpool(_dispatch_jsonrpc, payload)
     if session_id:
         headers["Mcp-Session-Id"] = session_id
     if result is None:

@@ -12,6 +12,7 @@ const {
   DEFAULT_WINDOWS_STORAGE_ROOT,
   chooseFrontendTarget,
   clearConfiguredStorageRoot,
+  createActiveTaskGuard,
   createBackendSupervisor,
   createDesktopPaths,
   createPowerSaveController,
@@ -28,6 +29,7 @@ const {
   resolveDesktopSettings,
   resolvePreferredStorageRoot,
   resolveFfmpegPath,
+  resolveWindowBackgroundColor,
   saveSettingsBackup,
   saveTranscriptionExport,
   saveVoicePackage,
@@ -73,9 +75,12 @@ let mainWindow;
 let backendProcess;
 let backendSupervisor;
 let windowStateSaveTimer;
+let lastKnownTheme = "light";
+let forceQuitting = false;
 const selectedPreviewAudioPaths = new Set();
 const localMediaRegistry = createLocalMediaRegistry();
 const powerSaveController = createPowerSaveController(powerSaveBlocker);
+const activeTaskGuard = createActiveTaskGuard();
 const backendToken = app.isPackaged ? randomUUID() : null;
 // Electron's development executable can resolve the workspace root package
 // instead of apps/desktop/package.json. Keep the updater and local API
@@ -198,7 +203,13 @@ function getBackendSupervisor() {
   backendSupervisor = createBackendSupervisor({
     healthUrl,
     isHealthy: () => isBackendHealthy(healthUrl, desktopSettings.backendToken),
-    spawnBackend: () => spawnBackendProcess(paths, desktopSettings)
+    spawnBackend: () => spawnBackendProcess(paths, desktopSettings),
+    onStatusChanged: (statusPayload) => {
+      if (!mainWindow || mainWindow.isDestroyed()) {
+        return;
+      }
+      mainWindow.webContents.send("backend:status-changed", statusPayload);
+    }
   });
   return backendSupervisor;
 }
@@ -225,7 +236,8 @@ function normalizeWindowState(value) {
   const state = {
     width: Math.round(width),
     height: Math.round(height),
-    isMaximized: value.isMaximized === true
+    isMaximized: value.isMaximized === true,
+    theme: value.theme === "dark" ? "dark" : "light"
   };
   const x = Number(value.x);
   const y = Number(value.y);
@@ -273,7 +285,8 @@ function getWindowState() {
     height: bounds.height,
     x: bounds.x,
     y: bounds.y,
-    isMaximized: mainWindow.isMaximized()
+    isMaximized: mainWindow.isMaximized(),
+    theme: lastKnownTheme
   };
 }
 
@@ -330,6 +343,9 @@ function broadcastWindowMaximizedState() {
 
 async function createWindow() {
   const restoredWindowState = await loadWindowState();
+  if (restoredWindowState?.theme === "dark" || restoredWindowState?.theme === "light") {
+    lastKnownTheme = restoredWindowState.theme;
+  }
   const initialWindowState = restoredWindowState && isWindowStateVisible(restoredWindowState)
     ? restoredWindowState
     : null;
@@ -355,10 +371,48 @@ async function createWindow() {
     show: false,
     title: "OpenTTS Studio",
     frame: false,
-    backgroundColor: "#dfe6ef",
+    backgroundColor: resolveWindowBackgroundColor(lastKnownTheme),
     webPreferences: {
       contextIsolation: true,
       preload: path.join(__dirname, "preload.cjs")
+    }
+  });
+
+  mainWindow.webContents.on("render-process-gone", async (_event, details) => {
+    if (!mainWindow || mainWindow.isDestroyed() || details?.reason === "clean-exit") {
+      return;
+    }
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: "error",
+      title: "界面进程异常退出",
+      message: "OpenTTS Studio 界面渲染进程意外中断。",
+      detail: `退出原因：${details?.reason || "unknown"}。点击“重新加载界面”可立即恢复，不会中断已保存的任务记录。`,
+      buttons: ["重新加载界面", "关闭软件"],
+      defaultId: 0,
+      cancelId: 1
+    });
+    if (response === 0 && mainWindow && !mainWindow.isDestroyed()) {
+      void loadFrontend(mainWindow, frontendTarget);
+    } else {
+      forceQuitting = true;
+      app.quit();
+    }
+  });
+
+  mainWindow.on("unresponsive", async () => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      return;
+    }
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: "warning",
+      title: "界面暂时无响应",
+      message: "OpenTTS Studio 界面暂时没有响应，是否重新加载界面？",
+      buttons: ["继续等待", "重新加载界面"],
+      defaultId: 0,
+      cancelId: 0
+    });
+    if (response === 1 && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.reload();
     }
   });
 
@@ -382,7 +436,28 @@ async function createWindow() {
     scheduleWindowStateSave();
     broadcastWindowMaximizedState();
   });
-  mainWindow.on("close", () => {
+  mainWindow.on("close", (event) => {
+    if (!forceQuitting && activeTaskGuard.hasActiveTasks()) {
+      event.preventDefault();
+      const { labels } = activeTaskGuard.getState();
+      const summary = labels.length > 0 ? labels.join("、") : "后台语音任务";
+      const choice = dialog.showMessageBoxSync(mainWindow, {
+        type: "warning",
+        title: "存在正在进行的任务",
+        message: `当前仍有任务在运行：${summary}`,
+        detail: "直接关闭软件将中止正在执行的推理或批量任务并释放本地后端。确定要现在退出吗？",
+        buttons: ["留在此处（推荐）", "强制退出"],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true
+      });
+      if (choice === 1) {
+        forceQuitting = true;
+        activeTaskGuard.clear();
+        mainWindow?.close();
+      }
+      return;
+    }
     if (windowStateSaveTimer) {
       clearTimeout(windowStateSaveTimer);
       windowStateSaveTimer = undefined;
@@ -393,7 +468,27 @@ async function createWindow() {
   await loadFrontend(mainWindow, frontendTarget);
 }
 
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  forceQuitting = true;
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      return;
+    }
+    if (mainWindow.isMinimized()) {
+      mainWindow.restore();
+    }
+    mainWindow.show();
+    mainWindow.focus();
+  });
+}
+
 app.whenReady().then(async () => {
+  if (!gotSingleInstanceLock) {
+    return;
+  }
   // v0.9 is a clean D: installation: it never follows or mutates data left
   // by an older AppData-based installation. Every managed file is read from
   // the single storage root selected above.
@@ -464,10 +559,12 @@ ipcMain.on("window:close", () => {
 ipcMain.handle("window:is-maximized", () => Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isMaximized()));
 
 ipcMain.on("window:set-theme", (_event, theme) => {
+  lastKnownTheme = theme === "dark" ? "dark" : "light";
+  scheduleWindowStateSave();
   if (!mainWindow || mainWindow.isDestroyed()) {
     return;
   }
-  mainWindow.setBackgroundColor(theme === "dark" ? "#0c1017" : "#dfe6ef");
+  mainWindow.setBackgroundColor(resolveWindowBackgroundColor(lastKnownTheme));
 });
 
 ipcMain.handle("file:open-path", (_event, targetPath) => openLocalPath(targetPath, shell));
@@ -795,6 +892,16 @@ ipcMain.handle("backend:ensure-online", async () => {
   };
 });
 
+ipcMain.handle("backend:restart", async () => {
+  const result = await getBackendSupervisor().restart();
+  backendProcess = result.process;
+  return {
+    ready: result.ready,
+    status: result.status,
+    message: result.error ?? null
+  };
+});
+
 ipcMain.handle("app-update:get-state", () => updateService.getState());
 
 ipcMain.handle("app-update:check", () => updateService.check());
@@ -969,6 +1076,15 @@ ipcMain.handle("system:set-keep-awake", (_event, active, reason = "batch-tts") =
   powerSaveController.setKeepAwake(Boolean(active), reason)
 ));
 
+ipcMain.handle("system:set-active-tasks", (_event, reason, active, label = "") => (
+  activeTaskGuard.setTaskState(reason, Boolean(active), label)
+));
+
+ipcMain.handle("system:open-logs-dir", async () => {
+  fsSync.mkdirSync(paths.logsDir, { recursive: true });
+  return openLocalPath(paths.logsDir, shell);
+});
+
 douyinBgmService.onStateChanged((state, extra = {}) => {
   if (!mainWindow || mainWindow.isDestroyed()) {
     return;
@@ -993,6 +1109,8 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", () => {
+  forceQuitting = true;
+  activeTaskGuard.clear();
   powerSaveController.dispose();
   douyinBgmService.dispose();
   if (backendSupervisor) {

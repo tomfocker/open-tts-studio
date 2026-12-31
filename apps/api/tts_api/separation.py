@@ -25,12 +25,22 @@ from pydantic import BaseModel, Field
 
 from tts_api.audio import create_output_path, probe_audio_metadata
 from tts_api.config import Settings, get_settings
-from tts_api.runtime_memory import local_gpu_generation_lock, release_conflicting_runtimes
+from tts_api.runtime_memory import is_realtime_runtime_reserved, local_gpu_generation_lock, release_conflicting_runtimes
 
 
 MAX_STORED_AUDIO_SEPARATION_JOBS = 200
 _INPUT_ID_RE = re.compile(r"^[a-f0-9]{32}$")
 _DRIVE_PATH_RE = re.compile(r"[A-Za-z]:[\\/][^\s]+")
+_SUBPROCESS_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+_FFMPEG_TIMEOUT_SECONDS = 300
+_WORKER_TIMEOUT_SECONDS = 1800
+
+
+def _communicate_with_timeout(process, timeout_seconds: int) -> tuple[str, str]:
+    try:
+        return process.communicate(timeout=timeout_seconds)
+    except TypeError:
+        return process.communicate()
 
 
 class AudioSeparationError(RuntimeError):
@@ -418,12 +428,19 @@ class AudioSeparationRunner:
             if duration_seconds <= 0:
                 raise AudioSeparationError("媒体音轨时长为零，无法进行人声与伴奏分离。")
             spec, model_file, model_config = _model_files(work.request.model, settings)
-            self.store.report_progress(job_id, "waiting_for_gpu", 20)
-            with local_gpu_generation_lock:
-                try:
-                    release_conflicting_runtimes("audio_separation", settings)
-                except RuntimeError as exc:
-                    raise AudioSeparationError(str(exc)) from exc
+            uses_gpu = str(settings.audio_separation_device).strip().lower() != "cpu"
+            if uses_gpu:
+                self.store.report_progress(job_id, "waiting_for_gpu", 20)
+                with local_gpu_generation_lock:
+                    if is_realtime_runtime_reserved():
+                        raise AudioSeparationError("实时语音模式正在独占显卡，请先结束实时模式后再执行 GPU 音频分轨。")
+                    try:
+                        release_conflicting_runtimes("audio_separation", settings)
+                    except RuntimeError as exc:
+                        raise AudioSeparationError(str(exc)) from exc
+                    self.store.report_progress(job_id, "running_mdx_net", 32)
+                    stems = self._run_model(job_id, canonical, generated_dir, spec.backend, model_file, model_config)
+            else:
                 self.store.report_progress(job_id, "running_mdx_net", 32)
                 stems = self._run_model(job_id, canonical, generated_dir, spec.backend, model_file, model_config)
             self.store.report_progress(job_id, "publishing_outputs", 90)
@@ -435,9 +452,12 @@ class AudioSeparationRunner:
             shutil.rmtree(work_dir, ignore_errors=True)
 
     def _convert_to_canonical_wav(self, source: Path, destination: Path) -> None:
-        completed = subprocess.run([
-            self.settings.ffmpeg_path, "-nostdin", "-y", "-v", "error", "-i", str(source), "-vn", "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le", str(destination),
-        ], check=False, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        try:
+            completed = subprocess.run([
+                self.settings.ffmpeg_path, "-nostdin", "-y", "-v", "error", "-i", str(source), "-vn", "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le", str(destination),
+            ], check=False, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=_FFMPEG_TIMEOUT_SECONDS, creationflags=_SUBPROCESS_FLAGS)
+        except subprocess.TimeoutExpired as exc:
+            raise AudioSeparationError("媒体转码超时，请检查源文件是否损坏。") from exc
         if completed.returncode != 0 or not destination.is_file():
             raise AudioSeparationError("无法将媒体转换为 MDX-Net 所需的 44.1 kHz 立体声 WAV。")
 
@@ -446,10 +466,18 @@ class AudioSeparationRunner:
         if not worker.is_file():
             raise AudioSeparationError("音频分轨运行脚本缺失，请修复本地安装。")
         command = [str(_runtime_python(self.settings)), str(worker), "--backend", backend, "--input", str(source), "--output-dir", str(output_dir), "--model-file", str(model_file), "--model-config", str(model_config), "--device", self.settings.audio_separation_device]
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", creationflags=_SUBPROCESS_FLAGS)
         with self._lock:
             self._processes[job_id] = process
-        stdout, stderr = process.communicate()
+        try:
+            stdout, stderr = _communicate_with_timeout(process, _WORKER_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired as exc:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+            raise AudioSeparationError("音频分轨模型进程超时，已强制终止并释放显存。") from exc
         if process.returncode != 0:
             raise AudioSeparationError(_safe_error(stderr or stdout or "音频分轨模型进程退出异常。"))
         payload = next((line for line in reversed(stdout.splitlines()) if line.lstrip().startswith("{")), "")

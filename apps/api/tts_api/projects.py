@@ -1191,16 +1191,18 @@ class BatchProjectRunner:
 
             seg_speaker = (segment.speaker_name or "").strip()
             role_cfg = role_map.get(seg_speaker) if seg_speaker else None
-            eff_ref_audio = (
-                role_cfg.reference_audio
-                if (role_cfg is not None and role_cfg.reference_audio)
-                else project.reference_audio
-            )
-            eff_ref_text = (
-                role_cfg.reference_text
-                if (role_cfg is not None and role_cfg.reference_text is not None)
-                else project.reference_text
-            )
+            role_has_own_ref = bool(role_cfg is not None and role_cfg.reference_audio)
+            eff_ref_audio = role_cfg.reference_audio if role_has_own_ref else project.reference_audio
+            if role_has_own_ref:
+                # Never fall back to the project's default reference_text when a role
+                # uses a distinct reference_audio — mismatched text causes hallucination.
+                eff_ref_text = (
+                    role_cfg.reference_text
+                    if role_cfg.reference_text is not None
+                    else (project.reference_text if role_cfg.reference_audio == project.reference_audio else None)
+                )
+            else:
+                eff_ref_text = project.reference_text
             eff_voice = role_cfg.voice if (role_cfg is not None and role_cfg.voice) else project.voice
             eff_emotion = (
                 (segment.emotion or "").strip()

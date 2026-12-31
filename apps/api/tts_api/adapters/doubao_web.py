@@ -9,7 +9,7 @@ from pathlib import Path
 from tts_api.adapters.base import TtsAdapter
 from tts_api.audio import create_output_path, probe_audio_metadata
 from tts_api.config import Settings, get_settings
-from tts_api.doubao_cookies import DoubaoCookiePool
+from tts_api.doubao_cookies import DoubaoCookiePool, get_doubao_cookie_pool
 from tts_api.doubao_legacy_config import DoubaoDeviceIdStore, DoubaoLegacyConfig
 from tts_api.doubao_protocol import (
     DoubaoBlockedError,
@@ -141,7 +141,7 @@ class DoubaoWebAdapter(TtsAdapter):
         throttler: DoubaoRequestThrottler | None = None,
     ):
         self.settings = settings or get_settings()
-        self.cookie_pool = cookie_pool or DoubaoCookiePool(self.settings.doubao_cookie_file)
+        self.cookie_pool = cookie_pool or get_doubao_cookie_pool(self.settings.doubao_cookie_file)
         self.client = client or DoubaoWebSocketClient(
             timeout_seconds=self.settings.doubao_timeout_seconds,
             device_id_provider=DoubaoDeviceIdStore(self.settings.doubao_data_dir).current_ids,

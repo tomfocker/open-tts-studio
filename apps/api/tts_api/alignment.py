@@ -79,8 +79,16 @@ def _sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _cache_key(audio_sha256: str, transcript_sha256: str, model_version: str) -> str:
-    return hashlib.sha256(f"{audio_sha256}:{transcript_sha256}:{model_version}".encode("utf-8")).hexdigest()
+def _cache_key(
+    audio_sha256: str,
+    transcript_sha256: str,
+    model_version: str,
+    granularity: str = "segment",
+    language: str = "zh",
+) -> str:
+    return hashlib.sha256(
+        f"{audio_sha256}:{transcript_sha256}:{model_version}:{granularity}:{language}".encode("utf-8")
+    ).hexdigest()
 
 
 def _external_status(status: AlignmentJobStatus) -> AlignmentStatus:
@@ -382,7 +390,12 @@ class AlignmentRunner:
                 self._queue.task_done()
 
     def _notify(self, job: AlignmentJobInfo) -> None:
-        callback = self._callbacks.get(job.id)
+        is_terminal = job.status in {
+            AlignmentJobStatus.completed,
+            AlignmentJobStatus.failed,
+            AlignmentJobStatus.cancelled,
+        }
+        callback = self._callbacks.pop(job.id, None) if is_terminal else self._callbacks.get(job.id)
         if callback:
             try:
                 callback(job)
@@ -476,6 +489,7 @@ def run_alignment_worker(
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             env=environment,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
         )
         processes[job_id] = process
         started = time.monotonic()
@@ -542,7 +556,13 @@ def _work_from_result(
         sample_rate=sample_rate,
         audio_sha256=audio_sha256,
         transcript_sha256=transcript_sha256,
-        cache_key=_cache_key(audio_sha256, transcript_sha256, settings.alignment_model_version),
+        cache_key=_cache_key(
+            audio_sha256,
+            transcript_sha256,
+            settings.alignment_model_version,
+            granularity=request.alignment.granularity.value,
+            language=request.alignment.language,
+        ),
         speech_job_id=speech_job_id,
     )
 
@@ -625,7 +645,13 @@ def _create_unavailable_alignment_job(
         sample_rate=max(0, result.sample_rate),
         audio_sha256=audio_sha256,
         transcript_sha256=transcript_sha256,
-        cache_key=_cache_key(audio_sha256, transcript_sha256, settings.alignment_model_version),
+        cache_key=_cache_key(
+            audio_sha256,
+            transcript_sha256,
+            settings.alignment_model_version,
+            granularity=(request.alignment.granularity.value if request.alignment else "segment"),
+            language=(request.alignment.language if request.alignment else "zh"),
+        ),
         speech_job_id=speech_job_id,
     )
     job = get_alignment_store(settings).create(work, settings)

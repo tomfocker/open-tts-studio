@@ -238,6 +238,18 @@ def _get_tts_loopback_client() -> httpx.AsyncClient:
     return _tts_loopback_client
 
 
+async def shutdown_realtime_clients() -> None:
+    """Close shared persistent AsyncClients cleanly during application shutdown."""
+    global _llm_async_client, _tts_loopback_client
+    clients = (_llm_async_client, _tts_loopback_client)
+    _llm_async_client = None
+    _tts_loopback_client = None
+    for client in clients:
+        if client is not None and not client.is_closed:
+            with contextlib.suppress(Exception):
+                await client.aclose()
+
+
 def _is_engine_ready(settings: Settings, model_id: str) -> tuple[bool, str | None]:
     try:
         instance = get_model_instance(model_id, settings=settings)
@@ -549,6 +561,13 @@ def prewarm_realtime_runtime_worker(payload: dict | None = Body(default=None)) -
         )
         with contextlib.suppress(Exception):
             release_realtime_asr()
+        with contextlib.suppress(Exception):
+            if resolved_engine == "breeze_tts2":
+                release_breeze_tts2_service(settings, force=True)
+            elif resolved_engine == "voxcpm2":
+                release_voxcpm2_service(settings, force=True)
+        with contextlib.suppress(Exception):
+            release_realtime_runtime_reservation()
         raise HTTPException(status_code=409, detail=f"实时语音模型预热失败：{exc}") from exc
 
     total_prewarm_s = round(perf_counter() - prewarm_started, 2)
@@ -1255,8 +1274,27 @@ def _is_probable_self_echo(
     return False
 
 
+def _is_websocket_authorized(websocket: WebSocket) -> bool:
+    required_key = get_settings().api_access_key
+    if not required_key:
+        return True
+    bearer_token = websocket.headers.get("authorization", "").removeprefix("Bearer ")
+    provided_key = (
+        websocket.headers.get("x-opentts-key")
+        or websocket.headers.get("x-open-tts-key")
+        or bearer_token
+        or websocket.query_params.get("api_key")
+        or websocket.query_params.get("token")
+        or ""
+    )
+    return provided_key == required_key
+
+
 @router.websocket("/v1/realtime")
 async def realtime_websocket(websocket: WebSocket) -> None:
+    if not _is_websocket_authorized(websocket):
+        await websocket.close(code=4401, reason="Missing or invalid OpenTTS API key.")
+        return
     await websocket.accept()
     settings_snapshot = resolve_runtime_settings(get_settings())
     conversation = RealtimeConversation()
@@ -1274,6 +1312,7 @@ async def realtime_websocket(websocket: WebSocket) -> None:
     send_lock = asyncio.Lock()
     active_task: asyncio.Task[None] | None = None
     active_turn: ActiveTurnState | None = None
+    continuation_tasks: set[asyncio.Task[None]] = set()
     client_playing = False
     tts_session_id = f"rt-{uuid4().hex[:10]}"
     tts_session_seed = random.randint(1_000, 999_999)
@@ -1911,7 +1950,9 @@ async def realtime_websocket(websocket: WebSocket) -> None:
             next_kind, next_value, next_timing = conversation.pending_turns.popleft()
             await start_queued_turn(next_kind, next_value, vad_timing=next_timing)
 
-        asyncio.create_task(continue_after_turn(active_task, turn_state))
+        cont_task = asyncio.create_task(continue_after_turn(active_task, turn_state))
+        continuation_tasks.add(cont_task)
+        cont_task.add_done_callback(continuation_tasks.discard)
 
     async def interrupt(reason: str, *, played_ms: float | None = None) -> None:
         nonlocal client_playing
@@ -1995,7 +2036,7 @@ async def realtime_websocket(websocket: WebSocket) -> None:
                 was_speaking = vad.speaking
                 ai_active = bool(active_task and not active_task.done()) or client_playing
                 vad.generating = ai_active
-                transition = vad.push_chunk(samples)
+                transition = await asyncio.to_thread(vad.push_chunk, samples)
                 if transition == "duck" and ai_active:
                     await send_event("barge_in.duck", target_gain=0.14)
                 elif transition == "unduck":
@@ -2053,9 +2094,9 @@ async def realtime_websocket(websocket: WebSocket) -> None:
                         if requested_engine not in {"auto", "breeze_tts2", "voxcpm2", "whispera"}:
                             raise ValueError("实时 TTS 引擎只支持 auto、breeze_tts2、voxcpm2 或 whispera。")
                         conversation.options.tts_engine = requested_engine
-                    else:
-                        # Preserve legacy Whispera route when older clients omit tts_engine.
-                        conversation.options.tts_engine = "whispera"
+                    # Partial session.configure updates omitting tts_engine retain the
+                    # active engine (which defaults to "whispera" on first configure for
+                    # legacy clients).
                     if "voxcpm_steps" in payload and payload.get("voxcpm_steps") is not None:
                         conversation.options.voxcpm_steps = max(4, min(15, int(payload["voxcpm_steps"])))
                     if "asr_language" in payload and payload.get("asr_language"):
@@ -2188,6 +2229,11 @@ async def realtime_websocket(websocket: WebSocket) -> None:
             active_task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await active_task
+        for cont_task in list(continuation_tasks):
+            cont_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await cont_task
+        continuation_tasks.clear()
         with contextlib.suppress(Exception):
             await reset_breeze_session_context(
                 resolve_runtime_settings(get_settings()),

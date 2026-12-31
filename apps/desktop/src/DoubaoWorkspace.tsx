@@ -364,12 +364,23 @@ export function DoubaoWorkspace({
 
   useEffect(() => {
     void loadOperationalState();
-    const timer = window.setInterval(() => {
+    const pollStatus = () => {
+      if (document.hidden) return;
       void fetchDoubaoStatus()
         .then((nextStatus) => setStatus(nextStatus))
         .catch(() => undefined);
-    }, 6_000);
-    return () => window.clearInterval(timer);
+    };
+    const timer = window.setInterval(pollStatus, 6_000);
+    const onVisibility = () => {
+      if (!document.hidden) {
+        pollStatus();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
 
   useEffect(() => {
@@ -1762,26 +1773,33 @@ export function DoubaoWorkspace({
                     </div>
                     <div className="doubaoSettingsGrid">
                       <label className="doubaoField">
-                        <span>阅读请求延迟</span>
-                        <input type="number" min={0} max={60} value={legacySettings.tts.requestDelay} onChange={(event) => setLegacySettings((settings) => ({ ...settings, tts: { ...settings.tts, requestDelay: Number(event.target.value) } }))} />
-                        <small>生成阅读实时配置时使用，单位秒</small>
-                      </label>
-                      <label className="doubaoField">
-                        <span>预制段落间隔</span>
+                        <span>请求间隔延迟</span>
                         <input type="number" min={0} max={60} step={0.5} value={legacySettings.tts.requestIntervalDelay} onChange={(event) => setLegacySettings((settings) => ({ ...settings, tts: { ...settings.tts, requestIntervalDelay: Number(event.target.value) } }))} />
-                        <small>降低连续请求触发风控的概率</small>
+                        <small>降低连续云端请求触发风控的概率，单位秒</small>
                       </label>
                       <label className="doubaoField">
                         <span>失败重试次数</span>
                         <input type="number" min={0} max={5} value={legacySettings.tts.maxRetries} onChange={(event) => setLegacySettings((settings) => ({ ...settings, tts: { ...settings.tts, maxRetries: Number(event.target.value) } }))} />
                         <small>单次合成最多额外重试 5 次</small>
                       </label>
-                      <label className="doubaoField">
-                        <span>正文缓存并发</span>
-                        <input type="number" min={1} max={50} value={legacySettings.prefetch.cacheConcurrent} onChange={(event) => setLegacySettings((settings) => ({ ...settings, prefetch: { ...settings.prefetch, cacheConcurrent: Number(event.target.value) } }))} />
-                        <small>仅影响正文预抓取并发上限</small>
-                      </label>
                     </div>
+                    <details className="doubaoLegacyFold" style={{ marginTop: 12 }}>
+                      <summary style={{ cursor: "pointer", fontSize: 12, opacity: 0.72 }}>
+                        历史兼容参数（阅读 Legado 接口保留项）
+                      </summary>
+                      <div className="doubaoSettingsGrid" style={{ marginTop: 10 }}>
+                        <label className="doubaoField">
+                          <span>阅读请求延迟</span>
+                          <input type="number" min={0} max={60} value={legacySettings.tts.requestDelay} onChange={(event) => setLegacySettings((settings) => ({ ...settings, tts: { ...settings.tts, requestDelay: Number(event.target.value) } }))} />
+                          <small>仅供旧版阅读接口兼容使用，单位秒</small>
+                        </label>
+                        <label className="doubaoField">
+                          <span>正文缓存并发</span>
+                          <input type="number" min={1} max={50} value={legacySettings.prefetch.cacheConcurrent} onChange={(event) => setLegacySettings((settings) => ({ ...settings, prefetch: { ...settings.prefetch, cacheConcurrent: Number(event.target.value) } }))} />
+                          <small>仅影响历史正文预抓取并发上限</small>
+                        </label>
+                      </div>
+                    </details>
                     <div className="doubaoButtonRow end">
                       <button type="button" className="doubaoSecondaryButton" onClick={() => void runAction("legacy-reset", resetDoubaoLegacySettings, "已恢复默认参数").then((result) => { if (result) setLegacySettings(result); })}>
                         <RefreshCw size={15} /><span>恢复默认</span>

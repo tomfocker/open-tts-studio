@@ -1,4 +1,5 @@
 import ctypes
+import os
 import shutil
 import subprocess
 import threading
@@ -114,7 +115,13 @@ def get_gpu_status() -> dict:
         "--format=csv,noheader,nounits",
     ]
     try:
-        completed = subprocess.run(command, capture_output=True, text=True, timeout=1)
+        completed = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=1,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
+        )
     except Exception:
         return {"available": False, "name": None, "utilization_percent": None, "memory_used_mb": None, "memory_total_mb": None, "memory_percent": None}
     if completed.returncode != 0 or not completed.stdout.strip():

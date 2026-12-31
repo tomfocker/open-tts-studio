@@ -23,7 +23,7 @@ from uuid import uuid4
 
 from tts_api.audio import create_output_path, probe_audio_metadata
 from tts_api.config import Settings, get_settings, resolve_deepfilternet3_native
-from tts_api.runtime_memory import local_gpu_generation_lock, release_conflicting_runtimes
+from tts_api.runtime_memory import is_realtime_runtime_reserved, local_gpu_generation_lock, release_conflicting_runtimes
 from tts_api.schemas import (
     AudioEnhancementBackend,
     AudioEnhancementJobInfo,
@@ -38,6 +38,16 @@ MAX_STORED_AUDIO_ENHANCEMENT_JOBS = 200
 _INPUT_ID_RE = re.compile(r"^[a-f0-9]{32}$")
 _DRIVE_PATH_RE = re.compile(r"[A-Za-z]:[\\/][^\s]+")
 _SUBPROCESS_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+_FFMPEG_TIMEOUT_SECONDS = 300
+_WORKER_TIMEOUT_SECONDS = 1800
+
+
+def _communicate_with_timeout(process, timeout_seconds: int) -> tuple[str, str]:
+    """Call process.communicate(timeout=...) when supported, falling back for minimal test fakes."""
+    try:
+        return process.communicate(timeout=timeout_seconds)
+    except TypeError:
+        return process.communicate()
 _BACKEND_MODELS = {
     AudioEnhancementBackend.deepfilternet3: ("deepfilternet3", "DeepFilterNet3"),
     AudioEnhancementBackend.mossformer2_se_48k: ("mossformer2-se-48k", "MossFormer2_SE_48K"),
@@ -421,16 +431,19 @@ class AudioEnhancementRunner:
                     ))
                     self.store.update_outputs(job_id, outputs)
 
-            if needs_python:
+            uses_gpu = needs_python and str(settings.audio_enhancement_device).strip().lower() != "cpu"
+            if uses_gpu:
                 with local_gpu_generation_lock:
+                    if is_realtime_runtime_reserved():
+                        raise AudioEnhancementError("实时语音模式正在独占显卡，请先结束实时模式后再执行 GPU 语音增强。")
                     try:
                         release_conflicting_runtimes("audio_enhancement", settings)
                     except RuntimeError as exc:
                         raise AudioEnhancementError(str(exc)) from exc
                     run_all_backends()
             else:
-                # Native DeepFilterNet3 executes purely on CPU without claiming GPU VRAM,
-                # so it does not evict a warmed local TTS engine.
+                # Native DeepFilterNet3 or CPU-configured Python backends claim zero GPU VRAM,
+                # so they do not evict a warmed local TTS engine.
                 run_all_backends()
 
             current = self.store.get(job_id)
@@ -442,30 +455,35 @@ class AudioEnhancementRunner:
             shutil.rmtree(work_dir, ignore_errors=True)
 
     def _convert_to_canonical_wav(self, source: Path, destination: Path, settings: Settings) -> None:
-        completed = subprocess.run(
-            [
-                settings.ffmpeg_path,
-                "-nostdin",
-                "-y",
-                "-v",
-                "error",
-                "-i",
-                str(source),
-                "-vn",
-                "-ac",
-                "1",
-                "-ar",
-                "48000",
-                "-c:a",
-                "pcm_s16le",
-                str(destination),
-            ],
-            check=False,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        )
+        try:
+            completed = subprocess.run(
+                [
+                    settings.ffmpeg_path,
+                    "-nostdin",
+                    "-y",
+                    "-v",
+                    "error",
+                    "-i",
+                    str(source),
+                    "-vn",
+                    "-ac",
+                    "1",
+                    "-ar",
+                    "48000",
+                    "-c:a",
+                    "pcm_s16le",
+                    str(destination),
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=_FFMPEG_TIMEOUT_SECONDS,
+                creationflags=_SUBPROCESS_FLAGS,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise AudioEnhancementError("媒体转码超时，请检查源文件是否损坏。") from exc
         if completed.returncode != 0 or not destination.is_file():
             raise AudioEnhancementError("无法将媒体转换为本地增强所需的 48 kHz WAV。")
 
@@ -505,7 +523,15 @@ class AudioEnhancementRunner:
             )
             with self._lock:
                 self._processes[job_id] = process
-            stdout, stderr = process.communicate()
+            try:
+                stdout, stderr = _communicate_with_timeout(process, _WORKER_TIMEOUT_SECONDS)
+            except subprocess.TimeoutExpired as exc:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                raise AudioEnhancementError("DeepFilterNet3 原生降噪超时，已终止进程。") from exc
             generated = out_dir / source.name
             if process.returncode != 0 or not generated.is_file() or generated.stat().st_size <= 44:
                 detail = _safe_error(stderr or stdout or "DeepFilterNet3 原生降噪进程退出异常。")
@@ -563,7 +589,15 @@ class AudioEnhancementRunner:
         )
         with self._lock:
             self._processes[job_id] = process
-        stdout, stderr = process.communicate()
+        try:
+            stdout, stderr = _communicate_with_timeout(process, _WORKER_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired as exc:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+            raise AudioEnhancementError("语音增强模型进程超时，已强制终止并释放显存。") from exc
         if process.returncode != 0 or not destination.is_file():
             detail = _safe_error(stderr or stdout or "语音增强模型进程退出异常。")
             raise AudioEnhancementError(detail)

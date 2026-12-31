@@ -8,6 +8,7 @@ const {
   buildBackendLaunchOptions,
   chooseFrontendTarget,
   clearConfiguredStorageRoot,
+  createActiveTaskGuard,
   createBackendSupervisor,
   createDesktopPaths,
   createPowerSaveController,
@@ -29,6 +30,8 @@ const {
   resolveManagedStorage,
   resolvePreferredStorageRoot,
   resolveFfmpegPath,
+  resolveWindowBackgroundColor,
+  rotateLogFileIfOversized,
   saveSettingsBackup,
   saveTranscriptionExport,
   saveVoicePackage,
@@ -833,4 +836,70 @@ test("createPowerSaveController reference-counts keep-awake reasons and disposes
   ctrl.dispose();
   assert.deepEqual(ctrl.getState(), { active: false, reasons: [] });
   assert.equal(startedIds.size, 0);
+});
+
+test("rotateLogFileIfOversized rotates oversized log to .prev and leaves small files intact", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "opentts-log-rot-"));
+  try {
+    const logPath = path.join(tmpDir, "desktop-api.out.log");
+    fs.writeFileSync(logPath, "small", "utf8");
+    assert.equal(rotateLogFileIfOversized(logPath, 100), false);
+    assert.equal(fs.existsSync(`${logPath}.prev`), false);
+
+    fs.writeFileSync(logPath, "x".repeat(256), "utf8");
+    assert.equal(rotateLogFileIfOversized(logPath, 100), true);
+    assert.equal(fs.existsSync(logPath), false);
+    assert.equal(fs.readFileSync(`${logPath}.prev`, "utf8").length, 256);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("createActiveTaskGuard tracks active tasks and resolveWindowBackgroundColor maps themes", () => {
+  const guard = createActiveTaskGuard();
+  assert.equal(guard.hasActiveTasks(), false);
+  guard.setTaskState("batch-tts", true, "批量配音任务");
+  guard.setTaskState("single-tts", true, "语音合成");
+  assert.equal(guard.hasActiveTasks(), true);
+  assert.deepEqual(guard.getState().labels, ["批量配音任务", "语音合成"]);
+
+  guard.setTaskState("batch-tts", false);
+  assert.deepEqual(guard.getState().reasons, ["single-tts"]);
+  guard.clear();
+  assert.equal(guard.hasActiveTasks(), false);
+
+  assert.equal(resolveWindowBackgroundColor("dark"), "#0c1017");
+  assert.equal(resolveWindowBackgroundColor("light"), "#dfe6ef");
+});
+
+test("createBackendSupervisor emits status updates and supports manual restart", async () => {
+  const events = [];
+  let spawnCount = 0;
+  let healthy = false;
+  const supervisor = createBackendSupervisor({
+    healthUrl: "http://127.0.0.1:8765/v1/health",
+    isHealthy: async () => healthy,
+    waitForReady: async () => {
+      healthy = true;
+      return true;
+    },
+    spawnBackend: () => {
+      spawnCount += 1;
+      return { once() {} };
+    },
+    terminate: () => {
+      healthy = false;
+    },
+    onStatusChanged: (evt) => events.push(evt)
+  });
+
+  const first = await supervisor.ensureOnline();
+  assert.equal(first.ready, true);
+  assert.equal(spawnCount, 1);
+  assert.equal(events.at(-1)?.status, "started");
+
+  const restarted = await supervisor.restart();
+  assert.equal(restarted.ready, true);
+  assert.equal(spawnCount, 2);
+  supervisor.stop();
 });

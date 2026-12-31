@@ -5,7 +5,7 @@ import re
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from tts_api.llm import DEFAULT_SYSTEM_PROMPT, chat_completion, parse_json_content, test_chat_connection
+from tts_api.llm import DEFAULT_SYSTEM_PROMPT, chat_completion, parse_json_content, strip_thinking_tags, test_chat_connection
 
 
 router = APIRouter(prefix="/v1/llm", tags=["llm"])
@@ -122,10 +122,11 @@ def polish_prompt(request: PolishPromptRequest) -> dict:
         )
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-    parsed = parse_json_content(result["content"])
+    cleaned_content = strip_thinking_tags(result["content"]) or result["content"]
+    parsed = parse_json_content(cleaned_content)
     if not parsed:
-        parsed = {"prompt": result["content"], "summary": "已根据关键词整理", "suggestions": []}
-    prompt = str(parsed.get("prompt") or result["content"]).strip()
+        parsed = {"prompt": cleaned_content, "summary": "已根据关键词整理", "suggestions": []}
+    prompt = str(parsed.get("prompt") or cleaned_content).strip()
     summary = str(parsed.get("summary") or "已根据关键词整理").strip()
     raw_suggestions = parsed.get("suggestions")
     suggestions = [str(item).strip() for item in raw_suggestions if str(item).strip()][:3] if isinstance(raw_suggestions, list) else []
@@ -155,7 +156,8 @@ def transform_text(request: TextTransformRequest) -> dict:
         )
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-    return {"text": result["content"], "operation": request.operation, "target_language": request.target_language, "model": result["model"]}
+    cleaned_text = strip_thinking_tags(result["content"]) or result["content"]
+    return {"text": cleaned_text, "operation": request.operation, "target_language": request.target_language, "model": result["model"]}
 
 
 class GenerateDramaRequest(LlmRequest):

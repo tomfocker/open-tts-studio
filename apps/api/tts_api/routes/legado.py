@@ -161,6 +161,21 @@ def _cached_audio_response(text: str, *, book_id: str | None = None, chapter_id:
     return FileResponse(path, media_type="audio/mpeg", headers={"Content-Length": str(path.stat().st_size)})
 
 
+def _prune_reader_tmp_dir(tmp_dir: Path, *, max_files: int = 60) -> None:
+    try:
+        if not tmp_dir.is_dir():
+            return
+        files = sorted(
+            (p for p in tmp_dir.iterdir() if p.is_file()),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        for stale in files[max_files:]:
+            stale.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 @router.get("/reader/tts/stream")
 def legado_tts_stream(
     text: str | None = None,
@@ -174,7 +189,11 @@ def legado_tts_stream(
     if usePrefetch == "true":
         return _cached_audio_response(text) or _silent_audio()
     services = get_legado_services()
-    output_path = services.settings.output_dir / "reader" / f"{safe_cache_id(text + str(threading.get_ident()))}.mp3"
+    # Keep ephemeral reader TTS fragments outside output_dir so they never
+    # clutter the user's Asset Center, and cap directory size with LRU pruning.
+    reader_tmp_dir = services.settings.doubao_data_dir / "reader-tmp"
+    reader_tmp_dir.mkdir(parents=True, exist_ok=True)
+    output_path = reader_tmp_dir / f"{safe_cache_id(text + str(threading.get_ident()))}.mp3"
     configured_round_delay = DoubaoLegacyConfig(services.settings.doubao_data_dir).get_item("tts.requestDelay", 15)
     effective_round_delay = configured_round_delay if delay is None else delay
     try:
@@ -187,6 +206,7 @@ def legado_tts_stream(
             request_delay_seconds=float(effective_round_delay),
             request_interval_seconds=services.settings.doubao_request_interval_delay_seconds,
         )
+        _prune_reader_tmp_dir(reader_tmp_dir)
         return FileResponse(output_path, media_type="audio/mpeg", headers={"Content-Length": str(output_path.stat().st_size)})
     except Exception:
         return _silent_audio()
@@ -613,20 +633,33 @@ def book_cache_start(payload: dict = Body(...)) -> dict:
 
 
 @router.get("/legado/book-cache/progress")
-def book_cache_progress(bookUrl: str) -> StreamingResponse:
+async def book_cache_progress(request: Request, bookUrl: str) -> StreamingResponse:
+    import asyncio
+
     progress_store = get_legado_services().progress
 
-    def events() -> Iterator[str]:
+    async def events():
         previous = None
+        idle_cycles = 0
         while True:
+            if await request.is_disconnected():
+                return
             current = progress_store.get(bookUrl)
             if current != previous:
                 previous = current
+                idle_cycles = 0
                 yield f"data: {json.dumps(current or {}, ensure_ascii=False)}\n\n"
             if current and current.get("status") in {"completed", "partial", "cancelled", "error"}:
                 return
-            changed = progress_store.wait_for_change(bookUrl, previous, timeout=15)
+            changed = await asyncio.to_thread(progress_store.wait_for_change, bookUrl, previous, 5.0)
+            if await request.is_disconnected():
+                return
             if changed == previous:
+                idle_cycles += 1
+                # Stop holding the stream forever if no task was ever started (30s) or stalled (10m).
+                max_idle = 6 if current is None else 120
+                if idle_cycles >= max_idle:
+                    return
                 yield ": keep-alive\n\n"
 
     return StreamingResponse(

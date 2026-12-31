@@ -167,14 +167,53 @@ class StreamingTextSegmenter:
         )
         self.buffer = ""
         self._emitted_count = 0
+        self.hard_sentence_punct = set("!?。！？\n")
         self.sentence_punct = set(".!?。！？\n")
         self.soft_punct = set(",，、;；:：")
+
+    @staticmethod
+    def _is_ambiguous_dot_boundary(text_ending_with_dot: str, next_char: str | None) -> bool:
+        """Return True when an ASCII '.' should NOT split the sentence.
+
+        Protects decimals (99.9), versions (v0.17.1), ellipses (...), domains/URLs
+        (https://example.com), abbreviations (e.g.), and numbered lists (1. 第一点).
+        """
+        if not text_ending_with_dot.endswith("."):
+            return False
+        prefix = text_ending_with_dot[:-1]
+        if not prefix:
+            return True
+        prev = prefix[-1]
+        if prev == "." or next_char == ".":
+            return True
+        if next_char is not None and (next_char.isalnum() or next_char in "/_-"):
+            if prev.isalnum() or prev in "/_-":
+                return True
+        stripped_prefix = prefix.lstrip()
+        if stripped_prefix.isdigit() and len(stripped_prefix) <= 3:
+            return True
+        tail_token = prefix.rsplit(None, 1)[-1].lower()
+        if tail_token.startswith(("http://", "https://", "www.")) or "://" in tail_token:
+            return True
+        return False
 
     def feed(self, text_delta: str) -> list[str]:
         chunks: list[str] = []
         if not text_delta:
             return chunks
         for char in text_delta:
+            if self.buffer.endswith("."):
+                is_first_pending = self._emitted_count == 0 and self.first_chunk_min_chars is not None
+                min_needed = self.first_chunk_min_chars if is_first_pending else self.min_chunk_chars
+                assert min_needed is not None
+                if (
+                    len(self.buffer.strip()) >= min_needed
+                    and not self._is_ambiguous_dot_boundary(self.buffer, char)
+                ):
+                    chunk = self._emit_flush()
+                    if chunk:
+                        chunks.append(chunk)
+
             self.buffer += char
             buffered_length = len(self.buffer.strip())
             is_first = self._emitted_count == 0 and self.first_chunk_min_chars is not None
@@ -182,10 +221,12 @@ class StreamingTextSegmenter:
             if is_first:
                 assert self.first_chunk_min_chars is not None
                 first_soft_limit = self.first_chunk_soft_chars or max(self.first_chunk_min_chars, 16)
-                if char in self.sentence_punct and buffered_length >= self.first_chunk_min_chars:
+                if char in self.hard_sentence_punct and buffered_length >= self.first_chunk_min_chars:
                     chunk = self._emit_flush()
                     if chunk:
                         chunks.append(chunk)
+                    continue
+                if char == ".":
                     continue
                 if char in self.soft_punct and buffered_length >= self.first_chunk_min_chars:
                     chunk = self._emit_flush()
@@ -206,10 +247,12 @@ class StreamingTextSegmenter:
                             continue
                 continue
 
-            if char in self.sentence_punct and buffered_length >= self.min_chunk_chars:
+            if char in self.hard_sentence_punct and buffered_length >= self.min_chunk_chars:
                 chunk = self._emit_flush()
                 if chunk:
                     chunks.append(chunk)
+            elif char == ".":
+                continue
             elif buffered_length >= self.preferred_chunk_chars:
                 chunk = self._flush_soft_boundary(min_chars=self.min_chunk_chars)
                 if chunk:

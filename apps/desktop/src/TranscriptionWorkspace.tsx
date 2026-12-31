@@ -12,8 +12,7 @@ import {
   ShieldCheck,
   Sparkles,
   Square,
-  Upload,
-  X
+  Upload
 } from "lucide-react";
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 
@@ -148,14 +147,26 @@ export function TranscriptionWorkspace({ onClose, onOpenToolSettings }: Transcri
   useEffect(() => {
     void refreshJobs();
     void refreshRuntimeReadiness();
-    const timer = window.setInterval(() => void refreshJobs(true), 1800);
     const onToolsChanged = () => void refreshRuntimeReadiness();
     window.addEventListener("opentts:tools-changed", onToolsChanged);
     return () => {
-      window.clearInterval(timer);
       window.removeEventListener("opentts:tools-changed", onToolsChanged);
     };
   }, []);
+
+  const hasActiveJobs = useMemo(
+    () => jobs.some((job) => job.status === "queued" || job.status === "running"),
+    [jobs]
+  );
+
+  useEffect(() => {
+    if (!hasActiveJobs) return undefined;
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      void refreshJobs(true);
+    }, 1800);
+    return () => window.clearInterval(timer);
+  }, [hasActiveJobs]);
 
   useEffect(() => {
     const bridge = window.desktopLlmSettings;
@@ -355,7 +366,6 @@ export function TranscriptionWorkspace({ onClose, onOpenToolSettings }: Transcri
               <span>本地识别 · TXT / 真实时间轴 SRT</span>
             </div>
           </div>
-          <button type="button" className="transcriptionIconButton" title="关闭" aria-label="关闭音视频转写" onClick={onClose}><X size={19} /></button>
         </header>
 
         <div className="transcriptionBody">

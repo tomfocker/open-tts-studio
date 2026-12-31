@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 import queue
 import threading
 from pathlib import Path
@@ -307,10 +308,19 @@ class JobStore:
     def _save(self, jobs: dict[str, JobInfo]) -> None:
         recent = sorted(jobs.values(), key=lambda job: job.created_at, reverse=True)[:MAX_STORED_JOBS]
         self.tasks_file.parent.mkdir(parents=True, exist_ok=True)
-        self.tasks_file.write_text(
-            json.dumps({"jobs": [job.model_dump(mode="json") for job in recent]}, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        tmp_path = self.tasks_file.with_name(f"{self.tasks_file.name}.{uuid4().hex}.tmp")
+        try:
+            tmp_path.write_text(
+                json.dumps({"jobs": [job.model_dump(mode="json") for job in recent]}, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            os.replace(tmp_path, self.tasks_file)
+        finally:
+            if tmp_path.exists():
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
 
 class JobRunner:

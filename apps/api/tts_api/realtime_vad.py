@@ -198,6 +198,12 @@ class RealtimeSession:
         if self._input_buffer.size:
             self.buffer.append(self._input_buffer)
             self._input_buffer = np.array([], dtype=np.float32)
+        if not self.buffer and self.ring:
+            # Short PTT utterances (e.g. "好", "继续") may stay below min_speech_ms
+            # and land only in the preroll ring; fall back to ring frames so PTT
+            # never silently drops brief commands.
+            self.buffer = list(self.ring)
+            self.ring.clear()
         if not self.buffer:
             return False
         now = perf_counter()

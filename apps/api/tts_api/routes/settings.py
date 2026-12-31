@@ -240,11 +240,15 @@ def update_runtime_settings(update: SettingsUpdate) -> dict:
     get_settings.cache_clear()
     updated_settings = get_settings()
     get_transcription_runner(updated_settings)
+    from tts_api.alignment import get_alignment_runner
     from tts_api.enhancement import get_audio_enhancement_runner
+    from tts_api.routes.legado import reset_legado_services
     from tts_api.separation import get_audio_separation_runner
 
     get_audio_enhancement_runner(updated_settings)
     get_audio_separation_runner(updated_settings)
+    get_alignment_runner(updated_settings).settings = updated_settings
+    reset_legado_services()
     return serialize_settings(updated_settings)
 
 
@@ -271,11 +275,15 @@ def import_runtime_settings(backup: SettingsBackup) -> dict:
     get_settings.cache_clear()
     imported_settings = get_settings()
     get_transcription_runner(imported_settings)
+    from tts_api.alignment import get_alignment_runner
     from tts_api.enhancement import get_audio_enhancement_runner
+    from tts_api.routes.legado import reset_legado_services
     from tts_api.separation import get_audio_separation_runner
 
     get_audio_enhancement_runner(imported_settings)
     get_audio_separation_runner(imported_settings)
+    get_alignment_runner(imported_settings).settings = imported_settings
+    reset_legado_services()
     if backup.model_packages is not None:
         active_packages = [
             package for package in backup.model_packages if package.model_id not in RETIRED_LOCAL_MODEL_IDS

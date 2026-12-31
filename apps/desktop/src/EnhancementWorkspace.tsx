@@ -9,8 +9,7 @@ import {
   RotateCw,
   Sparkles,
   Square,
-  Upload,
-  X
+  Upload
 } from "lucide-react";
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 
@@ -155,14 +154,26 @@ export function EnhancementWorkspace({ onClose, onOpenToolSettings }: Enhancemen
   useEffect(() => {
     void refreshJobs();
     refreshReadiness();
-    const timer = window.setInterval(() => void refreshJobs(true), 1600);
     const onToolsChanged = () => refreshReadiness();
     window.addEventListener("opentts:tools-changed", onToolsChanged);
     return () => {
-      window.clearInterval(timer);
       window.removeEventListener("opentts:tools-changed", onToolsChanged);
     };
   }, []);
+
+  const hasActiveJobs = useMemo(
+    () => jobs.some((job) => job.status === "queued" || job.status === "running"),
+    [jobs]
+  );
+
+  useEffect(() => {
+    if (!hasActiveJobs) return undefined;
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      void refreshJobs(true);
+    }, 1600);
+    return () => window.clearInterval(timer);
+  }, [hasActiveJobs]);
 
   const selectMedia = async () => {
     setError(null);
@@ -303,16 +314,15 @@ export function EnhancementWorkspace({ onClose, onOpenToolSettings }: Enhancemen
     try {
       await window.desktopFiles.revealInFolder(filePath);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "无法定位生成文件。 ");
+      setError(reason instanceof Error ? reason.message : "无法定位生成文件。");
     }
   };
 
   return (
-    <div className="enhancementOverlay" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <div className="enhancementOverlay" role="presentation">
       <section className="enhancementWorkspace" role="region" aria-label="语音增强对比">
         <header className="enhancementHeader">
           <div className="enhancementHeading"><span className="enhancementHeadingIcon"><Sparkles size={20} /></span><span><strong>语音增强</strong><small>本地处理，不修改原文件</small></span></div>
-          <button className="enhancementIconButton" type="button" aria-label="关闭" onClick={onClose}><X size={18} /></button>
         </header>
 
         <div className="enhancementBody">

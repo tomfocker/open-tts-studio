@@ -41,6 +41,7 @@ def create_app() -> FastAPI:
         register_settings_reloaded_callback(_reload_audio_tool_runners)
         get_provision_runner()
         yield
+        await realtime.shutdown_realtime_clients()
         shutdown_indextts2_workers()
         shutdown_sensevoice_services()
         shutdown_voxcpm2_services()
@@ -67,11 +68,12 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def require_optional_api_key(request: Request, call_next):
-        if not settings.api_access_key or request.method == "OPTIONS" or request.url.path in {"/v1/health", "/docs", "/openapi.json"}:
+        active_key = get_settings().api_access_key
+        if not active_key or request.method == "OPTIONS" or request.url.path in {"/v1/health", "/docs", "/openapi.json"}:
             return await call_next(request)
         bearer_token = request.headers.get("authorization", "").removeprefix("Bearer ")
         provided_key = request.headers.get("x-opentts-key") or request.headers.get("x-open-tts-key") or bearer_token
-        if provided_key != settings.api_access_key:
+        if provided_key != active_key:
             return JSONResponse(status_code=401, content={"detail": "Missing or invalid OpenTTS API key."})
         return await call_next(request)
     app.include_router(health.router)

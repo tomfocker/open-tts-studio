@@ -196,16 +196,18 @@ class VoxCpm2ServiceManager:
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         self._close_process_log()
         self._process_log_handle = self.log_path.open("a", encoding="utf-8")
+        popen_kwargs: dict = {
+            "cwd": str(self.settings.voxcpm2_root),
+            "env": self.build_environment(),
+            "stdin": subprocess.DEVNULL,
+            "stdout": self._process_log_handle,
+            "stderr": subprocess.STDOUT,
+            "text": True,
+        }
+        if self.popen is subprocess.Popen and os.name == "nt":
+            popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
-            self.process = self.popen(
-                command,
-                cwd=str(self.settings.voxcpm2_root),
-                env=self.build_environment(),
-                stdin=subprocess.DEVNULL,
-                stdout=self._process_log_handle,
-                stderr=subprocess.STDOUT,
-                text=True,
-            )
+            self.process = self.popen(command, **popen_kwargs)
         except Exception:
             self._close_process_log()
             raise
@@ -378,8 +380,8 @@ def get_voxcpm2_status(settings: Settings, probe_timeout_seconds: float | None =
 
 
 def shutdown_voxcpm2_services() -> None:
-    for manager in _service_managers.values():
-        manager.shutdown()
+    for manager in list(_service_managers.values()):
+        manager.force_shutdown()
     _service_managers.clear()
 
 
@@ -469,11 +471,13 @@ class VoxCpm2Adapter(TtsAdapter):
                     timeout=self.request_timeout_seconds,
                 )
             except httpx.TimeoutException as exc:
+                log_hint = ""
                 if self.service_manager is not None:
                     self.service_manager.force_shutdown()
+                    log_hint = f"模型日志：{self.service_manager.log_path}"
                 raise RuntimeError(
                     f"VoxCPM2 推理超过 {int(self.request_timeout_seconds)} 秒未返回，已停止无响应的模型服务并释放显存。"
-                    f"模型日志：{self.service_manager.log_path}"
+                    f"{log_hint}"
                 ) from exc
             response.raise_for_status()
         finally:

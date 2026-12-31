@@ -111,6 +111,7 @@ async def _iter_pcm16_response(
 
             byte_iter = response.aiter_bytes(chunk_size=4096)
             cancel_waiter = asyncio.create_task(cancel_event.wait())
+            received_first_chunk = False
             try:
                 while True:
                     if cancel_event.is_set():
@@ -119,7 +120,7 @@ async def _iter_pcm16_response(
                     next_task = asyncio.create_task(anext(byte_iter, None))
                     done, _pending = await asyncio.wait(
                         {next_task, cancel_waiter},
-                        timeout=STREAM_FIRST_CHUNK_TIMEOUT if not remainder else STREAM_READ_TIMEOUT,
+                        timeout=STREAM_FIRST_CHUNK_TIMEOUT if not received_first_chunk else STREAM_READ_TIMEOUT,
                         return_when=asyncio.FIRST_COMPLETED,
                     )
                     if cancel_waiter in done or cancel_event.is_set():
@@ -139,6 +140,7 @@ async def _iter_pcm16_response(
                         break
                     if not chunk:
                         continue
+                    received_first_chunk = True
                     combined = remainder + chunk
                     usable = len(combined) - (len(combined) % 2)
                     remainder = combined[usable:]

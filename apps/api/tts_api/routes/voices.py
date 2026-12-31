@@ -1,13 +1,20 @@
 from uuid import uuid4
 import json
+import os
 from pathlib import Path
+import threading
 
 from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import FileResponse
 
 from tts_api.adapters.asr import get_local_transcriber
 from tts_api.config import get_settings
-from tts_api.runtime_memory import local_gpu_generation_lock, release_conflicting_runtimes, resolve_runtime_settings
+from tts_api.runtime_memory import (
+    is_realtime_runtime_reserved,
+    local_gpu_generation_lock,
+    release_conflicting_runtimes,
+    resolve_runtime_settings,
+)
 from tts_api.schemas import (
     CleanSampleRequest,
     CleanSampleResult,
@@ -37,6 +44,7 @@ from tts_api.voice_library import create_voice_package, file_sha256, import_voic
 from tts_api.voice_quality import inspect_voice_quality
 
 router = APIRouter()
+_VOICE_LIBRARY_LOCK = threading.RLock()
 
 REFERENCE_AUDIO_MEDIA_TYPES = {
     ".wav": "audio/wav",
@@ -89,15 +97,23 @@ def load_custom_voices() -> dict[str, VoiceInfo]:
 def save_custom_voices(voices: dict[str, VoiceInfo]) -> None:
     library_file = get_settings().voice_library_file
     library_file.parent.mkdir(parents=True, exist_ok=True)
-    library_file.write_text(
-        json.dumps(
-            {"voices": [voice.model_dump(mode="json") for voice in voices.values()]},
-            ensure_ascii=False,
-            indent=2,
-            sort_keys=True,
-        ),
-        encoding="utf-8",
+    payload = json.dumps(
+        {"voices": [voice.model_dump(mode="json") for voice in voices.values()]},
+        ensure_ascii=False,
+        indent=2,
+        sort_keys=True,
     )
+    with _VOICE_LIBRARY_LOCK:
+        tmp_path = library_file.with_name(f"{library_file.name}.{uuid4().hex}.tmp")
+        try:
+            tmp_path.write_text(payload, encoding="utf-8")
+            os.replace(tmp_path, library_file)
+        finally:
+            if tmp_path.exists():
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
 
 def get_custom_voice_or_404(voice_id: str) -> tuple[dict[str, VoiceInfo], VoiceInfo]:
@@ -534,25 +550,38 @@ def repair_voice_audio(voice_id: str, reference_id: str | None = Query(default=N
     return VoiceAudioRepair(voice=updated, converted=converted)
 
 
-def recognize_reference_audio(reference: VoiceReference) -> str:
+def recognize_reference_audio(reference: VoiceReference, *, language: str = "zh") -> str:
     if not reference.reference_audio:
         raise HTTPException(status_code=422, detail="该参考片段没有可识别的音频。")
+    resolved_lang = (language or "zh").strip() or "zh"
     try:
         settings = resolve_runtime_settings(get_settings())
-        # Reference clips use the configured independent ASR backend. Keep
-        # this lifecycle separate from Vox/TTS so changing the TTS package
-        # cannot remove reference transcription.
+        transcriber = get_local_transcriber(settings)
+        # CPU-pinned SenseVoice needs zero GPU VRAM — run without grabbing the
+        # GPU lock or evicting a warmed Breeze/VoxCPM2/IndexTTS2 model.
+        runs_on_cpu_only = (
+            transcriber.runtime_model_id == "sensevoice"
+            and str(settings.sensevoice_device).strip().lower() == "cpu"
+        )
+        if runs_on_cpu_only:
+            return transcriber.transcribe_path(Path(reference.reference_audio), language=resolved_lang)
         with local_gpu_generation_lock:
-            transcriber = get_local_transcriber(settings)
-            # Short reference transcription fits beside ordinary VoxCPM2 on
-            # supported GPUs. Keep both resident while the shared generation
-            # lock guarantees that ASR and TTS never execute concurrently.
+            if is_realtime_runtime_reserved():
+                raise HTTPException(
+                    status_code=409,
+                    detail="实时语音模式正在独占显卡，请先结束实时模式或将本地 ASR 切换为 CPU 后再识别参考原文。",
+                )
+            # Short reference transcription fits beside warmed VoxCPM2/Breeze on
+            # supported GPUs; keep both resident while the shared generation
+            # lock guarantees ASR and TTS never execute concurrently.
             release_conflicting_runtimes(
                 transcriber.runtime_model_id,
                 settings,
-                preserve_model_ids=frozenset({"voxcpm2"}),
+                preserve_model_ids=frozenset({"voxcpm2", "breeze_tts2"}),
             )
-            return transcriber.transcribe_path(Path(reference.reference_audio), language="zh")
+            return transcriber.transcribe_path(Path(reference.reference_audio), language=resolved_lang)
+    except HTTPException:
+        raise
     except FileNotFoundError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except RuntimeError as exc:
@@ -562,30 +591,41 @@ def recognize_reference_audio(reference: VoiceReference) -> str:
 
 
 @router.post("/v1/tts/voices/{voice_id}/references/{reference_id}/recognize")
-def recognize_voice_reference_clip(voice_id: str, reference_id: str) -> dict[str, str]:
+def recognize_voice_reference_clip(
+    voice_id: str,
+    reference_id: str,
+    language: str = Query(default="zh"),
+) -> dict[str, str]:
     _, voice = get_custom_voice_or_404(voice_id)
     reference = get_reference_or_404(voice, reference_id)
-    return {"voice_id": voice_id, "reference_id": reference_id, "text": recognize_reference_audio(reference)}
+    return {
+        "voice_id": voice_id,
+        "reference_id": reference_id,
+        "text": recognize_reference_audio(reference, language=language),
+    }
 
 
 @router.post("/v1/tts/voices/{voice_id}/recognize")
-def recognize_voice_reference(voice_id: str) -> dict[str, str]:
+def recognize_voice_reference(voice_id: str, language: str = Query(default="zh")) -> dict[str, str]:
     """Fill a saved voice's transcript from its managed reference audio.
 
     The client deliberately decides whether to save the returned text so users
     can correct recognition errors before it becomes an extreme-clone prompt.
     """
     _, voice = get_custom_voice_or_404(voice_id)
-    return {"voice_id": voice_id, "text": recognize_reference_audio(active_reference_or_404(voice))}
+    return {"voice_id": voice_id, "text": recognize_reference_audio(active_reference_or_404(voice), language=language)}
 
 
 @router.delete("/v1/tts/voices/{voice_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_voice(voice_id: str) -> None:
     if voice_id in BUILTIN_VOICES:
         raise HTTPException(status_code=400, detail="Built-in voices cannot be deleted.")
-    custom_voices, _ = get_custom_voice_or_404(voice_id)
+    custom_voices, voice = get_custom_voice_or_404(voice_id)
+    settings = get_settings()
     del custom_voices[voice_id]
     save_custom_voices(custom_voices)
+    for ref in voice.references:
+        _delete_managed_reference_asset(ref, settings)
 
 
 def _delete_managed_reference_asset(reference: VoiceReference, settings) -> None:

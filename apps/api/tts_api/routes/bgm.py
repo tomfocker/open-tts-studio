@@ -16,6 +16,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Upload
 from fastapi.responses import FileResponse, StreamingResponse
 import httpx
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from tts_api.audio import probe_audio_metadata
 from tts_api.bgm_backup import (
@@ -547,7 +548,11 @@ def preview_online_bgm(
     if range_header:
         upstream_headers["Range"] = range_header
 
-    client = httpx.Client(timeout=30.0, follow_redirects=True)
+    client = httpx.Client(
+        timeout=30.0,
+        follow_redirects=True,
+        event_hooks={"response": [lambda resp: _check_redirect_target(resp, require_douyin_host=True)]},
+    )
     try:
         req = client.build_request("GET", desc.url, headers=upstream_headers)
         upstream = client.send(req, stream=True)
@@ -657,6 +662,31 @@ def _guess_media_ext(raw_bytes: bytes, content_type: str, url: str) -> str:
     return "mp3"
 
 
+BGM_BACKUP_MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024  # 2 GiB safety cap for ZIP backup uploads
+
+
+async def _read_upload_limited(upload: UploadFile, max_bytes: int, *, too_large_detail: str) -> bytes:
+    """Read an UploadFile in bounded chunks to avoid unbounded memory allocation."""
+    buf = bytearray()
+    while True:
+        chunk = await upload.read(256 * 1024)
+        if not chunk:
+            break
+        buf.extend(chunk)
+        if len(buf) > max_bytes:
+            raise HTTPException(status_code=413, detail=too_large_detail)
+    return bytes(buf)
+
+
+def _check_redirect_target(response: httpx.Response, *, require_douyin_host: bool = False) -> None:
+    """Re-validate redirect targets on every hop to block SSRF redirects."""
+    if response.is_redirect:
+        location = response.headers.get("location")
+        if location:
+            next_url = str(response.url.join(location))
+            _validate_public_media_url(next_url, require_douyin_host=require_douyin_host)
+
+
 def _download_media_from_urls(urls: list[str], *, referer: str) -> tuple[bytes, str]:
     headers = {
         "User-Agent": (
@@ -666,7 +696,12 @@ def _download_media_from_urls(urls: list[str], *, referer: str) -> tuple[bytes, 
         "Referer": referer or "https://www.douyin.com/",
     }
     last_error = "音频下载失败。"
-    with httpx.Client(timeout=120.0, follow_redirects=True, headers=headers) as client:
+    with httpx.Client(
+        timeout=120.0,
+        follow_redirects=True,
+        headers=headers,
+        event_hooks={"response": [lambda resp: _check_redirect_target(resp, require_douyin_host=False)]},
+    ) as client:
         for candidate in urls:
             try:
                 safe_url = _validate_public_media_url(candidate)
@@ -721,7 +756,11 @@ def preview_douyin_bgm(
     if range_header:
         upstream_headers["Range"] = range_header
 
-    client = httpx.Client(timeout=30.0, follow_redirects=True)
+    client = httpx.Client(
+        timeout=30.0,
+        follow_redirects=True,
+        event_hooks={"response": [lambda resp: _check_redirect_target(resp, require_douyin_host=True)]},
+    )
     try:
         req = client.build_request("GET", safe_url, headers=upstream_headers)
         upstream = client.send(req, stream=True)
@@ -954,20 +993,23 @@ async def convert_ncm_upload(
     save_to_library: bool = Form(default=False),
     name: str = Form(default=""),
 ) -> BgmImportResult:
-    raw_bytes = await file.read()
+    raw_bytes = await _read_upload_limited(
+        file,
+        NCM_MAX_UPLOAD_BYTES,
+        too_large_detail="NCM 文件超过 150 MB 上限。",
+    )
     if not raw_bytes:
         raise HTTPException(status_code=400, detail="上传的 NCM 文件为空。")
-    if len(raw_bytes) > NCM_MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="NCM 文件超过 150 MB 上限。")
 
     try:
-        decoded = decrypt_ncm_bytes(raw_bytes, fallback_name=file.filename or "")
+        decoded = await run_in_threadpool(decrypt_ncm_bytes, raw_bytes, fallback_name=file.filename or "")
     except NcmDecodeError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     settings = get_settings()
     try:
-        converted_bytes = transcode_audio_bytes(
+        converted_bytes = await run_in_threadpool(
+            transcode_audio_bytes,
             decoded.audio_bytes,
             decoded.source_format,
             output_format,
@@ -985,7 +1027,8 @@ async def convert_ncm_upload(
     ext = f".{output_format}"
 
     if save_to_library:
-        saved = _persist_library_clip(
+        saved = await run_in_threadpool(
+            _persist_library_clip,
             settings,
             audio_bytes=converted_bytes,
             ext=ext,
@@ -1189,35 +1232,47 @@ async def import_bgm_backup_upload(
     duplicate_strategy: Literal["skip", "overwrite", "keep_both"] = Form(default="skip"),
 ) -> BgmBackupImportResponse:
     settings = get_settings()
-    raw_bytes = await file.read()
-    if not raw_bytes:
-        raise HTTPException(status_code=400, detail="上传的备份文件为空。")
     cache_dir = settings.bgm_dir / "_cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
     tmp_zip = cache_dir / f"import-{uuid.uuid4().hex[:12]}.zip"
     try:
-        tmp_zip.write_bytes(raw_bytes)
-        with _LOCK:
-            records = _load_records(settings)
-            outcome = import_bgm_backup_package(
-                package_path=tmp_zip,
-                existing_records=records,
-                settings=settings,
-                duplicate_strategy=duplicate_strategy,
-                probe_duration_fn=_probe_duration,
-            )
-            next_records = outcome["records"]
-            assert isinstance(next_records, list)
-            _save_records(settings, next_records)
-            imported_raw = outcome["imported"]
-            assert isinstance(imported_raw, list)
-            return BgmBackupImportResponse(
-                imported=[_to_public_record(item) for item in imported_raw],
-                imported_count=int(outcome["imported_count"]),
-                skipped_count=int(outcome["skipped_count"]),
-                updated_count=int(outcome["updated_count"]),
-                warnings=list(outcome["warnings"]),
-            )
+        total_written = 0
+        with tmp_zip.open("wb") as handle:
+            while True:
+                chunk = await file.read(512 * 1024)
+                if not chunk:
+                    break
+                total_written += len(chunk)
+                if total_written > BGM_BACKUP_MAX_UPLOAD_BYTES:
+                    raise HTTPException(status_code=413, detail="备份文件超过 2 GB 上限。")
+                handle.write(chunk)
+        if total_written <= 0:
+            raise HTTPException(status_code=400, detail="上传的备份文件为空。")
+
+        def _apply_import() -> BgmBackupImportResponse:
+            with _LOCK:
+                records = _load_records(settings)
+                outcome = import_bgm_backup_package(
+                    package_path=tmp_zip,
+                    existing_records=records,
+                    settings=settings,
+                    duplicate_strategy=duplicate_strategy,
+                    probe_duration_fn=_probe_duration,
+                )
+                next_records = outcome["records"]
+                assert isinstance(next_records, list)
+                _save_records(settings, next_records)
+                imported_raw = outcome["imported"]
+                assert isinstance(imported_raw, list)
+                return BgmBackupImportResponse(
+                    imported=[_to_public_record(item) for item in imported_raw],
+                    imported_count=int(outcome["imported_count"]),
+                    skipped_count=int(outcome["skipped_count"]),
+                    updated_count=int(outcome["updated_count"]),
+                    warnings=list(outcome["warnings"]),
+                )
+
+        return await run_in_threadpool(_apply_import)
     finally:
         tmp_zip.unlink(missing_ok=True)
 
@@ -1256,11 +1311,13 @@ async def save_bgm_clip(
     if not clean_name:
         raise HTTPException(status_code=400, detail="配乐名称不能为空。")
 
-    raw_bytes = await file.read()
+    raw_bytes = await _read_upload_limited(
+        file,
+        BGM_MAX_UPLOAD_BYTES,
+        too_large_detail="配乐片段超过 80 MB 上限。",
+    )
     if not raw_bytes:
         raise HTTPException(status_code=400, detail="上传的配乐音频内容为空。")
-    if len(raw_bytes) > BGM_MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="配乐片段超过 80 MB 上限。")
 
     original_ext = Path(file.filename or "clip.wav").suffix.lower()
     ext = original_ext if original_ext in ALLOWED_BGM_EXTENSIONS else ".wav"
@@ -1268,7 +1325,8 @@ async def save_bgm_clip(
         raise HTTPException(status_code=400, detail="无效的 WAV 音频数据。")
 
     settings = get_settings()
-    return _persist_library_clip(
+    return await run_in_threadpool(
+        _persist_library_clip,
         settings,
         audio_bytes=raw_bytes,
         ext=ext,

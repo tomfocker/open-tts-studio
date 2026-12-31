@@ -6,7 +6,13 @@ import threading
 from tts_api.adapters.breeze_tts2 import get_breeze_tts2_service_manager, get_breeze_tts2_status, release_breeze_tts2_service
 from tts_api.adapters.indextts2_worker import get_indextts2_worker_client, get_indextts2_worker_status, release_indextts2_worker
 from tts_api.adapters.local_http import LOCAL_HTTP_CLIENT, get_listening_loopback_ports, should_probe_loopback_port
-from tts_api.adapters.sensevoice import get_sensevoice_service_manager, get_sensevoice_status, release_sensevoice_service
+from tts_api.adapters.sensevoice import (
+    _key as _sensevoice_manager_key,
+    get_sensevoice_service_manager,
+    get_sensevoice_status,
+    release_sensevoice_by_endpoint,
+    release_sensevoice_service,
+)
 from tts_api.adapters.voxcpm2 import get_voxcpm2_service_manager, get_voxcpm2_status, release_voxcpm2_service
 from tts_api.adapters.whispera_streaming import get_whispera_streaming_status, release_whispera_streaming_service
 from tts_api.config import Settings
@@ -94,6 +100,15 @@ def prewarm_realtime_asr(settings: Settings, *, prefer_cpu: bool = False) -> dic
             "sensevoice",
             realtime_settings,
             preserve_realtime_pair=True,
+        )
+        # If Studio previously started a managed SenseVoice worker on the same
+        # host:port with a different device (e.g. cuda/auto -> cpu), stop it
+        # cleanly so it is not misidentified as an external SenseVoice server.
+        release_sensevoice_by_endpoint(
+            realtime_settings.sensevoice_api_host,
+            realtime_settings.sensevoice_api_port,
+            exclude_key=_sensevoice_manager_key(realtime_settings),
+            force=True,
         )
         manager = get_sensevoice_service_manager(realtime_settings)
         before = manager.status(probe_timeout_seconds=0.25)

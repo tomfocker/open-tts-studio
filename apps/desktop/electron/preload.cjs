@@ -19,11 +19,20 @@ contextBridge.exposeInMainWorld("desktopConfig", {
 });
 
 contextBridge.exposeInMainWorld("desktopBackend", {
-  ensureOnline: () => ipcRenderer.invoke("backend:ensure-online")
+  ensureOnline: () => ipcRenderer.invoke("backend:ensure-online"),
+  restart: () => ipcRenderer.invoke("backend:restart"),
+  onStatusChanged: (listener) => {
+    const channel = "backend:status-changed";
+    const handler = (_event, payload) => listener(payload);
+    ipcRenderer.on(channel, handler);
+    return () => ipcRenderer.removeListener(channel, handler);
+  }
 });
 
 contextBridge.exposeInMainWorld("desktopSystem", {
-  setKeepAwake: (active, reason = "batch-tts") => ipcRenderer.invoke("system:set-keep-awake", Boolean(active), reason)
+  setKeepAwake: (active, reason = "batch-tts") => ipcRenderer.invoke("system:set-keep-awake", Boolean(active), reason),
+  setActiveTasks: (reason, active, label = "") => ipcRenderer.invoke("system:set-active-tasks", reason, Boolean(active), label),
+  openLogsDir: () => ipcRenderer.invoke("system:open-logs-dir")
 });
 
 contextBridge.exposeInMainWorld("desktopStorage", {

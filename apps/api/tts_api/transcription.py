@@ -22,7 +22,7 @@ from tts_api.adapters.asr import get_local_transcriber
 from tts_api.adapters.qwen_asr import QwenASRTranscriber, TimestampedQwenTranscription
 from tts_api.audio import probe_audio_metadata
 from tts_api.config import Settings, get_settings
-from tts_api.runtime_memory import local_gpu_generation_lock, release_conflicting_runtimes
+from tts_api.runtime_memory import is_realtime_runtime_reserved, local_gpu_generation_lock, release_conflicting_runtimes
 from tts_api.schemas import (
     TranscriptionBackend,
     TranscriptionJobInfo,
@@ -477,39 +477,49 @@ class TranscriptionRunner:
         _sample_rate, duration_seconds = probe_audio_metadata(work.input_path, settings.ffmpeg_path)
         if duration_seconds <= 0:
             raise TranscriptionError("媒体音轨时长为零，无法进行本地转写。")
-        with local_gpu_generation_lock:
-            if work.request.backend == TranscriptionBackend.qwen3:
-                transcriber = QwenASRTranscriber(settings)
-                release_conflicting_runtimes(transcriber.runtime_model_id, settings)
-                if work.request.output_format == TranscriptionOutputFormat.srt:
-                    timed = transcriber.transcribe_timestamped_path(
-                        work.input_path,
-                        language=work.request.language,
-                        on_process=lambda process: self._track_process(job_id, process),
-                    )
-                    tokens = _tokens_from_timestamps(timed, duration_seconds)
-                    segments = build_subtitle_segments(tokens)
-                    # The aligned token sequence is the authoritative SRT
-                    # transcript. The raw chunk text can be shorter when a
-                    # repeated phrase confuses its text-only overlap merger.
-                    text = timed.text
-                    warnings: list[str] = list(timed.warnings)
-                    token_text = "".join(token.text for token in tokens)
-                    if _comparable_text(text) != _comparable_text(token_text):
-                        warnings.append("asr_alignment_text_mismatch: 已保留原始 ASR 文本与真实时间轴 token，请复核字幕。")
-                    self.store.mark_completed(
-                        job_id,
-                        text=text,
-                        model=timed.model,
-                        duration_seconds=duration_seconds,
-                        tokens=tokens,
-                        segments=segments,
-                        warnings=warnings,
-                    )
-                    return
+        runs_cpu_sensevoice = (
+            work.request.backend == TranscriptionBackend.sensevoice
+            and str(settings.sensevoice_device).strip().lower() == "cpu"
+        )
+        if runs_cpu_sensevoice:
             transcriber = get_local_transcriber(settings, backend=work.request.backend.value)
-            release_conflicting_runtimes(transcriber.runtime_model_id, settings)
             text = transcriber.transcribe_path(work.input_path, language=work.request.language)
+        else:
+            with local_gpu_generation_lock:
+                if is_realtime_runtime_reserved():
+                    raise TranscriptionError("实时语音模式正在独占显卡，请先结束实时模式或将 SenseVoice 切换为 CPU 后再转写。")
+                if work.request.backend == TranscriptionBackend.qwen3:
+                    transcriber = QwenASRTranscriber(settings)
+                    release_conflicting_runtimes(transcriber.runtime_model_id, settings)
+                    if work.request.output_format == TranscriptionOutputFormat.srt:
+                        timed = transcriber.transcribe_timestamped_path(
+                            work.input_path,
+                            language=work.request.language,
+                            on_process=lambda process: self._track_process(job_id, process),
+                        )
+                        tokens = _tokens_from_timestamps(timed, duration_seconds)
+                        segments = build_subtitle_segments(tokens)
+                        # The aligned token sequence is the authoritative SRT
+                        # transcript. The raw chunk text can be shorter when a
+                        # repeated phrase confuses its text-only overlap merger.
+                        text = timed.text
+                        warnings: list[str] = list(timed.warnings)
+                        token_text = "".join(token.text for token in tokens)
+                        if _comparable_text(text) != _comparable_text(token_text):
+                            warnings.append("asr_alignment_text_mismatch: 已保留原始 ASR 文本与真实时间轴 token，请复核字幕。")
+                        self.store.mark_completed(
+                            job_id,
+                            text=text,
+                            model=timed.model,
+                            duration_seconds=duration_seconds,
+                            tokens=tokens,
+                            segments=segments,
+                            warnings=warnings,
+                        )
+                        return
+                transcriber = get_local_transcriber(settings, backend=work.request.backend.value)
+                release_conflicting_runtimes(transcriber.runtime_model_id, settings)
+                text = transcriber.transcribe_path(work.input_path, language=work.request.language)
         self.store.mark_completed(
             job_id,
             text=text,

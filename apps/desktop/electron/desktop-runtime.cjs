@@ -669,18 +669,86 @@ async function waitForBackend(options) {
   return false;
 }
 
+const DEFAULT_MAX_LOG_BYTES = 10 * 1024 * 1024; // 10 MiB per log file
+
+function resolveWindowBackgroundColor(theme) {
+  return theme === "dark" ? "#0c1017" : "#dfe6ef";
+}
+
+function rotateLogFileIfOversized(filePath, maxBytes = DEFAULT_MAX_LOG_BYTES, fsApi = fs) {
+  try {
+    if (!fsApi.existsSync(filePath)) {
+      return false;
+    }
+    const stat = fsApi.statSync(filePath);
+    if (!stat || stat.size < maxBytes) {
+      return false;
+    }
+    const prevPath = `${filePath}.prev`;
+    if (fsApi.existsSync(prevPath)) {
+      fsApi.unlinkSync(prevPath);
+    }
+    fsApi.renameSync(filePath, prevPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function createActiveTaskGuard() {
+  const active = new Map();
+
+  function setTaskState(reason, isActive, label = "") {
+    const key = String(reason || "default").trim() || "default";
+    if (isActive) {
+      active.set(key, String(label || key));
+    } else {
+      active.delete(key);
+    }
+    return getState();
+  }
+
+  function getState() {
+    return {
+      hasActive: active.size > 0,
+      reasons: Array.from(active.keys()),
+      labels: Array.from(active.values())
+    };
+  }
+
+  function clear() {
+    active.clear();
+  }
+
+  return {
+    setTaskState,
+    hasActiveTasks: () => active.size > 0,
+    getState,
+    clear
+  };
+}
+
 function spawnBackendProcess(paths, port = DEFAULT_API_PORT, spawnFn = childProcess.spawn) {
   const launchOptions = buildBackendLaunchOptions(paths, port);
   fs.mkdirSync(paths.logsDir, { recursive: true });
-  const stdout = fs.openSync(path.join(paths.logsDir, "desktop-api.out.log"), "a");
-  const stderr = fs.openSync(path.join(paths.logsDir, "desktop-api.err.log"), "a");
+  const outLogPath = path.join(paths.logsDir, "desktop-api.out.log");
+  const errLogPath = path.join(paths.logsDir, "desktop-api.err.log");
+  rotateLogFileIfOversized(outLogPath);
+  rotateLogFileIfOversized(errLogPath);
+  const stdout = fs.openSync(outLogPath, "a");
+  const stderr = fs.openSync(errLogPath, "a");
 
-  return spawnFn(launchOptions.filePath, launchOptions.args, {
-    cwd: launchOptions.cwd,
-    env: launchOptions.env,
-    windowsHide: true,
-    stdio: ["ignore", stdout, stderr]
-  });
+  try {
+    return spawnFn(launchOptions.filePath, launchOptions.args, {
+      cwd: launchOptions.cwd,
+      env: launchOptions.env,
+      windowsHide: true,
+      stdio: ["ignore", stdout, stderr]
+    });
+  } finally {
+    try { fs.closeSync(stdout); } catch { /* ignore */ }
+    try { fs.closeSync(stderr); } catch { /* ignore */ }
+  }
 }
 
 async function ensureBackend(options) {
@@ -707,12 +775,22 @@ function createBackendSupervisor(options) {
   const restartOnExit = options.restartOnExit ?? true;
   const restartDelayMs = options.restartDelayMs ?? 1200;
   const maxUnexpectedExitRetries = options.maxUnexpectedExitRetries ?? 2;
+  const onStatusChanged = typeof options.onStatusChanged === "function" ? options.onStatusChanged : null;
   let backendProcess = null;
   let recoveryPromise = null;
   let lastError = null;
   let stopped = false;
   let restartTimer = null;
   let unexpectedExitRetries = 0;
+
+  function emitStatus(payload) {
+    if (!onStatusChanged) return;
+    try {
+      onStatusChanged(payload);
+    } catch {
+      // Status listeners must never break supervision.
+    }
+  }
 
   function clearRestartTimer() {
     if (restartTimer) {
@@ -722,10 +800,22 @@ function createBackendSupervisor(options) {
   }
 
   function scheduleRecovery() {
-    if (!restartOnExit || stopped || recoveryPromise || restartTimer || unexpectedExitRetries >= maxUnexpectedExitRetries) {
+    if (!restartOnExit || stopped || recoveryPromise || restartTimer) {
+      return;
+    }
+    if (unexpectedExitRetries >= maxUnexpectedExitRetries) {
+      const errorMessage = lastError || "本地后端多次意外退出，自动重启已暂停，请手动重启或查看日志。";
+      lastError = errorMessage;
+      emitStatus({ ready: false, status: "failed", error: errorMessage, retries: unexpectedExitRetries });
       return;
     }
     unexpectedExitRetries += 1;
+    emitStatus({
+      ready: false,
+      status: "recovering",
+      error: lastError || "本地后端连接中断，正在自动重启…",
+      retries: unexpectedExitRetries
+    });
     restartTimer = setTimeout(async () => {
       restartTimer = null;
       const result = await ensureOnline();
@@ -770,7 +860,9 @@ function createBackendSupervisor(options) {
       if (await isHealthy()) {
         lastError = null;
         unexpectedExitRetries = 0;
-        return { ready: true, status: backendProcess ? "ready" : "reused", process: backendProcess };
+        const result = { ready: true, status: backendProcess ? "ready" : "reused", process: backendProcess };
+        emitStatus({ ready: true, status: result.status, error: null, retries: 0 });
+        return result;
       }
 
       if (backendProcess) {
@@ -786,12 +878,15 @@ function createBackendSupervisor(options) {
         if (ready) {
           lastError = null;
           unexpectedExitRetries = 0;
+          emitStatus({ ready: true, status: "started", error: null, retries: 0 });
           return { ready: true, status: "started", process: backendProcess };
         }
         lastError = "本地后端未在预期时间内恢复，请查看任务诊断。";
+        emitStatus({ ready: false, status: "unavailable", error: lastError, retries: unexpectedExitRetries });
         return { ready: false, status: "unavailable", process: backendProcess, error: lastError };
       } catch (error) {
         lastError = error instanceof Error ? error.message : "无法启动本地后端。";
+        emitStatus({ ready: false, status: "failed", error: lastError, retries: unexpectedExitRetries });
         return { ready: false, status: "failed", process: backendProcess, error: lastError };
       }
     })();
@@ -803,8 +898,21 @@ function createBackendSupervisor(options) {
     }
   }
 
+  async function restart() {
+    clearRestartTimer();
+    unexpectedExitRetries = 0;
+    stopped = false;
+    if (backendProcess) {
+      const processToTerminate = backendProcess;
+      backendProcess = null;
+      terminate(processToTerminate);
+    }
+    return ensureOnline();
+  }
+
   return {
     ensureOnline,
+    restart,
     getProcess: () => backendProcess,
     getLastError: () => lastError,
     stop: () => {
@@ -1233,6 +1341,7 @@ module.exports = {
   chooseFrontendTarget,
   clearConfiguredStorageRoot,
   createDesktopPaths,
+  createActiveTaskGuard,
   createBackendSupervisor,
   createPowerSaveController,
   ensureBackend,
@@ -1253,6 +1362,8 @@ module.exports = {
   resolvePreferredStorageRoot,
   resolveManagedStorage,
   resolveFfmpegPath,
+  resolveWindowBackgroundColor,
+  rotateLogFileIfOversized,
   saveSettingsBackup,
   saveTranscriptionExport,
   selectDirectory,

@@ -385,7 +385,7 @@ def test_voice_reference_recognition_returns_editable_transcript(tmp_path: Path,
 
     assert response.status_code == 200
     assert response.json() == {"voice_id": created["id"], "text": "自动识别出的参考音频原文。"}
-    assert captured["released"] == ("sensevoice", {"preserve_model_ids": frozenset({"voxcpm2"})})
+    assert captured["released"] == ("sensevoice", {"preserve_model_ids": frozenset({"voxcpm2", "breeze_tts2"})})
     assert captured["reference_audio"] == created["reference_audio"]
 
 

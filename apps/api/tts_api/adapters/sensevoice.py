@@ -124,6 +124,16 @@ class SenseVoiceServiceManager:
         self.work_dir.mkdir(parents=True, exist_ok=True)
         self._close_process_log()
         self._process_log_handle = self.log_path.open("a", encoding="utf-8")
+        popen_kwargs: dict = {
+            "cwd": str(SENSEVOICE_SERVER.parent),
+            "env": self.build_environment(),
+            "stdin": subprocess.DEVNULL,
+            "stdout": self._process_log_handle,
+            "stderr": subprocess.STDOUT,
+            "text": True,
+        }
+        if self.popen is subprocess.Popen and os.name == "nt":
+            popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
             self.process = self.popen(
                 [
@@ -142,12 +152,7 @@ class SenseVoiceServiceManager:
                     "--ffmpeg-path",
                     str(self.settings.ffmpeg_path),
                 ],
-                cwd=str(SENSEVOICE_SERVER.parent),
-                env=self.build_environment(),
-                stdin=subprocess.DEVNULL,
-                stdout=self._process_log_handle,
-                stderr=subprocess.STDOUT,
-                text=True,
+                **popen_kwargs,
             )
         except Exception:
             self._close_process_log()
@@ -320,9 +325,25 @@ def get_sensevoice_status(settings: Settings | None = None, probe_timeout_second
 
 
 def shutdown_sensevoice_services() -> None:
-    for manager in _service_managers.values():
-        manager.shutdown()
+    for manager in list(_service_managers.values()):
+        manager.force_shutdown()
     _service_managers.clear()
+
+
+def release_sensevoice_by_endpoint(
+    host: str,
+    port: int,
+    *,
+    exclude_key: tuple[str, int, str, str, str] | None = None,
+    force: bool = True,
+) -> bool:
+    """Stop any managed SenseVoice worker bound to (host, port) with a different config/device."""
+    released = False
+    for key, manager in list(_service_managers.items()):
+        if key[0] == host and key[1] == port and key != exclude_key:
+            stopped = manager.force_shutdown() if force else manager.shutdown()
+            released = stopped or released
+    return released
 
 
 def release_sensevoice_service(settings: Settings | None = None, force: bool = False) -> bool:
