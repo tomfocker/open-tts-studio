@@ -13,6 +13,7 @@ from tts_api.adapters.voxcpm2 import VoxCpm2Adapter
 from tts_api.config import get_settings
 from tts_api.errors import unknown_model_error, unsupported_adapter_error
 from tts_api.jobs import run_tracked_synthesis
+from tts_api.lexicon import apply_lexicon
 from tts_api.model_capabilities import validate_speech_request_capabilities
 from tts_api.model_health import check_model_instance
 from tts_api.model_instances import get_model_instance, mark_model_instance_success
@@ -127,26 +128,39 @@ def synthesize_with_registered_adapter(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
+    # Apply pronunciation lexicon rules before invoking the adapter.
+    transformed_input, _applied_rules = apply_lexicon(
+        request.input,
+        engine=request.model,
+        project_id=request.project_id,
+        settings=settings,
+    )
+    effective_request = (
+        request.model_copy(update={"input": transformed_input})
+        if transformed_input and transformed_input != request.input
+        else request
+    )
+
     def synthesize_adapter(on_inference_started: Callable[[], None] | None = None) -> SpeechResult:
         if model.adapter == "mock":
-            return MockTtsAdapter(settings=settings).synthesize(request)
+            return MockTtsAdapter(settings=settings).synthesize(effective_request)
         if model.adapter == "voxcpm2":
             adapter = VoxCpm2Adapter(settings=settings)
             if on_inference_started is not None:
                 adapter.on_inference_started = on_inference_started
-            return adapter.synthesize(request)
+            return adapter.synthesize(effective_request)
         if model.adapter == "indextts2":
             adapter = IndexTts2Adapter(settings=settings)
             if on_inference_started is not None:
                 adapter.on_inference_started = on_inference_started
-            return adapter.synthesize(request)
+            return adapter.synthesize(effective_request)
         if model.adapter == "breeze_tts2":
             adapter = BreezeTts2Adapter(settings=settings)
             if on_inference_started is not None:
                 adapter.on_inference_started = on_inference_started
-            return adapter.synthesize(request)
+            return adapter.synthesize(effective_request)
         if model.adapter == "doubao_web":
-            return DoubaoWebAdapter(settings=settings).synthesize(request)
+            return DoubaoWebAdapter(settings=settings).synthesize(effective_request)
         raise unsupported_adapter_error(model.adapter)
 
     if model.adapter == "doubao_web":

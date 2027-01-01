@@ -1,10 +1,12 @@
 """OpenAI-style one-shot ASR plus managed local audio/video transcription jobs."""
 
+import mimetypes
 from pathlib import Path
+from urllib.parse import quote
 from uuid import uuid4
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 
 from tts_api.adapters.asr import get_local_transcriber
 from tts_api.config import get_settings
@@ -129,6 +131,39 @@ def retry_transcription_job(job_id: str) -> TranscriptionJobInfo:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+def _export_content_disposition(source_file_name: str | None, fallback_stem: str, ext: str) -> str:
+    stem = Path(source_file_name or "").stem.strip() or fallback_stem
+    safe_ascii = "".join(ch if ch.isascii() and (ch.isalnum() or ch in "._- ") else "_" for ch in stem).strip("._ ")
+    ascii_name = f"{safe_ascii or fallback_stem}.{ext}"
+    utf8_name = quote(f"{stem}.{ext}", safe="")
+    return f'attachment; filename="{ascii_name}"; filename*=UTF-8\'\'{utf8_name}'
+
+
+@router.delete("/v1/transcriptions/{job_id}")
+def delete_transcription_job(job_id: str) -> dict[str, object]:
+    try:
+        get_transcription_store().delete_terminal(job_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Unknown transcription job")
+    except (TranscriptionError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"deleted": True, "id": job_id}
+
+
+@router.get("/v1/transcriptions/{job_id}/source")
+def stream_transcription_source(job_id: str) -> FileResponse:
+    job = get_transcription_store().get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Unknown transcription job")
+    settings = get_settings()
+    candidates = sorted(settings.transcription_input_dir.glob(f"{job.input_id}.*"))
+    target = next((p for p in candidates if p.is_file() and not p.name.endswith(".part")), None)
+    if target is None:
+        raise HTTPException(status_code=404, detail="原始媒体缓存已清理，无法播放原音。")
+    media_type, _ = mimetypes.guess_type(str(target))
+    return FileResponse(path=target, media_type=media_type or "application/octet-stream", filename=job.source_file_name)
+
+
 @router.get("/v1/transcriptions/{job_id}/export.txt", response_class=PlainTextResponse)
 def export_transcription_txt(job_id: str) -> PlainTextResponse:
     job = get_transcription_store().get(job_id)
@@ -138,7 +173,7 @@ def export_transcription_txt(job_id: str) -> PlainTextResponse:
         raise HTTPException(status_code=409, detail="转写尚未完成，无法导出 TXT。")
     return PlainTextResponse(
         job.text,
-        headers={"Content-Disposition": 'attachment; filename="transcription.txt"'},
+        headers={"Content-Disposition": _export_content_disposition(job.source_file_name, "transcription", "txt")},
         media_type="text/plain; charset=utf-8",
     )
 
@@ -154,6 +189,6 @@ def export_transcription_srt(job_id: str) -> PlainTextResponse:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return PlainTextResponse(
         content,
-        headers={"Content-Disposition": 'attachment; filename="subtitles.srt"'},
+        headers={"Content-Disposition": _export_content_disposition(job.source_file_name, "subtitles", "srt")},
         media_type="application/x-subrip; charset=utf-8",
     )

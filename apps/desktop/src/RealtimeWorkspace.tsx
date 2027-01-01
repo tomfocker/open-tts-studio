@@ -5,9 +5,11 @@ import {
   Check,
   CircleAlert,
   Cloud,
+  Copy,
   Cpu,
   Download,
   Gauge,
+  History,
   KeyRound,
   Loader2,
   MessageSquare,
@@ -15,6 +17,7 @@ import {
   Pause,
   Radio,
   RefreshCw,
+  Save,
   Send,
   ShieldCheck,
   SlidersHorizontal,
@@ -30,18 +33,22 @@ import {
 } from "lucide-react";
 
 import {
+  deleteRealtimeSession,
   downloadRealtimeSmartTurn,
   fetchRealtimeCapabilities,
+  fetchRealtimeSessions,
   fetchVoices,
   getApiBase,
+  saveRealtimeSession,
   testRealtimeLlm,
+  toRealtimeSessionExportUrl,
   warmupRealtimeVoice,
   type RealtimeCapabilities,
   type RealtimeEngineId,
   type RealtimePrewarmStatus
 } from "./api";
 import { SiriVoiceOrb, type OrbAudioSample, type SiriOrbMode } from "./components/SiriVoiceOrb";
-import type { GlobalLlmSettings, VoiceInfo } from "./types";
+import type { GlobalLlmSettings, RealtimeSessionRecord, VoiceInfo } from "./types";
 import { downsamplePcm16AntiAliased, RealtimeAecAudioPlayer } from "./utils/realtimeAudio";
 import "./realtime-workspace.css";
 
@@ -222,6 +229,15 @@ export function RealtimeWorkspace({
     return Number.isFinite(raw) && raw >= 0.25 && raw <= 0.85 ? raw : 0.5;
   });
   const [micDevices, setMicDevices] = useState<MediaDeviceInfo[]>([]);
+  const [outputDevices, setOutputDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedOutputId, setSelectedOutputId] = useState<string>(() => (
+    window.localStorage.getItem("opentts-realtime-output-device") || ""
+  ));
+  const [savedSessions, setSavedSessions] = useState<RealtimeSessionRecord[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [sessionsOpen, setSessionsOpen] = useState(false);
+  const [sessionSaving, setSessionSaving] = useState(false);
+  const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const [selectedMicId, setSelectedMicId] = useState<string>(() => (
     window.localStorage.getItem("opentts-realtime-mic-device") || ""
   ));
@@ -388,13 +404,48 @@ export function RealtimeWorkspace({
     try {
       const list = await navigator.mediaDevices.enumerateDevices();
       const inputs = list.filter((device) => device.kind === "audioinput");
+      const outputs = list.filter((device) => device.kind === "audiooutput");
       setMicDevices(inputs);
+      setOutputDevices(outputs);
       setSelectedMicId((current) => {
         if (!current) return "";
         return inputs.some((device) => device.deviceId === current) ? current : "";
       });
+      setSelectedOutputId((current) => {
+        if (!current) return "";
+        return outputs.some((device) => device.deviceId === current) ? current : "";
+      });
     } catch {
       // Permission not yet granted or environment does not expose device list.
+    }
+  }, []);
+
+  useEffect(() => {
+    window.localStorage.setItem("opentts-realtime-output-device", selectedOutputId);
+    if (playerRef.current && selectedOutputId) {
+      void playerRef.current.setSinkId(selectedOutputId);
+    }
+  }, [selectedOutputId]);
+
+  const loadSavedLocalSessions = useCallback(async () => {
+    try {
+      setSavedSessions(await fetchRealtimeSessions("local"));
+    } catch {
+      // ignore offline
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadSavedLocalSessions();
+  }, [loadSavedLocalSessions]);
+
+  const handleCopyLocalMessage = useCallback(async (message: ChatMessage) => {
+    try {
+      await navigator.clipboard.writeText(message.text);
+      setCopiedMessageId(message.id);
+      window.setTimeout(() => setCopiedMessageId((cur) => (cur === message.id ? null : cur)), 1400);
+    } catch {
+      // ignore
     }
   }, []);
 
@@ -425,6 +476,58 @@ export function RealtimeWorkspace({
     if (preferredEngine === "breeze_tts2" || preferredEngine === "voxcpm2") return preferredEngine;
     return resolvedEngine;
   }, [preferredEngine, resolvedEngine]);
+
+  const handleSaveLocalSession = useCallback(async () => {
+    const valid = messages.filter((m) => (m.role === "user" || m.role === "assistant") && !m.pending && m.text.trim());
+    if (!valid.length) return;
+    setSessionSaving(true);
+    try {
+      const activeVoiceName = allVoices.find((v) => v.id === voiceId)?.name || "";
+      const saved = await saveRealtimeSession({
+        id: activeSessionId,
+        mode: "local",
+        engine: effectiveEngine,
+        voice_name: activeVoiceName,
+        messages: valid.map((m) => ({
+          id: m.id,
+          role: m.role === "user" ? "user" : "assistant",
+          text: m.text,
+          engine: effectiveEngine,
+          voice_name: m.role === "assistant" ? activeVoiceName : undefined
+        }))
+      });
+      setActiveSessionId(saved.id);
+      setSavedSessions((cur) => [saved, ...cur.filter((item) => item.id !== saved.id)]);
+      setStatusText(`已保存对话「${saved.title}」`);
+    } catch {
+      setStatusText("保存会话失败，请稍后重试。");
+    } finally {
+      setSessionSaving(false);
+    }
+  }, [activeSessionId, allVoices, effectiveEngine, messages, voiceId]);
+
+  const handleExportLocalSession = useCallback(async (format: "md" | "txt") => {
+    const valid = messages.filter((m) => (m.role === "user" || m.role === "assistant") && !m.pending && m.text.trim());
+    if (!valid.length) return;
+    let sid = activeSessionId;
+    if (!sid) {
+      const activeVoiceName = allVoices.find((v) => v.id === voiceId)?.name || "";
+      const saved = await saveRealtimeSession({
+        mode: "local",
+        engine: effectiveEngine,
+        voice_name: activeVoiceName,
+        messages: valid.map((m) => ({
+          id: m.id,
+          role: m.role === "user" ? "user" : "assistant",
+          text: m.text
+        }))
+      });
+      sid = saved.id;
+      setActiveSessionId(saved.id);
+      setSavedSessions((cur) => [saved, ...cur.filter((item) => item.id !== saved.id)]);
+    }
+    window.open(toRealtimeSessionExportUrl(sid, format), "_blank", "noopener,noreferrer");
+  }, [activeSessionId, allVoices, effectiveEngine, messages, voiceId]);
 
   const compatibleVoices = useMemo(() => {
     const base = allVoices.filter((voice) => Boolean(voice.reference_audio) && !voice.model_binding);
@@ -1709,16 +1812,52 @@ export function RealtimeWorkspace({
             <span>支持语音实时转写与文字输入</span>
           </div>
           <div className="siriDrawerHeaderActions">
+            <button
+              type="button"
+              className="realtimeIconButton"
+              title="历史会话"
+              aria-label="历史会话"
+              onClick={() => {
+                setSessionsOpen((v) => !v);
+                void loadSavedLocalSessions();
+              }}
+            >
+              <History size={15} />
+            </button>
             {messages.length > 0 && (
-              <button
-                type="button"
-                className="realtimeIconButton"
-                title="清除本次对话上下文"
-                aria-label="清除对话"
-                onClick={clearConversation}
-              >
-                <Trash2 size={15} />
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="realtimeIconButton"
+                  title="保存本次对话"
+                  aria-label="保存本次对话"
+                  disabled={sessionSaving}
+                  onClick={() => void handleSaveLocalSession()}
+                >
+                  {sessionSaving ? <Loader2 className="spin" size={15} /> : <Save size={15} />}
+                </button>
+                <button
+                  type="button"
+                  className="realtimeIconButton"
+                  title="导出 Markdown 对话记录"
+                  aria-label="导出 Markdown"
+                  onClick={() => void handleExportLocalSession("md")}
+                >
+                  <Download size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="realtimeIconButton"
+                  title="清除本次对话上下文"
+                  aria-label="清除对话"
+                  onClick={() => {
+                    setActiveSessionId(null);
+                    clearConversation();
+                  }}
+                >
+                  <Trash2 size={15} />
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -1731,6 +1870,49 @@ export function RealtimeWorkspace({
             </button>
           </div>
         </header>
+
+        {sessionsOpen && (
+          <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--line)", maxHeight: "170px", overflowY: "auto", display: "flex", flexDirection: "column", gap: "6px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "12px" }}>
+              <strong>本地历史会话（{savedSessions.length}）</strong>
+              <button type="button" className="realtimeMiniLink" onClick={() => setSessionsOpen(false)}>收起</button>
+            </div>
+            {savedSessions.length === 0 ? (
+              <small style={{ opacity: 0.7 }}>暂无归档会话，点击右上角保存按钮即可保存当前对话。</small>
+            ) : (
+              savedSessions.map((session) => (
+                <div key={session.id} style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", padding: "5px 8px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+                  <button
+                    type="button"
+                    style={{ flex: 1, textAlign: "left", background: "transparent", border: 0, color: "inherit", cursor: "pointer" }}
+                    onClick={() => {
+                      setActiveSessionId(session.id);
+                      setMessages(session.messages.map((m, idx) => ({ id: m.id || `s-${idx}`, role: m.role, text: m.text })));
+                      setSessionsOpen(false);
+                    }}
+                  >
+                    <strong>{session.title}</strong>
+                    <small style={{ marginLeft: "6px", opacity: 0.65 }}>{session.messages.length} 条</small>
+                  </button>
+                  <a href={toRealtimeSessionExportUrl(session.id, "txt")} target="_blank" rel="noreferrer" style={{ fontSize: "11px", color: "var(--accent)", textDecoration: "none" }}>TXT</a>
+                  <button
+                    type="button"
+                    className="realtimeIconButton"
+                    title="删除会话"
+                    onClick={() => {
+                      void deleteRealtimeSession(session.id).then(() => {
+                        setSavedSessions((cur) => cur.filter((item) => item.id !== session.id));
+                        if (activeSessionId === session.id) setActiveSessionId(null);
+                      });
+                    }}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        )}
 
         {lastMetrics && (
           <div className="realtimeMetricsStrip" aria-label="上轮延迟指标">
@@ -1766,7 +1948,20 @@ export function RealtimeWorkspace({
                 {message.role === "user" ? <UserRound size={15} /> : message.role === "assistant" ? <Bot size={15} /> : <Radio size={15} />}
               </span>
               <div>
-                <strong>{message.role === "user" ? "你" : message.role === "assistant" ? "助手" : "系统"}</strong>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                  <strong>{message.role === "user" ? "你" : message.role === "assistant" ? "助手" : "系统"}</strong>
+                  {!message.pending && message.text.trim() && (
+                    <button
+                      type="button"
+                      className="realtimeMiniLink"
+                      title="复制消息文本"
+                      onClick={() => void handleCopyLocalMessage(message)}
+                    >
+                      {copiedMessageId === message.id ? <Check size={11} /> : <Copy size={11} />}
+                      {copiedMessageId === message.id ? "已复制" : "复制"}
+                    </button>
+                  )}
+                </div>
                 <p>{message.text || (message.pending ? "正在思考…" : "")}</p>
               </div>
             </article>
@@ -1952,6 +2147,25 @@ export function RealtimeWorkspace({
                 <span className="realtimeLevelValue">{microphoneActive ? `${micLevel}%` : "未开麦"}</span>
               </div>
             </div>
+
+            {outputDevices.length > 0 && (
+              <label className="realtimeField">
+                <span>音频输出设备（耳机 / 音箱）</span>
+                <select
+                  value={selectedOutputId}
+                  onChange={(event) => setSelectedOutputId(event.target.value)}
+                  aria-label="选择音频输出设备"
+                >
+                  <option value="">系统默认输出</option>
+                  {outputDevices.map((device, index) => (
+                    <option key={device.deviceId || `out-${index}`} value={device.deviceId}>
+                      {device.label || `扬声器设备 ${index + 1}`}
+                    </option>
+                  ))}
+                </select>
+                <small>切换为耳机输出可从源头消除外放回声，提升打断灵敏度。</small>
+              </label>
+            )}
 
             <div className="realtimeField">
               <span>拾音模式</span>

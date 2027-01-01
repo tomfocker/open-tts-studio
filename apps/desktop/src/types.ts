@@ -1819,3 +1819,72 @@ export type DouyinBgmState = {
   lastError: string;
   needsVerification: boolean;
 };
+
+export type LexiconRule = {
+  id: string;
+  pattern: string;
+  replacement: string;
+  is_regex: boolean;
+  case_sensitive: boolean;
+  enabled: boolean;
+  engines: string[];
+  project_id?: string | null;
+  note: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type LexiconRuleCreate = {
+  pattern: string;
+  replacement: string;
+  is_regex?: boolean;
+  case_sensitive?: boolean;
+  enabled?: boolean;
+  engines?: string[];
+  project_id?: string | null;
+  note?: string;
+};
+
+export type LexiconRuleUpdate = Partial<LexiconRuleCreate>;
+
+export type LexiconPreviewResponse = {
+  original: string;
+  transformed: string;
+  applied_rules: Array<{
+    rule_id: string;
+    pattern: string;
+    replacement: string;
+    count: number;
+  }>;
+};
+
+export type RealtimeSessionMessage = {
+  id?: string;
+  role: "user" | "assistant";
+  text: string;
+  timestamp?: string;
+  engine?: string | null;
+  voice_name?: string | null;
+};
+
+export type RealtimeSessionRecord = {
+  id: string;
+  title: string;
+  mode: "local" | "cloud";
+  engine: string;
+  voice_name: string;
+  persona_name: string;
+  messages: RealtimeSessionMessage[];
+  created_at: string;
+  updated_at: string;
+};
+
+export type RealtimeSessionSaveRequest = {
+  id?: string | null;
+  title?: string | null;
+  mode: "local" | "cloud";
+  engine?: string;
+  voice_name?: string;
+  persona_name?: string;
+  messages: RealtimeSessionMessage[];
+};

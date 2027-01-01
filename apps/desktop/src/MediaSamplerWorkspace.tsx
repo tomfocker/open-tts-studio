@@ -185,6 +185,10 @@ function WaveformEditor({
     void fetch(source)
       .then(async (response) => {
         if (!response.ok) throw new Error("media response failed");
+        const contentLength = Number(response.headers.get("content-length"));
+        if (Number.isFinite(contentLength) && contentLength > VIDEO_WAVEFORM_MAX_ANALYSIS_BYTES) {
+          throw new Error("media too large for browser waveform decode");
+        }
         const bytes = await response.arrayBuffer();
         const decodedPeaks = await decodeWaveformPeaks(bytes, VIDEO_WAVEFORM_MAX_ANALYSIS_BYTES);
         if (!cancelled) {
@@ -269,6 +273,7 @@ function BilibiliDownloadPanel({ onClose, onDownloaded }: { onClose: () => void;
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [mediaOptions, setMediaOptions] = useState<BilibiliAudioOptionsResult | null>(null);
   const [pending, setPending] = useState<"login" | "parse" | "load" | "download" | null>(null);
+  const [audioOnlyMode, setAudioOnlyMode] = useState(false);
   const [samplerState, setSamplerState] = useState<BilibiliSamplerState | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -349,21 +354,42 @@ function BilibiliDownloadPanel({ onClose, onDownloaded }: { onClose: () => void;
   };
   const download = async () => {
     const bridge = window.desktopBilibiliSampler;
-    if (!bridge || !parsed || !selectedItem || !mediaOptions?.summary.hasVideo) return;
+    if (!bridge || !parsed || !selectedItem) return;
+    if (!audioOnlyMode && !mediaOptions?.summary.hasVideo) return;
+    if (audioOnlyMode && !mediaOptions?.summary.hasAudio) return;
     setPending("download");
     setError(null);
     try {
-      const response = await bridge.downloadVideo({ fileName: safeSampleName(`${parsed.title ?? "B站视频"} ${selectedItem.title}`) });
-      if (!response.success) throw new Error(response.error ?? "下载 MP4 失败");
-      await onDownloaded();
-      setNotice("MP4 已保存到本地下载历史，并已在工作台中可用。");
+      const baseName = safeSampleName(`${parsed.title ?? "B站视频"} ${selectedItem.title}`);
+      if (audioOnlyMode) {
+        const response = await bridge.extractSample({ sampleName: baseName, preserveStereo: true, sampleRate: 44100 });
+        if (!response.success) throw new Error(response.error ?? "仅提取音频失败");
+        await onDownloaded();
+        setNotice(`已仅提取纯音频（省流高速）：${response.data?.audioPath || baseName}`);
+      } else {
+        const response = await bridge.downloadVideo({ fileName: baseName });
+        if (!response.success) throw new Error(response.error ?? "下载 MP4 失败");
+        await onDownloaded();
+        setNotice("MP4 已保存到本地下载历史，并已在工作台中可用。");
+      }
       setParsed(null);
       setMediaOptions(null);
       setLink("");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "下载 MP4 失败");
+      setError(reason instanceof Error ? reason.message : "下载失败");
     } finally {
       setPending(null);
+    }
+  };
+
+  const cancelDownload = async () => {
+    const bridge = window.desktopBilibiliSampler;
+    if (!bridge?.cancelExtract) return;
+    try {
+      await bridge.cancelExtract();
+      setNotice("已请求取消当前 B 站下载任务。");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "取消下载失败");
     }
   };
 
@@ -511,8 +537,23 @@ function BilibiliDownloadPanel({ onClose, onDownloaded }: { onClose: () => void;
               </select>
             </label>
           ) : null}
-          <button className="primary" type="button" disabled={Boolean(pending) || !mediaOptions?.summary.hasVideo} onClick={() => void download()}>
-            {pending === "download" ? <Loader2 className="spin" size={15} /> : <Download size={15} />}下载 MP4
+          <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "12px", cursor: "pointer" }}>
+            <input
+              type="checkbox"
+              checked={audioOnlyMode}
+              disabled={Boolean(pending)}
+              onChange={(event) => setAudioOnlyMode(event.target.checked)}
+            />
+            <span>仅提取音频（免下视频流）</span>
+          </label>
+          <button
+            className="primary"
+            type="button"
+            disabled={Boolean(pending) || (audioOnlyMode ? !mediaOptions?.summary.hasAudio : !mediaOptions?.summary.hasVideo)}
+            onClick={() => void download()}
+          >
+            {pending === "download" ? <Loader2 className="spin" size={15} /> : <Download size={15} />}
+            {audioOnlyMode ? "提取纯音频" : "下载 MP4"}
           </button>
         </div>
       )}
@@ -523,7 +564,12 @@ function BilibiliDownloadPanel({ onClose, onDownloaded }: { onClose: () => void;
               <strong>{downloadStage === "downloading-audio" ? "正在下载音频流" : downloadStage === "merging" ? "正在封装 MP4" : "正在下载视频流"}</strong>
               <small>{downloadProgress?.totalBytes ? `${formatBytes(downloadProgress.receivedBytes)} / ${formatBytes(downloadProgress.totalBytes)}` : "CDN 未提供总大小，仍在持续下载"}</small>
             </span>
-            <strong>{downloadStage === "merging" ? "处理中" : downloadProgress?.percent === null || downloadProgress?.percent === undefined ? "进行中" : `${downloadProgress.percent}%`}</strong>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+              <strong>{downloadStage === "merging" ? "处理中" : downloadProgress?.percent === null || downloadProgress?.percent === undefined ? "进行中" : `${downloadProgress.percent}%`}</strong>
+              <button type="button" className="quiet" style={{ height: "24px", padding: "0 8px", fontSize: "11.5px" }} onClick={() => void cancelDownload()}>
+                取消下载
+              </button>
+            </div>
           </div>
           <div className="mediaSamplerDownloadProgressTrack" role="progressbar" aria-label="B站下载进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={downloadStage === "merging" ? undefined : downloadProgress?.percent ?? undefined}>
             <span style={{ width: `${downloadStage === "merging" ? 100 : downloadProgress?.percent ?? 100}%` }} />
@@ -844,6 +890,52 @@ export function MediaSamplerWorkspace({
     const nextStart = range[0] < current - 0.1 ? range[0] : Math.max(0, current - 12);
     updateRange(nextStart, current);
   };
+
+  const [loopSelection, setLoopSelection] = useState(false);
+
+  useEffect(() => {
+    if (!selected || duration <= 0) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) {
+        return;
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (event.code === "Space") {
+        const el = mediaRef.current;
+        if (!el) return;
+        event.preventDefault();
+        if (el.paused) {
+          void el.play().catch(() => undefined);
+        } else {
+          el.pause();
+        }
+      } else if (key === "i") {
+        event.preventDefault();
+        markStartAtCurrent();
+      } else if (key === "o") {
+        event.preventDefault();
+        markEndAtCurrent();
+      } else if (key === "l") {
+        event.preventDefault();
+        setLoopSelection((cur) => {
+          const next = !cur;
+          const el = mediaRef.current;
+          if (next && el) {
+            el.currentTime = range[0];
+            previewEndRef.current = range[1];
+            void el.play().catch(() => undefined);
+          } else {
+            previewEndRef.current = null;
+          }
+          return next;
+        });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [current, duration, range, selected]);
 
   const pickClipFromCurrent = (lengthSeconds: number) => {
     if (duration <= 0) return;
@@ -1191,6 +1283,10 @@ export function MediaSamplerWorkspace({
                       onTimeUpdate={(event) => {
                         const next = event.currentTarget.currentTime;
                         setCurrent(next);
+                        if (loopSelection && range[1] > range[0] && next >= range[1]) {
+                          event.currentTarget.currentTime = range[0];
+                          return;
+                        }
                         if (previewEndRef.current !== null && next >= previewEndRef.current) {
                           event.currentTarget.pause();
                           previewEndRef.current = null;
@@ -1230,11 +1326,28 @@ export function MediaSamplerWorkspace({
                 />
                 <div className="mediaSamplerQuickMarks">
                   <div className="mediaSamplerQuickMarkButtons">
-                    <button type="button" disabled={duration <= 0 || Boolean(pending)} onClick={markStartAtCurrent} title="把当前播放位置设为选区起点">
-                      设为起点 ({formatClock(current)})
+                    <button type="button" disabled={duration <= 0 || Boolean(pending)} onClick={markStartAtCurrent} title="把当前播放位置设为选区起点（快捷键 I）">
+                      设为起点 [I] ({formatClock(current)})
                     </button>
-                    <button type="button" disabled={duration <= 0 || Boolean(pending)} onClick={markEndAtCurrent} title="把当前播放位置设为选区终点">
-                      设为终点
+                    <button type="button" disabled={duration <= 0 || Boolean(pending)} onClick={markEndAtCurrent} title="把当前播放位置设为选区终点（快捷键 O）">
+                      设为终点 [O]
+                    </button>
+                    <button
+                      type="button"
+                      className={loopSelection ? "primary" : undefined}
+                      disabled={duration <= 0 || Boolean(pending)}
+                      onClick={() => {
+                        const next = !loopSelection;
+                        setLoopSelection(next);
+                        const el = mediaRef.current;
+                        if (next && el) {
+                          el.currentTime = range[0];
+                          void el.play().catch(() => undefined);
+                        }
+                      }}
+                      title="循环试听当前选区（快捷键 L；空格播停）"
+                    >
+                      {loopSelection ? "循环中 [L]" : "循环选区 [L]"}
                     </button>
                     <button type="button" disabled={duration <= 0 || Boolean(pending)} onClick={() => pickClipFromCurrent(10)} title="从当前播放位置起截取 10 秒">
                       取 10 秒

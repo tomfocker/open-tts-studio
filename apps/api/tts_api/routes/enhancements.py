@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import mimetypes
 from pathlib import Path
 from uuid import uuid4
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 
 from tts_api.config import get_settings
 from tts_api.enhancement import AudioEnhancementError, get_audio_enhancement_runner, get_audio_enhancement_store
@@ -95,3 +97,28 @@ def retry_audio_enhancement_job(job_id: str) -> AudioEnhancementJobInfo:
         raise HTTPException(status_code=404, detail="Unknown audio enhancement job")
     except AudioEnhancementError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.delete("/v1/audio-enhancements/{job_id}")
+def delete_audio_enhancement_job(job_id: str) -> dict[str, object]:
+    try:
+        get_audio_enhancement_store().delete_terminal(job_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Unknown audio enhancement job")
+    except (AudioEnhancementError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"deleted": True, "id": job_id}
+
+
+@router.get("/v1/audio-enhancements/{job_id}/source")
+def stream_audio_enhancement_source(job_id: str) -> FileResponse:
+    job = get_audio_enhancement_store().get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Unknown audio enhancement job")
+    settings = get_settings()
+    candidates = sorted(settings.audio_enhancement_input_dir.glob(f"{job.input_id}.*"))
+    target = next((p for p in candidates if p.is_file() and not p.name.endswith(".part")), None)
+    if target is None:
+        raise HTTPException(status_code=404, detail="原始输入音频缓存已清理，无法进行原声 A/B 对比。")
+    media_type, _ = mimetypes.guess_type(str(target))
+    return FileResponse(path=target, media_type=media_type or "application/octet-stream", filename=job.source_file_name)

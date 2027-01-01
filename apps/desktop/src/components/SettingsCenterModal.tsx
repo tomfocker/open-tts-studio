@@ -59,6 +59,7 @@ import {
 } from "../utils/app-helpers";
 import { accentThemeOptions } from "../utils/app-presets";
 import { ModelProvisionPanel } from "./ModelProvisionPanel";
+import { PronunciationLexiconPanel } from "./PronunciationLexiconPanel";
 import "./settings-center.css";
 
 const IDLE_PRESETS = [
@@ -689,6 +690,10 @@ export function SettingsCenterModal(props: SettingsCenterModalProps) {
                     <span>{globalLlmError ?? globalLlmMessage}</span>
                   </div>
                 )}
+              </section>
+
+              <section className="scCard">
+                <PronunciationLexiconPanel />
               </section>
             </>
           )}

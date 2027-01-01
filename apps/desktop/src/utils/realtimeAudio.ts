@@ -81,6 +81,7 @@ export class RealtimeAecAudioPlayer {
   private loopbackAudio: HTMLAudioElement | null = null;
   private loopbackPromise: Promise<boolean> | null = null;
   private aecLoopbackActive = false;
+  private sinkId = "";
 
   private sources = new Set<AudioBufferSourceNode>();
   private pendingChunks: PendingPlaybackChunk[] = [];
@@ -189,6 +190,10 @@ export class RealtimeAecAudioPlayer {
       document.body?.appendChild(audioEl);
       audioEl.srcObject = remoteStream;
       this.loopbackAudio = audioEl;
+      if (this.sinkId) {
+        const sinkCapable = audioEl as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
+        await sinkCapable.setSinkId?.(this.sinkId).catch(() => undefined);
+      }
       await audioEl.play().catch(() => undefined);
       this.aecLoopbackActive = true;
       return true;
@@ -359,6 +364,28 @@ export class RealtimeAecAudioPlayer {
       this.sources.delete(source);
     };
     source.start(startAt);
+  }
+
+  /** Switch audio playback output device (speaker / headphones) via Chromium setSinkId. */
+  async setSinkId(deviceId: string): Promise<boolean> {
+    this.sinkId = deviceId || "";
+    let applied = false;
+    const targetId = this.sinkId || "default";
+    if (this.loopbackAudio) {
+      const sinkCapable = this.loopbackAudio as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
+      if (typeof sinkCapable.setSinkId === "function") {
+        await sinkCapable.setSinkId(targetId).catch(() => undefined);
+        applied = true;
+      }
+    }
+    if (this.context) {
+      const ctxSink = this.context as AudioContext & { setSinkId?: (id: string) => Promise<void> };
+      if (typeof ctxSink.setSinkId === "function") {
+        await ctxSink.setSinkId(targetId).catch(() => undefined);
+        applied = true;
+      }
+    }
+    return applied;
   }
 
   /** Whether any assistant audio buffer is actively playing right now. */

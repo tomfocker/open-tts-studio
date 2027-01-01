@@ -410,8 +410,29 @@ export function App() {
   const [voiceCleanTrimSilence, setVoiceCleanTrimSilence] = useState(false);
   const [voiceManagerAudioVersion, setVoiceManagerAudioVersion] = useState(0);
   const [cloneMode, setCloneMode] = useState<CloneMode>("可控克隆");
-  const [input, setInput] = useState("你好，这是 IndexTTS2 的本地桌面软件测试。");
-  const [controlPromptDrafts, setControlPromptDrafts] = useState<Record<string, string>>({});
+  const [input, setInput] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem("opentts-creation-input-draft");
+      if (saved !== null && saved.trim()) return saved;
+    } catch {
+      // ignore storage error
+    }
+    return "你好，这是 IndexTTS2 的本地桌面软件测试。";
+  });
+  const [controlPromptDrafts, setControlPromptDrafts] = useState<Record<string, string>>(() => {
+    try {
+      const raw = window.localStorage.getItem("opentts-creation-prompt-drafts");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") return parsed as Record<string, string>;
+      }
+    } catch {
+      // ignore storage error
+    }
+    return {};
+  });
+  const [leftVoiceQuery, setLeftVoiceQuery] = useState("");
+  const [leftVoiceFavoritesOnly, setLeftVoiceFavoritesOnly] = useState(false);
   const [referenceText, setReferenceText] = useState("");
   const [cfg, setCfg] = useState(2);
   const [breezeCfg, setBreezeCfg] = useState(4);
@@ -5610,6 +5631,82 @@ export function App() {
   }, [topmostModalKey]);
 
   useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        window.localStorage.setItem("opentts-creation-input-draft", input);
+      } catch {
+        // ignore quota errors
+      }
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [input]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        window.localStorage.setItem("opentts-creation-prompt-drafts", JSON.stringify(controlPromptDrafts));
+      } catch {
+        // ignore quota errors
+      }
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [controlPromptDrafts]);
+
+  useEffect(() => {
+    const workspaceOrder: PrimaryWorkspace[] = [
+      "creation",
+      "doubao",
+      "batch",
+      "realtime",
+      "transcription",
+      "sampler",
+      "enhancement",
+      "separation",
+      "assets"
+    ];
+    const onShortcutKeyDown = (event: KeyboardEvent) => {
+      if (topmostModalKey) return;
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
+        if (event.key === ",") {
+          event.preventDefault();
+          openSettings();
+          return;
+        }
+        const digit = Number(event.key);
+        if (Number.isInteger(digit) && digit >= 1 && digit <= workspaceOrder.length) {
+          event.preventDefault();
+          const target = workspaceOrder[digit - 1];
+          if (target === "batch") {
+            openBatchWorkspace();
+          } else if (target === "assets") {
+            openAudioLibrary();
+          } else {
+            selectWorkspace(target);
+          }
+          return;
+        }
+      }
+      if (
+        event.code === "Space"
+        && !event.ctrlKey
+        && !event.metaKey
+        && !event.altKey
+        && activeWorkspace === "creation"
+        && result
+      ) {
+        const el = event.target as HTMLElement | null;
+        if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.tagName === "BUTTON" || el.isContentEditable)) {
+          return;
+        }
+        event.preventDefault();
+        void togglePlayback();
+      }
+    };
+    window.addEventListener("keydown", onShortcutKeyDown);
+    return () => window.removeEventListener("keydown", onShortcutKeyDown);
+  }, [activeWorkspace, openAudioLibrary, openBatchWorkspace, openSettings, result, selectWorkspace, togglePlayback, topmostModalKey]);
+
+  useEffect(() => {
     if (!topmostModalKey && !drawMenuOpen && !vocalMenuOpen && !voiceImportMenuOpen && !avatarPickerOpen) {
       return undefined;
     }
@@ -6699,9 +6796,76 @@ export function App() {
                 <span>当前为「{cloneMode}」，点击角色可切换克隆</span>
               </div>
             )}
-            {showVoiceLibrary && availableVoices.length > 0 ? (
+            {showVoiceLibrary && availableVoices.length > 0 && (
+              <div style={{ display: "flex", alignItems: "center", gap: "6px", padding: "0 2px 6px" }}>
+                <label style={{ flex: 1, position: "relative", display: "flex", alignItems: "center" }}>
+                  <Search size={13} style={{ position: "absolute", left: "8px", opacity: 0.58, pointerEvents: "none" }} />
+                  <input
+                    type="text"
+                    value={leftVoiceQuery}
+                    onChange={(event) => setLeftVoiceQuery(event.target.value)}
+                    placeholder="快搜音色…"
+                    aria-label="快搜左侧音色库"
+                    style={{
+                      width: "100%",
+                      height: "28px",
+                      padding: "0 24px 0 26px",
+                      borderRadius: "8px",
+                      border: "1px solid var(--line)",
+                      background: "var(--surface-well)",
+                      color: "var(--text)",
+                      fontSize: "12px"
+                    }}
+                  />
+                  {leftVoiceQuery && (
+                    <button
+                      type="button"
+                      aria-label="清空音色搜索"
+                      onClick={() => setLeftVoiceQuery("")}
+                      style={{ position: "absolute", right: "5px", border: 0, background: "transparent", color: "var(--muted)", cursor: "pointer", padding: "2px", display: "grid", placeItems: "center" }}
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </label>
+                <button
+                  type="button"
+                  aria-pressed={leftVoiceFavoritesOnly}
+                  title={leftVoiceFavoritesOnly ? "显示全部音色（收藏置顶）" : "仅看收藏音色"}
+                  onClick={() => setLeftVoiceFavoritesOnly((v) => !v)}
+                  style={{
+                    height: "28px",
+                    padding: "0 8px",
+                    borderRadius: "8px",
+                    border: "1px solid var(--line)",
+                    background: leftVoiceFavoritesOnly ? "var(--accent-soft)" : "var(--surface-control)",
+                    color: leftVoiceFavoritesOnly ? "var(--accent-dark)" : "var(--muted)",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "3px",
+                    fontSize: "11.5px",
+                    cursor: "pointer",
+                    flexShrink: 0
+                  }}
+                >
+                  <Star size={12} fill={leftVoiceFavoritesOnly ? "currentColor" : "none"} />
+                  <span>{visibleFavoriteVoiceCount}</span>
+                </button>
+              </div>
+            )}
+            {showVoiceLibrary && availableVoices.length > 0 ? (() => {
+              const q = leftVoiceQuery.trim().toLocaleLowerCase();
+              const filtered = availableVoices
+                .filter((voice) => {
+                  if (leftVoiceFavoritesOnly && !voiceFavoriteIds.includes(voice.id)) return false;
+                  if (!q) return true;
+                  return [voice.name, voice.subtitle, ...voice.references.map((r) => r.name)]
+                    .some((v) => v.toLocaleLowerCase().includes(q));
+                })
+                .sort((a, b) => Number(voiceFavoriteIds.includes(b.id)) - Number(voiceFavoriteIds.includes(a.id)));
+              return filtered.length > 0 ? (
               <div className="voiceGrid vinylVoiceShelf">
-                {availableVoices.map((voice) => (
+                {filtered.map((voice) => (
                   <button
                     key={voice.id}
                     type="button"
@@ -6717,13 +6881,23 @@ export function App() {
                       className={`voiceQualityDot ${voiceQualityById[voice.id]?.status ?? "unknown"}`}
                       aria-label={voiceQualityById[voice.id] ? voiceQualityLabel(voiceQualityById[voice.id]) : "尚未检查参考音频"}
                     />
-                    <span className="voiceName">{voice.name}</span>
+                    <span className="voiceName">
+                      {voiceFavoriteIds.includes(voice.id) && <Star size={10} fill="currentColor" style={{ marginRight: "3px", color: "#eab308", verticalAlign: "baseline" }} />}
+                      {voice.name}
+                    </span>
                     <small className="voiceCardSub">{voice.subtitle}</small>
                     {voice.modelBinding && <span className="voiceModelWeightBadge">专属权重</span>}
                   </button>
                 ))}
               </div>
-            ) : (
+              ) : (
+                <div className="voiceEmptyState compactVoiceEmpty">
+                  <Search size={18} strokeWidth={1.9} />
+                  <strong>无匹配音色</strong>
+                  <span>可清除搜索词或取消仅看收藏</span>
+                </div>
+              );
+            })() : (
               <div className="voiceEmptyState compactVoiceEmpty">
                 <Mic2 size={20} strokeWidth={1.9} />
                 <strong>暂无音色</strong>

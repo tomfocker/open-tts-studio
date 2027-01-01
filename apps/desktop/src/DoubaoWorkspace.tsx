@@ -234,7 +234,26 @@ export function DoubaoWorkspace({
   const [voiceQuery, setVoiceQuery] = useState("");
   const [voiceGender, setVoiceGender] = useState("");
   const [selectedVoiceId, setSelectedVoiceId] = useState("");
-  const [ttsText, setTtsText] = useState("你好，这里是 OpenTTS Studio 云端语音工作台。选择左侧音色，调节语速与音调，即可直接合成清晰自然的语音。");
+  const [ttsText, setTtsText] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem("opentts-doubao-tts-draft");
+      if (saved && saved.trim()) return saved;
+    } catch {
+      // ignore storage failures
+    }
+    return "你好，这里是 OpenTTS Studio 云端语音工作台。选择左侧音色，调节语速与音调，即可直接合成清晰自然的语音。";
+  });
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        window.localStorage.setItem("opentts-doubao-tts-draft", ttsText);
+      } catch {
+        // ignore quota errors
+      }
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [ttsText]);
   const [speechRate, setSpeechRate] = useState(0);
   const [pitch, setPitch] = useState(0);
   const [audioFormat, setAudioFormat] = useState<"mp3" | "wav">("mp3");

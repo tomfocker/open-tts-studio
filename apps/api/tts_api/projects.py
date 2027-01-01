@@ -1217,6 +1217,12 @@ class BatchProjectRunner:
             seg_ref_features = role_ref_features.get(seg_speaker, default_ref_features) if is_multi_role else default_ref_features
             seg_prior_features = prior_features_by_speaker.setdefault(speaker_key, [])
 
+            breeze_session_id = (
+                f"batch-{project.id}-{speaker_key}"
+                if project.model == "breeze_tts2"
+                else None
+            )
+
             request = SpeechRequest(
                 model=project.model,
                 input=segment.text,
@@ -1237,6 +1243,9 @@ class BatchProjectRunner:
                 max_mel_tokens=project.max_mel_tokens,
                 normalize=project.normalize,
                 denoise=project.denoise,
+                session_id=breeze_session_id,
+                continuation=True if breeze_session_id else None,
+                project_id=project.id,
             )
 
             result: SpeechResult | None = None

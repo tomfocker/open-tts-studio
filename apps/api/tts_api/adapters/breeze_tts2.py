@@ -481,6 +481,18 @@ class BreezeTts2Adapter(TtsAdapter):
             fields["ref_text"] = (None, ref_text)
         if request.cfg is not None:
             fields["cfg_scale"] = (None, str(request.cfg))
+        if request.session_id and request.session_id.strip():
+            fields["session_id"] = (None, request.session_id.strip())
+        if request.continuation is not None:
+            fields["continuation"] = (None, "true" if request.continuation else "false")
+        if request.seed is not None:
+            fields["seed"] = (None, str(int(request.seed)))
+        if request.temperature is not None:
+            fields["temperature"] = (None, str(float(request.temperature)))
+        if request.top_p is not None:
+            fields["top_p"] = (None, str(float(request.top_p)))
+        if request.top_k is not None:
+            fields["top_k"] = (None, str(int(request.top_k)))
         # Passing filename=None for text parts keeps all four modes multipart.
         path = Path(request.reference_audio) if has_reference else None
         if path is not None and not path.is_file():

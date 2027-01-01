@@ -113,16 +113,34 @@ const FALLBACK_API_BASE = "http://127.0.0.1:8765";
 
 async function fetchWithTimeout(url: string, init: RequestInit | undefined, timeoutMs: number): Promise<Response> {
   const controller = new AbortController();
-  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  let timedOut = false;
+  const externalSignal = init?.signal;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+    externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
+  const timer = globalThis.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
   try {
     return await fetch(url, { ...init, signal: controller.signal });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") {
-      throw new Error(`本地后端在 ${Math.ceil(timeoutMs / 1000)} 秒内未响应`);
+      if (timedOut) {
+        throw new Error(`本地后端在 ${Math.ceil(timeoutMs / 1000)} 秒内未响应`);
+      }
+      throw error;
     }
     throw error;
   } finally {
     globalThis.clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener("abort", onExternalAbort);
+    }
   }
 }
 
@@ -1328,23 +1346,27 @@ export async function generateDoubaoRealtimeTurn(
     speechRate: number;
     pitch: number;
     responseFormat: "mp3" | "wav";
-  }
+  },
+  signal?: AbortSignal
 ): Promise<DoubaoRealtimeTurn> {
   return doubaoRequest<DoubaoRealtimeTurn>(
     "/v1/doubao/realtime/turn",
-    jsonRequest("POST", {
-      base_url: settings.baseUrl.trim(),
-      model: settings.model.trim(),
-      api_key: settings.apiKey,
-      system_prompt: settings.systemPrompt,
-      temperature: settings.temperature,
-      max_tokens: settings.maxTokens,
-      messages: options.messages,
-      voice_id: options.voiceId,
-      speech_rate: options.speechRate,
-      pitch: options.pitch,
-      response_format: options.responseFormat
-    }),
+    {
+      ...jsonRequest("POST", {
+        base_url: settings.baseUrl.trim(),
+        model: settings.model.trim(),
+        api_key: settings.apiKey,
+        system_prompt: settings.systemPrompt,
+        temperature: settings.temperature,
+        max_tokens: settings.maxTokens,
+        messages: options.messages,
+        voice_id: options.voiceId,
+        speech_rate: options.speechRate,
+        pitch: options.pitch,
+        response_format: options.responseFormat
+      }),
+      signal
+    },
     180_000
   );
 }
@@ -2107,4 +2129,87 @@ export function generateLlmDramaScript(
     },
     120_000
   );
+}
+
+export async function deleteAudioEnhancementJob(jobId: string): Promise<{ deleted: boolean; id: string }> {
+  return provisionJson(`/v1/audio-enhancements/${encodeURIComponent(jobId)}`, { method: "DELETE" });
+}
+
+export function toAudioEnhancementSourceUrl(jobId: string): string {
+  return `${getApiBase()}/v1/audio-enhancements/${encodeURIComponent(jobId)}/source`;
+}
+
+export async function deleteAudioSeparationJob(jobId: string): Promise<{ deleted: boolean; id: string }> {
+  return provisionJson(`/v1/audio-separations/${encodeURIComponent(jobId)}`, { method: "DELETE" });
+}
+
+export async function deleteTranscriptionJob(jobId: string): Promise<{ deleted: boolean; id: string }> {
+  return provisionJson(`/v1/transcriptions/${encodeURIComponent(jobId)}`, { method: "DELETE" });
+}
+
+export function toTranscriptionSourceUrl(jobId: string): string {
+  return `${getApiBase()}/v1/transcriptions/${encodeURIComponent(jobId)}/source`;
+}
+
+export async function fetchLexiconRules(projectId?: string): Promise<import("./types").LexiconRule[]> {
+  const query = projectId ? `?project_id=${encodeURIComponent(projectId)}` : "";
+  return provisionJson(`/v1/lexicon${query}`);
+}
+
+export async function createLexiconRule(payload: import("./types").LexiconRuleCreate): Promise<import("./types").LexiconRule> {
+  return provisionJson("/v1/lexicon", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function updateLexiconRule(
+  ruleId: string,
+  payload: import("./types").LexiconRuleUpdate
+): Promise<import("./types").LexiconRule> {
+  return provisionJson(`/v1/lexicon/${encodeURIComponent(ruleId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function deleteLexiconRule(ruleId: string): Promise<{ deleted: boolean; id: string }> {
+  return provisionJson(`/v1/lexicon/${encodeURIComponent(ruleId)}`, { method: "DELETE" });
+}
+
+export async function previewLexicon(payload: {
+  text: string;
+  engine?: string;
+  project_id?: string | null;
+}): Promise<import("./types").LexiconPreviewResponse> {
+  return provisionJson("/v1/lexicon/preview", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function fetchRealtimeSessions(mode?: "local" | "cloud"): Promise<import("./types").RealtimeSessionRecord[]> {
+  const query = mode ? `?mode=${encodeURIComponent(mode)}` : "";
+  return provisionJson(`/v1/realtime/sessions${query}`);
+}
+
+export async function saveRealtimeSession(
+  payload: import("./types").RealtimeSessionSaveRequest
+): Promise<import("./types").RealtimeSessionRecord> {
+  return provisionJson("/v1/realtime/sessions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function deleteRealtimeSession(sessionId: string): Promise<{ deleted: boolean; id: string }> {
+  return provisionJson(`/v1/realtime/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE" });
+}
+
+export function toRealtimeSessionExportUrl(sessionId: string, format: "md" | "txt" = "md"): string {
+  return `${getApiBase()}/v1/realtime/sessions/${encodeURIComponent(sessionId)}/export?format=${format}`;
 }

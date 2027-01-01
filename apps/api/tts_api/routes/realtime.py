@@ -33,14 +33,28 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from time import perf_counter
-from typing import AsyncIterator, Iterator
+from typing import AsyncIterator, Iterator, Literal
+from urllib.parse import quote
 from uuid import uuid4
 
 import httpx
 import numpy as np
-from fastapi import APIRouter, Body, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Body, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi.responses import PlainTextResponse
 
 from tts_api.adapters.asr import get_local_transcriber
+from tts_api.adapters.doubao_web import DoubaoWebAdapter
+from tts_api.batch_audio import _float_to_pcm16_bytes, load_mono_audio
+from tts_api.lexicon import apply_lexicon
+from tts_api.realtime_sessions import (
+    RealtimeSessionRecord,
+    RealtimeSessionSaveRequest,
+    delete_realtime_session,
+    export_realtime_session_text,
+    get_realtime_session,
+    list_realtime_sessions,
+    save_realtime_session,
+)
 from tts_api.adapters.breeze_tts2 import (
     get_breeze_tts2_service_manager,
     get_breeze_tts2_status,
@@ -292,6 +306,46 @@ def _get_smart_turn_detector(settings: Settings) -> SmartTurnDetector | None:
         return None
     _smart_turn_cache[key] = detector
     return detector
+
+
+@router.get("/v1/realtime/sessions", response_model=list[RealtimeSessionRecord])
+def get_realtime_sessions_endpoint(
+    mode: Literal["local", "cloud"] | None = Query(default=None),
+) -> list[RealtimeSessionRecord]:
+    return list_realtime_sessions(mode=mode)
+
+
+@router.post("/v1/realtime/sessions", response_model=RealtimeSessionRecord)
+def save_realtime_session_endpoint(payload: RealtimeSessionSaveRequest) -> RealtimeSessionRecord:
+    return save_realtime_session(payload)
+
+
+@router.delete("/v1/realtime/sessions/{session_id}")
+def delete_realtime_session_endpoint(session_id: str) -> dict[str, object]:
+    deleted = delete_realtime_session(session_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="找不到指定的实时对话会话。")
+    return {"deleted": True, "id": session_id}
+
+
+@router.get("/v1/realtime/sessions/{session_id}/export", response_class=PlainTextResponse)
+def export_realtime_session_endpoint(
+    session_id: str,
+    format: Literal["md", "txt"] = Query(default="md"),
+) -> PlainTextResponse:
+    record = get_realtime_session(session_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="找不到指定的实时对话会话。")
+    content = export_realtime_session_text(record, fmt=format)
+    safe_ascii = "".join(ch if ch.isascii() and (ch.isalnum() or ch in "._- ") else "_" for ch in record.title).strip("._ ")
+    ascii_name = f"{safe_ascii or 'realtime-session'}.{format}"
+    utf8_name = quote(f"{record.title}.{format}", safe="")
+    media_type = "text/markdown; charset=utf-8" if format == "md" else "text/plain; charset=utf-8"
+    return PlainTextResponse(
+        content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{ascii_name}"; filename*=UTF-8\'\'{utf8_name}'},
+    )
 
 
 @router.get("/v1/realtime/capabilities")
@@ -1617,6 +1671,71 @@ async def realtime_websocket(websocket: WebSocket) -> None:
                 streaming=True,
             )
 
+    async def emit_doubao_cloud_audio(
+        turn_state: ActiveTurnState,
+        text: str,
+        options: RealtimeOptions,
+        metrics: dict[str, object],
+    ) -> None:
+        cancel_event = turn_state.cancel_event
+        if cancel_event.is_set():
+            return
+        settings = get_settings()
+        spoken_text, _ = apply_lexicon(text, engine="doubao-web", settings=settings)
+        tts_started = perf_counter()
+
+        def _synth_and_decode() -> tuple[int, list[bytes]]:
+            req = SpeechRequest(
+                model="doubao-web",
+                input=spoken_text or text,
+                voice=options.voice_id or None,
+                response_format="mp3",
+                speed=1.0,
+            )
+            res = DoubaoWebAdapter(settings=settings).synthesize(req)
+            try:
+                samples, sr = load_mono_audio(Path(res.file_path), target_sr=24000, ffmpeg_path=settings.ffmpeg_path)
+            finally:
+                with contextlib.suppress(OSError):
+                    Path(res.file_path).unlink(missing_ok=True)
+            pcm = _float_to_pcm16_bytes(samples)
+            chunk_bytes = max(1920, int(sr * PCM_BYTES_PER_SAMPLE * 0.08))
+            chunks = [pcm[i : i + chunk_bytes] for i in range(0, len(pcm), chunk_bytes) if pcm[i : i + chunk_bytes]]
+            return sr, chunks
+
+        sample_rate, chunks = await asyncio.to_thread(_synth_and_decode)
+        if cancel_event.is_set():
+            return
+        audio_id = f"audio-{uuid4().hex[:10]}"
+        await send_event(
+            "assistant.audio.start",
+            turn_id=turn_state.turn_id,
+            audio_id=audio_id,
+            sample_rate=sample_rate,
+            audio_format="pcm_s16le",
+            text=text,
+            engine="doubao-web",
+        )
+        sent_chunks = 0
+        for chunk in chunks:
+            if cancel_event.is_set():
+                break
+            if metrics.get("first_audio_at") is None:
+                metrics["first_audio_at"] = perf_counter()
+                metrics["tts_ttfa_ms"] = round((perf_counter() - tts_started) * 1000.0, 1)
+            await send_audio(chunk)
+            sent_chunks += 1
+            turn_state.total_audio_ms_sent += (len(chunk) / (sample_rate * PCM_BYTES_PER_SAMPLE)) * 1000.0
+            await asyncio.sleep(0.01)
+        await send_event(
+            "assistant.audio.completed",
+            turn_id=turn_state.turn_id,
+            audio_id=audio_id,
+            chunks=sent_chunks,
+            interrupted=cancel_event.is_set(),
+            streaming=True,
+        )
+
     async def emit_audio(
         turn_state: ActiveTurnState,
         text: str,
@@ -1624,6 +1743,10 @@ async def realtime_websocket(websocket: WebSocket) -> None:
         resolved_engine: str,
         metrics: dict[str, object],
     ) -> None:
+        if resolved_engine == "doubao-web":
+            await emit_doubao_cloud_audio(turn_state, text, options, metrics)
+            return
+
         if options.tts_backend == "compatibility":
             await emit_compatibility_audio(turn_state, text, options, metrics)
             return
@@ -1685,11 +1808,11 @@ async def realtime_websocket(websocket: WebSocket) -> None:
         turn_options = RealtimeOptions(**conversation.options.__dict__)
         settings = resolve_runtime_settings(get_settings())
         resolved_engine = (
-            "whispera"
-            if turn_options.tts_engine == "whispera"
+            turn_options.tts_engine
+            if turn_options.tts_engine in {"whispera", "doubao-web"}
             else _resolve_preferred_tts_engine(settings, turn_options.tts_engine)
         )
-        use_incremental_chunking = resolved_engine in {"breeze_tts2", "voxcpm2"}
+        use_incremental_chunking = resolved_engine in {"breeze_tts2", "voxcpm2", "doubao-web"}
         preserve_vocal_events = resolved_engine == "breeze_tts2"
 
         history_before_turn = list(conversation.history)
@@ -2014,7 +2137,7 @@ async def realtime_websocket(websocket: WebSocket) -> None:
             "asr_device": asr_caps.device,
             "streaming_partial_asr": asr_caps.streaming_partial,
             "tts": recommended_engine,
-            "tts_engines": ["auto", "breeze_tts2", "voxcpm2", "whispera"],
+            "tts_engines": ["auto", "breeze_tts2", "voxcpm2", "whispera", "doubao-web"],
             "recommended_tts_engine": recommended_engine,
             "tts_backends": ["auto", "streaming", "compatibility"],
             "llm": "openai-compatible",
@@ -2091,8 +2214,8 @@ async def realtime_websocket(websocket: WebSocket) -> None:
                     conversation.options.tts_backend = requested_backend
                     if "tts_engine" in payload and payload.get("tts_engine"):
                         requested_engine = str(payload.get("tts_engine")).strip().lower()
-                        if requested_engine not in {"auto", "breeze_tts2", "voxcpm2", "whispera"}:
-                            raise ValueError("实时 TTS 引擎只支持 auto、breeze_tts2、voxcpm2 或 whispera。")
+                        if requested_engine not in {"auto", "breeze_tts2", "voxcpm2", "whispera", "doubao-web"}:
+                            raise ValueError("实时 TTS 引擎只支持 auto、breeze_tts2、voxcpm2、whispera 或 doubao-web。")
                         conversation.options.tts_engine = requested_engine
                     # Partial session.configure updates omitting tts_engine retain the
                     # active engine (which defaults to "whispera" on first configure for
@@ -2137,8 +2260,8 @@ async def realtime_websocket(websocket: WebSocket) -> None:
                     await send_event("error", message=str(exc))
                     continue
                 effective_engine = (
-                    "whispera"
-                    if conversation.options.tts_engine == "whispera"
+                    conversation.options.tts_engine
+                    if conversation.options.tts_engine in {"whispera", "doubao-web"}
                     else _resolve_preferred_tts_engine(resolve_runtime_settings(get_settings()), conversation.options.tts_engine)
                 )
                 await send_event(

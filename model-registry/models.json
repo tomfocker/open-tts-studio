@@ -66,7 +66,7 @@
     "commercial_use": "restricted",
     "recommended_vram_gb": 12,
     "features": ["plain_tts", "voice_clone", "voice_design", "controllable_clone", "extreme_clone"],
-    "request_capabilities": ["reference_audio", "reference_text", "voice_prompt", "control_prompt", "cfg"],
+    "request_capabilities": ["reference_audio", "reference_text", "voice_prompt", "control_prompt", "cfg", "temperature", "top_p", "top_k"],
     "requires_reference_audio": false,
     "native_sample_rate": 24000,
     "adapter": "breeze_tts2"

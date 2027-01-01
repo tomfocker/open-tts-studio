@@ -38,7 +38,7 @@ import {
   Wand2,
   X
 } from "lucide-react";
-import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ChangeEvent, type DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   cancelBatchProject,
@@ -58,6 +58,7 @@ import {
   retryBatchProject,
   runBatchProject,
   toAudioUrl,
+  toVoiceReferenceAudioUrl,
   updateBatchProject
 } from "../api";
 import type { GlobalBgmMixTarget, VoicePreset } from "../app-types";
@@ -309,6 +310,17 @@ export function BatchDubbingWorkspace({
   // Inline audio playback state (segment or merged master)
   const [playingKey, setPlayingKey] = useState<string | null>(null);
   const [audioPlaying, setAudioPlaying] = useState<boolean>(false);
+  const [continuousPlayActive, setContinuousPlayActive] = useState<boolean>(false);
+  const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
+  const [audioCurrentTime, setAudioCurrentTime] = useState<number>(0);
+  const [audioDuration, setAudioDuration] = useState<number>(0);
+
+  // Right project queue filters
+  const [queueSearch, setQueueSearch] = useState<string>("");
+  const [queueStatusFilter, setQueueStatusFilter] = useState<"all" | "active" | "completed" | "failed">("all");
+  const [queueModeFilter, setQueueModeFilter] = useState<"all" | "narration" | "drama">("all");
+  const [dragImportOver, setDragImportOver] = useState<boolean>(false);
+  const draftRestoredRef = useRef<boolean>(false);
 
   // Action & feedback state
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -788,6 +800,7 @@ export function BatchDubbingWorkspace({
       audio.src = resolved;
       setPlayingKey(key);
     }
+    audio.playbackRate = playbackSpeed;
     try {
       await audio.play();
       setAudioPlaying(true);
@@ -796,6 +809,140 @@ export function BatchDubbingWorkspace({
       setError(err instanceof Error ? err.message : "无法播放该段落音频，文件可能已被移除。");
     }
   };
+
+  useEffect(() => {
+    if (previewAudioRef.current) {
+      previewAudioRef.current.playbackRate = playbackSpeed;
+    }
+  }, [playbackSpeed]);
+
+  // Unsaved draft snapshot auto-restore & debounced persistence
+  useEffect(() => {
+    if (draftRestoredRef.current) return;
+    draftRestoredRef.current = true;
+    if (initialPasteText?.trim() || editingProjectId) return;
+    try {
+      const raw = window.localStorage.getItem("opentts-batch-unsaved-draft");
+      if (!raw) return;
+      const saved = JSON.parse(raw) as {
+        title?: string;
+        projectMode?: BatchProjectMode;
+        paragraphs?: EditableParagraph[];
+      };
+      if (Array.isArray(saved.paragraphs) && saved.paragraphs.some((p) => p.text?.trim())) {
+        if (saved.title) setTitle(saved.title);
+        if (saved.projectMode === "drama" || saved.projectMode === "narration") {
+          setProjectMode(saved.projectMode);
+        }
+        setParagraphs(saved.paragraphs.map((p) => ({ ...p, draftKey: p.draftKey || nextDraftKey() })));
+      }
+    } catch {
+      // ignore corrupted draft
+    }
+  }, [editingProjectId, initialPasteText]);
+
+  useEffect(() => {
+    if (editingProjectId) return;
+    const hasContent = paragraphs.some((p) => p.text.trim().length > 0);
+    const timer = window.setTimeout(() => {
+      try {
+        if (!hasContent) {
+          window.localStorage.removeItem("opentts-batch-unsaved-draft");
+        } else {
+          window.localStorage.setItem(
+            "opentts-batch-unsaved-draft",
+            JSON.stringify({ title, projectMode, paragraphs: paragraphs.slice(0, 120) })
+          );
+        }
+      } catch {
+        // ignore quota errors
+      }
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [editingProjectId, paragraphs, projectMode, title]);
+
+  const startContinuousFromSegment = async (segmentId: string, audioUrl: string) => {
+    setContinuousPlayActive(true);
+    await togglePlayAudioUrl(`seg:${segmentId}`, audioUrl);
+  };
+
+  const handleAudioEndedAdvance = () => {
+    if (continuousPlayActive && playingKey?.startsWith("seg:") && editingProject) {
+      const currentSegId = playingKey.slice(4);
+      const playable = editingProject.segments.filter((s) => s.status === "succeeded" && s.result?.audio_url);
+      const curIdx = playable.findIndex((s) => s.id === currentSegId);
+      const nextSeg = curIdx >= 0 ? playable[curIdx + 1] : null;
+      if (nextSeg?.result?.audio_url) {
+        void togglePlayAudioUrl(`seg:${nextSeg.id}`, nextSeg.result.audio_url);
+        return;
+      }
+    }
+    setContinuousPlayActive(false);
+    setAudioPlaying(false);
+    setPlayingKey(null);
+  };
+
+  const handleExportDramaScript = () => {
+    const lines = paragraphs
+      .filter((p) => p.text.trim())
+      .map((p) => {
+        const speaker = (p.speakerName || "旁白").trim();
+        const emo = p.emotion?.trim() ? `（${p.emotion.trim()}）` : "";
+        return `${speaker}${emo}：${p.text.trim()}`;
+      });
+    if (!lines.length) return;
+    const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${(title.trim() || "广播剧剧本").replace(/[\\/:*?"<>|]/g, "_")}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setMessage(`已导出 ${lines.length} 句广播剧剧本 TXT。`);
+  };
+
+  const handleDropImportFile = (event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    setDragImportOver(false);
+    if (projectLocked) return;
+    const file = event.dataTransfer.files?.[0];
+    if (!file) return;
+    const lower = file.name.toLowerCase();
+    if (lower.endsWith(".epub") || lower.endsWith(".docx")) {
+      setPendingBookFile(file);
+      setBookImportOpen(true);
+      setMessage(`已拖入电子书/文档「${file.name}」，可点击「开始导入」解析章节。`);
+      return;
+    }
+    if (lower.endsWith(".txt") || lower.endsWith(".srt") || lower.endsWith(".vtt") || lower.endsWith(".md")) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const raw = String(reader.result ?? "");
+        const chunks = splitTextIntoContinuousParagraphs(raw, { preset: splitPreset, isCloud });
+        if (chunks.length) {
+          setParagraphs(chunks.map((text) => ({ draftKey: nextDraftKey(), text })));
+          if (!title.trim() || title.startsWith("批量配音")) {
+            setTitle(file.name.replace(/\.[^.]+$/, ""));
+          }
+          setMessage(`已拖入「${file.name}」并自动拆分为 ${chunks.length} 个连续段落。`);
+        }
+      };
+      reader.readAsText(file, "utf-8");
+    }
+  };
+
+  const filteredQueueProjects = useMemo(() => {
+    const q = queueSearch.trim().toLowerCase();
+    return projects.filter((project) => {
+      if (queueModeFilter === "drama" && project.project_mode !== "drama") return false;
+      if (queueModeFilter === "narration" && project.project_mode === "drama") return false;
+      if (queueStatusFilter === "active" && !["queued", "running", "cancelling"].includes(project.status)) return false;
+      if (queueStatusFilter === "completed" && project.status !== "completed") return false;
+      if (queueStatusFilter === "failed" && !["failed", "cancelled"].includes(project.status)) return false;
+      if (q && !project.title.toLowerCase().includes(q) && !project.model.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [projects, queueModeFilter, queueSearch, queueStatusFilter]);
 
   const handleSelectProject = (project: BatchProject) => {
     stopPreviewAudio();
@@ -1590,15 +1737,21 @@ export function BatchDubbingWorkspace({
   const currentPage = Math.floor(pageOffset / SEGMENT_PAGE_SIZE) + 1;
 
   return (
-    <section className="batchUnifiedPanel" aria-label="统一批量配音工作台">
+    <section
+      className={dragImportOver ? "batchUnifiedPanel dragOver" : "batchUnifiedPanel"}
+      aria-label="统一批量配音工作台"
+      onDragOver={(event) => { event.preventDefault(); if (!dragImportOver) setDragImportOver(true); }}
+      onDragLeave={() => setDragImportOver(false)}
+      onDrop={handleDropImportFile}
+    >
       <audio
         ref={previewAudioRef}
         preload="metadata"
-        onEnded={() => {
-          setAudioPlaying(false);
-          setPlayingKey(null);
-        }}
+        onLoadedMetadata={(event) => setAudioDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)}
+        onTimeUpdate={(event) => setAudioCurrentTime(event.currentTarget.currentTime)}
+        onEnded={handleAudioEndedAdvance}
         onError={() => {
+          setContinuousPlayActive(false);
           setAudioPlaying(false);
           setPlayingKey(null);
           setError("段落音频试听失败，请检查文件是否存在。");
@@ -1608,7 +1761,7 @@ export function BatchDubbingWorkspace({
         ref={fileInputRef}
         className="hiddenFile"
         type="file"
-        accept=".txt,.epub,.md,.srt,.vtt,text/plain"
+        accept=".txt,.epub,.docx,.md,.srt,.vtt,text/plain"
         aria-label="选择批量文本或字幕文件"
         onChange={handleImportFile}
       />
@@ -1616,7 +1769,7 @@ export function BatchDubbingWorkspace({
         ref={bookFileInputRef}
         className="hiddenFile"
         type="file"
-        accept=".txt,.epub,.md,.srt,.vtt,text/plain"
+        accept=".txt,.epub,.docx,.md,.srt,.vtt,text/plain"
         aria-label="选择本地小说文件后台解析"
         onChange={handlePickBookFile}
       />
@@ -2281,6 +2434,16 @@ export function BatchDubbingWorkspace({
                     <button
                       type="button"
                       className="batchTinyBtn"
+                      disabled={paragraphs.every((p) => !p.text.trim())}
+                      title="将当前剧情台词导出为 角色（情绪）：台词 格式 TXT"
+                      onClick={handleExportDramaScript}
+                    >
+                      <Download size={12} />
+                      <span>导出剧本</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="batchTinyBtn"
                       disabled={projectLocked || dramaRoles.length >= 16}
                       onClick={handleAddDramaRole}
                     >
@@ -2369,6 +2532,28 @@ export function BatchDubbingWorkspace({
                             ))}
                           </select>
                         )}
+
+                        {!isCloud && (() => {
+                          const boundVoice = compatibleLocalVoices.find((v) => v.id === role.localVoiceId);
+                          const refId = boundVoice?.activeReferenceId ?? boundVoice?.references?.[0]?.id;
+                          if (!boundVoice || !refId) return null;
+                          const auditionKey = `role:${role.roleKey}`;
+                          const isAuditioning = playingKey === auditionKey && audioPlaying;
+                          return (
+                            <button
+                              type="button"
+                              className="batchTinyBtn"
+                              title={`试听角色「${role.roleName}」绑定的本地音色样音`}
+                              onClick={() => {
+                                setContinuousPlayActive(false);
+                                void togglePlayAudioUrl(auditionKey, toVoiceReferenceAudioUrl(boundVoice.id, refId));
+                              }}
+                            >
+                              {isAuditioning ? <Pause size={12} /> : <Play size={12} />}
+                              <span>{isAuditioning ? "停" : "试听"}</span>
+                            </button>
+                          );
+                        })()}
 
                         {!isCloud && supportsRequestCapability(modelInfo ?? undefined, "control_prompt") && (
                           <input
@@ -3369,7 +3554,7 @@ export function BatchDubbingWorkspace({
                                   </option>
                                 ))}
                               </select>
-                              {!isCloud && supportsRequestCapability(modelInfo ?? undefined, "control_prompt") && (
+                        {!isCloud && supportsRequestCapability(modelInfo ?? undefined, "control_prompt") && (
                                 <input
                                   className="batchLineEmotionInput"
                                   aria-label={`第 ${idx + 1} 句情绪`}
@@ -3431,15 +3616,29 @@ export function BatchDubbingWorkspace({
 
                         <div className="batchParagraphActions">
                           {savedSeg?.result?.audio_url && !isEditedAfterSuccess && (
-                            <button
-                              type="button"
-                              className={isPlayingThis ? "batchIconMini active" : "batchIconMini"}
-                              title={isPlayingThis ? "暂停试听" : `试听第 ${idx + 1} 段`}
-                              onClick={() => void togglePlayAudioUrl(`seg:${savedSeg.id}`, savedSeg.result!.audio_url)}
-                            >
-                              {isPlayingThis ? <Pause size={12} fill="currentColor" /> : <Play size={12} fill="currentColor" />}
-                              <span>{isPlayingThis ? "暂停" : "试听"}</span>
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                className={isPlayingThis ? "batchIconMini active" : "batchIconMini"}
+                                title={isPlayingThis ? "暂停试听" : `试听第 ${idx + 1} 段`}
+                                onClick={() => {
+                                  setContinuousPlayActive(false);
+                                  void togglePlayAudioUrl(`seg:${savedSeg.id}`, savedSeg.result!.audio_url);
+                                }}
+                              >
+                                {isPlayingThis ? <Pause size={12} fill="currentColor" /> : <Play size={12} fill="currentColor" />}
+                                <span>{isPlayingThis ? "暂停" : "试听"}</span>
+                              </button>
+                              <button
+                                type="button"
+                                className={isPlayingThis && continuousPlayActive ? "batchIconMini active" : "batchIconMini"}
+                                title={`从第 ${idx + 1} 段起向后连续试听`}
+                                onClick={() => void startContinuousFromSegment(savedSeg.id, savedSeg.result!.audio_url)}
+                              >
+                                <Volume2 size={12} />
+                                <span>{isPlayingThis && continuousPlayActive ? "连播中" : "连播"}</span>
+                              </button>
+                            </>
                           )}
                           {savedSeg && editingProject && (savedSeg.status === "succeeded" || savedSeg.status === "failed") && !isEditedAfterSuccess && (
                             <button
@@ -3570,7 +3769,7 @@ export function BatchDubbingWorkspace({
           <div className="batchCardHead">
             <div className="batchCardTitle">
               <Library size={15} />
-              <strong>项目队列（{projects.length}）</strong>
+              <strong>项目队列（{filteredQueueProjects.length}/{projects.length}）</strong>
             </div>
             <button
               type="button"
@@ -3582,15 +3781,122 @@ export function BatchDubbingWorkspace({
             </button>
           </div>
 
-          {projects.length === 0 ? (
+          {playingKey && (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "5px",
+                padding: "8px 10px",
+                marginBottom: "8px",
+                borderRadius: "10px",
+                border: "1px solid var(--accent-border)",
+                background: "var(--surface-well)",
+                fontSize: "11.5px"
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
+                <strong>{continuousPlayActive ? "连续试听中" : "段落试听"}</strong>
+                <div style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                  {[0.75, 1, 1.25, 1.5, 2].map((spd) => (
+                    <button
+                      key={spd}
+                      type="button"
+                      className={playbackSpeed === spd ? "batchTinyBtn active" : "batchTinyBtn"}
+                      style={{ padding: "1px 5px", fontSize: "10.5px" }}
+                      onClick={() => setPlaybackSpeed(spd)}
+                    >
+                      {spd}x
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="batchTinyBtn"
+                    onClick={() => {
+                      setContinuousPlayActive(false);
+                      stopPreviewAudio();
+                    }}
+                  >
+                    <X size={11} />
+                  </button>
+                </div>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(0.1, audioDuration)}
+                  step={0.1}
+                  value={Math.min(audioCurrentTime, audioDuration || 0)}
+                  style={{ flex: 1 }}
+                  onChange={(event) => {
+                    const nextT = Number(event.target.value);
+                    if (previewAudioRef.current) previewAudioRef.current.currentTime = nextT;
+                    setAudioCurrentTime(nextT);
+                  }}
+                />
+                <span>{formatDuration(audioCurrentTime)} / {formatDuration(audioDuration)}</span>
+              </div>
+            </div>
+          )}
+
+          {projects.length > 0 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "6px", marginBottom: "8px" }}>
+              <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+                <Search size={12} style={{ position: "absolute", left: "8px", opacity: 0.6, pointerEvents: "none" }} />
+                <input
+                  type="text"
+                  value={queueSearch}
+                  onChange={(event) => setQueueSearch(event.target.value)}
+                  placeholder="搜索项目名或引擎…"
+                  aria-label="搜索项目队列"
+                  style={{
+                    width: "100%",
+                    height: "28px",
+                    padding: "0 8px 0 24px",
+                    borderRadius: "8px",
+                    border: "1px solid var(--line)",
+                    background: "var(--surface-well)",
+                    color: "var(--text)",
+                    fontSize: "12px"
+                  }}
+                />
+              </div>
+              <div style={{ display: "flex", gap: "5px" }}>
+                <select
+                  value={queueModeFilter}
+                  onChange={(event) => setQueueModeFilter(event.target.value as "all" | "narration" | "drama")}
+                  aria-label="按类型筛选队列"
+                  style={{ flex: 1, height: "26px", fontSize: "11.5px" }}
+                >
+                  <option value="all">全部类型</option>
+                  <option value="narration">单人/有声书</option>
+                  <option value="drama">多角色剧情</option>
+                </select>
+                <select
+                  value={queueStatusFilter}
+                  onChange={(event) => setQueueStatusFilter(event.target.value as "all" | "active" | "completed" | "failed")}
+                  aria-label="按状态筛选队列"
+                  style={{ flex: 1, height: "26px", fontSize: "11.5px" }}
+                >
+                  <option value="all">全部状态</option>
+                  <option value="active">进行中</option>
+                  <option value="completed">已完成</option>
+                  <option value="failed">失败/取消</option>
+                </select>
+              </div>
+            </div>
+          )}
+
+          {filteredQueueProjects.length === 0 ? (
             <div className="batchEmptyState compact">
               <Volume2 size={20} />
-              <strong>暂无批量项目</strong>
-              <span>左侧保存或生成后将出现在此处</span>
+              <strong>{projects.length === 0 ? "暂无批量项目" : "无匹配项目"}</strong>
+              <span>{projects.length === 0 ? "左侧保存或生成后将出现在此处" : "可清空关键词或调整筛选条件"}</span>
             </div>
           ) : (
             <div className="batchQueueList">
-              {projects.map((project) => {
+              {filteredQueueProjects.map((project) => {
                 const prog = batchProjectProgress(project);
                 const pct = prog.total > 0 ? Math.round((prog.completed / prog.total) * 100) : 0;
                 const isProjCloud = project.model === "doubao-web";

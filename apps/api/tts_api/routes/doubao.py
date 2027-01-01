@@ -13,6 +13,7 @@ from tts_api.config import get_settings
 from tts_api.doubao_cookies import DoubaoCookiePool, get_doubao_cookie_pool
 from tts_api.doubao_protocol import DOUBAO_TTS_WS_URL, DoubaoWebSocketClient
 from tts_api.doubao_qr_login import get_qr_login_manager
+from tts_api.lexicon import apply_lexicon
 from tts_api.schemas import SpeechRequest
 
 
@@ -424,11 +425,12 @@ def legacy_tts(request: LegacyTtsRequest) -> dict:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     rate = request.rate if request.rate is not None else request.speech_rate or 0
+    transformed_text, _ = apply_lexicon(request.text, engine="doubao-web", settings=settings)
     adapter = DoubaoWebAdapter(settings=settings)
     result = adapter.synthesize(
         SpeechRequest(
             model="doubao-web",
-            input=request.text,
+            input=transformed_text or request.text,
             voice=voice_id,
             speed=max(0.25, min(4.0, 1 + rate / 50)),
             pitch=request.pitch,

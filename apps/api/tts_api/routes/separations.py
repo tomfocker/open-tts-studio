@@ -98,3 +98,14 @@ def retry_audio_separation_job(job_id: str) -> AudioSeparationJobInfo:
         raise HTTPException(status_code=404, detail="Unknown audio separation job")
     except AudioSeparationError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.delete("/v1/audio-separations/{job_id}")
+def delete_audio_separation_job(job_id: str) -> dict[str, object]:
+    try:
+        get_audio_separation_store().delete_terminal(job_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Unknown audio separation job")
+    except (AudioSeparationError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"deleted": True, "id": job_id}

@@ -4806,3 +4806,22 @@
     grid-template-columns: 1fr;
   }
 }
+
+.cloudRealtimeOrbStage {
+  width: 136px;
+  height: 136px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 999px;
+}
+
+.cloudRealtimeOrbStage .siriOrbButton,
+.cloudRealtimeOrbStage .siriOrbCanvas {
+  width: 136px;
+  height: 136px;
+  min-width: 136px;
+  min-height: 136px;
+}

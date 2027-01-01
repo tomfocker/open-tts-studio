@@ -644,7 +644,19 @@ class BreezeTts2Runtime:
             self._cuda_graphs = []
         return eager_runtime
 
-    def synthesize(self, request: dict[str, str], cfg: float, reference: BinaryIO | None) -> bytes:
+    def synthesize(
+        self,
+        request: dict[str, str],
+        cfg: float,
+        reference: BinaryIO | None,
+        *,
+        session_id: str | None = None,
+        continuation: bool = True,
+        seed: int | None = None,
+        temperature: float | None = None,
+        top_p: float | None = None,
+        top_k: int | None = None,
+    ) -> bytes:
         with self._state_lock:
             loaded = self._loaded
             error = self._error
@@ -665,6 +677,7 @@ class BreezeTts2Runtime:
             else ()
         )
         reference_filename = getattr(reference, "_opentts_filename", None) if reference is not None else None
+        cleaned_session_id = (session_id or "").strip() or None
         with self._infer_lock, tempfile.TemporaryDirectory(prefix="opentts-breeze-") as directory:
             ref_path_str: str | None = None
             ref_sha256: str | None = None
@@ -677,9 +690,22 @@ class BreezeTts2Runtime:
                 ref_path_str = str(ref_path)
                 request["ref_audio_path"] = ref_path_str
 
-            template = get_template(select_template_name(request))
+            cont_template, inline_codes = self._build_continuation_template(
+                templates_mod,
+                request,
+                session_id=cleaned_session_id,
+                ref_sha256=ref_sha256,
+                continuation=continuation,
+                cfg=cfg,
+            )
+            template = cont_template if cont_template is not None else get_template(select_template_name(request))
             try:
-                with self._scoped_reference_code_cache(templates_mod, ref_path_str, ref_sha256):
+                with self._scoped_reference_code_cache(
+                    templates_mod,
+                    ref_path_str,
+                    ref_sha256,
+                    inline_codes=inline_codes or None,
+                ):
                     inputs = prepare_inputs(
                         tokenizer,
                         audio_tokenizer,
@@ -694,14 +720,50 @@ class BreezeTts2Runtime:
                 raise ValueError(f"Breeze TTS 2 无法读取参考音频：{exc}") from exc
 
             def _render(active_runtime) -> bytes:
+                collected_frames: list[object] = []
+                should_collect = bool(cleaned_session_id and continuation and cfg == 1.0 and not request.get("instruction"))
+
+                def _observe_frame(frame: object) -> None:
+                    collected_frames.append(frame.detach() if hasattr(frame, "detach") else frame)
+
+                iter_fn = active_runtime.iter_audio_chunks
+                iter_kwargs: dict[str, object] = {"request_id": request["id"]}
+                try:
+                    sig = inspect.signature(iter_fn)
+                    has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+                    if seed is not None and (has_var_kw or "seed" in sig.parameters):
+                        iter_kwargs["seed"] = int(seed)
+                    if should_collect and (has_var_kw or "token_observer" in sig.parameters):
+                        iter_kwargs["token_observer"] = _observe_frame
+                except (TypeError, ValueError):
+                    pass
+
                 buffer = BytesIO()
-                with soundfile.SoundFile(
-                    buffer, mode="w", samplerate=active_runtime.sample_rate, channels=1, format="WAV", subtype="PCM_16"
-                ) as wav:
-                    for chunk in active_runtime.iter_audio_chunks(inputs, request_id=request["id"]):
-                        wav.write(chunk.audio)
-                    if wav.tell() == 0:
-                        raise RuntimeError("Breeze TTS 2 未生成任何音频帧。")
+                with self._scoped_sampling_overrides(
+                    model,
+                    temperature=temperature,
+                    top_p=top_p,
+                    top_k=top_k,
+                ):
+                    with soundfile.SoundFile(
+                        buffer, mode="w", samplerate=active_runtime.sample_rate, channels=1, format="WAV", subtype="PCM_16"
+                    ) as wav:
+                        for chunk in iter_fn(inputs, **iter_kwargs):
+                            wav.write(chunk.audio)
+                        if wav.tell() == 0:
+                            raise RuntimeError("Breeze TTS 2 未生成任何音频帧。")
+
+                if should_collect and collected_frames:
+                    try:
+                        self._record_session_continuation(
+                            cleaned_session_id,
+                            ref_sha256,
+                            request.get("text", ""),
+                            collected_frames,
+                            model,
+                        )
+                    except Exception as exc:
+                        LOGGER.warning("Breeze TTS 2 记录跨句声学续接状态失败（已忽略）：%s", exc)
                 return buffer.getvalue()
 
             try:
@@ -1033,6 +1095,12 @@ def create_server_app(runtime: BreezeTts2Runtime) -> FastAPI:
         ref_text: str | None = Form(None),
         ref_audio: UploadFile | None = File(None),
         cfg_scale: float | None = Form(None),
+        session_id: str | None = Form(None),
+        continuation: bool | None = Form(None),
+        seed: int | None = Form(None),
+        temperature: float | None = Form(None),
+        top_p: float | None = Form(None),
+        top_k: int | None = Form(None),
     ) -> Response:
         try:
             if not text.strip():
@@ -1063,12 +1131,33 @@ def create_server_app(runtime: BreezeTts2Runtime) -> FastAPI:
                     setattr(reference, "_opentts_filename", ref_audio.filename)
                 except AttributeError:
                     pass
+            cleaned_session_id = (session_id or "").strip() or None
+
+            def _invoke_synth() -> bytes:
+                synth_kwargs: dict[str, object] = {}
+                try:
+                    sig = inspect.signature(runtime.synthesize)
+                    has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+                    for key, value in (
+                        ("session_id", cleaned_session_id),
+                        ("continuation", continuation),
+                        ("seed", seed),
+                        ("temperature", temperature),
+                        ("top_p", top_p),
+                        ("top_k", top_k),
+                    ):
+                        if value is not None and (has_var_kw or key in sig.parameters):
+                            synth_kwargs[key] = value
+                except (TypeError, ValueError):
+                    pass
+                return runtime.synthesize(request, cfg, reference, **synth_kwargs)
+
             executor = getattr(runtime, "_stream_executor", None)
             if executor is not None:
                 loop = asyncio.get_running_loop()
-                audio = await loop.run_in_executor(executor, runtime.synthesize, request, cfg, reference)
+                audio = await loop.run_in_executor(executor, _invoke_synth)
             else:
-                audio = await run_in_threadpool(runtime.synthesize, request, cfg, reference)
+                audio = await run_in_threadpool(_invoke_synth)
             return Response(content=audio, media_type="audio/wav")
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc

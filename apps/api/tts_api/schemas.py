@@ -150,6 +150,10 @@ class SpeechRequest(BaseModel):
     max_mel_tokens: int | None = Field(default=None, ge=50, le=1815)
     normalize: bool | None = None
     denoise: bool | None = None
+    seed: int | None = None
+    session_id: str | None = None
+    continuation: bool | None = None
+    project_id: str | None = None
     stream: bool = False
     alignment: AlignmentRequest | None = None
 

@@ -11,23 +11,27 @@ import {
   Layers,
   Loader2,
   Mic2,
+  Play,
   RefreshCw,
   RotateCw,
   ShieldCheck,
   Sparkles,
   Square,
+  Trash2,
   Upload
 } from "lucide-react";
-import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type ChangeEvent, type DragEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   cancelTranscriptionJob,
   createTranscriptionJob,
+  deleteTranscriptionJob,
   fetchAppSettings,
   fetchTranscriptionExport,
   fetchTranscriptionJobs,
   retryTranscriptionJob,
   toAudioUrl,
+  toTranscriptionSourceUrl,
   uploadTranscriptionInput,
   transformLlmText
 } from "./api";
@@ -105,6 +109,20 @@ function isActive(job: TranscriptionJob | null): boolean {
   return Boolean(job && (job.status === "queued" || job.status === "running"));
 }
 
+function formatSrtTimestamp(seconds: number): string {
+  const safe = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
+  const totalMs = Math.round(safe * 1000);
+  const hrs = Math.floor(totalMs / 3600000);
+  const mins = Math.floor((totalMs % 3600000) / 60000);
+  const secs = Math.floor((totalMs % 60000) / 1000);
+  const ms = totalMs % 1000;
+  return `${String(hrs).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")},${String(ms).padStart(3, "0")}`;
+}
+
+function draftStorageKey(jobId: string): string {
+  return `opentts-transcription-draft:${jobId}`;
+}
+
 export function TranscriptionWorkspace({
   onClose: _onClose,
   onOpenToolSettings,
@@ -116,6 +134,7 @@ export function TranscriptionWorkspace({
   const [media, setMedia] = useState<ManagedDesktopInput | null>(null);
   const [outputFormat, setOutputFormat] = useState<TranscriptionOutputFormat>("txt");
   const [backend, setBackend] = useState<TranscriptionBackend>("sensevoice");
+  const [language, setLanguage] = useState<string>("auto");
   const [jobs, setJobs] = useState<TranscriptionJob[]>([]);
   const [selectedJobId, setSelectedJobId] = useState("");
   const [pendingAction, setPendingAction] = useState<string | null>(null);
@@ -124,11 +143,16 @@ export function TranscriptionWorkspace({
   const [runtimeReadiness, setRuntimeReadiness] = useState<Pick<AppSettings, "sensevoice_ready" | "qwen_asr_model_installed"> | null>(null);
   const [llmSettings, setLlmSettings] = useState<GlobalLlmSettings | null>(null);
   const [editedText, setEditedText] = useState<string | null>(null);
+  const [editedCues, setEditedCues] = useState<Record<string, string>>({});
+  const [sourceAudioHidden, setSourceAudioHidden] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
   const [transformBusy, setTransformBusy] = useState<LlmTextTransformOperation | null>(null);
   const [transformResult, setTransformResult] = useState<LlmTextTransformResult | null>(null);
   const [transformTargetLanguage, setTransformTargetLanguage] = useState("英文");
+  const [customTargetLanguage, setCustomTargetLanguage] = useState("");
   const [transformError, setTransformError] = useState<string | null>(null);
   const browserFileRef = useRef<HTMLInputElement | null>(null);
+  const sourceAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const selectedJob = useMemo(
     () => jobs.find((job) => job.id === selectedJobId) ?? jobs[0] ?? null,
@@ -305,7 +329,7 @@ export function TranscriptionWorkspace({
         source_file_name: media.fileName,
         backend,
         output_format: outputFormat,
-        language: "zh"
+        language
       });
       setJobs((current) => [job, ...current.filter((item) => item.id !== job.id)]);
       setSelectedJobId(job.id);
@@ -315,6 +339,85 @@ export function TranscriptionWorkspace({
     } finally {
       setPendingAction(null);
     }
+  };
+
+  useEffect(() => {
+    setSourceAudioHidden(false);
+    if (!selectedJob?.id) {
+      setEditedCues({});
+      return;
+    }
+    try {
+      const raw = window.localStorage.getItem(draftStorageKey(selectedJob.id));
+      if (raw) {
+        const parsed = JSON.parse(raw) as { text?: string | null; cues?: Record<string, string> };
+        setEditedText(typeof parsed.text === "string" ? parsed.text : null);
+        setEditedCues(parsed.cues && typeof parsed.cues === "object" ? parsed.cues : {});
+      } else {
+        setEditedCues({});
+      }
+    } catch {
+      setEditedCues({});
+    }
+  }, [selectedJob?.id]);
+
+  useEffect(() => {
+    if (!selectedJob?.id) return;
+    if (editedText === null && Object.keys(editedCues).length === 0) {
+      window.localStorage.removeItem(draftStorageKey(selectedJob.id));
+      return;
+    }
+    try {
+      window.localStorage.setItem(
+        draftStorageKey(selectedJob.id),
+        JSON.stringify({ text: editedText, cues: editedCues })
+      );
+    } catch {
+      // ignore quota errors
+    }
+  }, [editedCues, editedText, selectedJob?.id]);
+
+  const selectJobSafely = (nextId: string) => {
+    if (nextId === selectedJobId) return;
+    if (editedText !== null || Object.keys(editedCues).length > 0) {
+      setMessage("当前校对草稿已自动保存在本地，切回该记录可继续编辑。");
+    }
+    setSelectedJobId(nextId);
+  };
+
+  const deleteHistoryJob = async (jobId: string) => {
+    setPendingAction(`delete-${jobId}`);
+    setError(null);
+    try {
+      await deleteTranscriptionJob(jobId);
+      window.localStorage.removeItem(draftStorageKey(jobId));
+      setJobs((cur) => {
+        const next = cur.filter((item) => item.id !== jobId);
+        if (selectedJobId === jobId) setSelectedJobId(next[0]?.id || "");
+        return next;
+      });
+      setMessage("已删除该转写记录。");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "删除转写记录失败。");
+    } finally {
+      setPendingAction(null);
+    }
+  };
+
+  const onDropMedia = (event: DragEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    setDragOver(false);
+    const file = event.dataTransfer.files?.[0];
+    if (!file) return;
+    setPendingAction("select");
+    setError(null);
+    void uploadTranscriptionInput(file)
+      .then((imported) => {
+        setMedia({ id: imported.id, fileName: imported.file_name, fileSizeBytes: imported.file_size_bytes });
+        setMessage("媒体已拖入暂存，可开始转写。");
+      })
+      .catch((reason) => setError(reason instanceof Error ? reason.message : "无法导入拖入媒体。"))
+      .finally(() => setPendingAction(null));
   };
 
   const updateJob = (next: TranscriptionJob) => {
@@ -366,8 +469,11 @@ export function TranscriptionWorkspace({
     setTransformError(null);
     setTransformResult(null);
     try {
+      const effectiveTargetLang = transformTargetLanguage === "自定义"
+        ? (customTargetLanguage.trim() || "英文")
+        : transformTargetLanguage;
       const result = await transformLlmText(llmSettings, source, operation, {
-        targetLanguage: operation === "translate" ? transformTargetLanguage : "中文",
+        targetLanguage: operation === "translate" ? effectiveTargetLang : "中文",
         style: operation === "proofread" ? "尽量保留原说话风格，只修正识别错误和标点" : undefined
       });
       setTransformResult(result);
@@ -383,9 +489,14 @@ export function TranscriptionWorkspace({
     setPendingAction(`export-${format}`);
     setError(null);
     try {
+      const hasEditedCues = Object.keys(editedCues).length > 0;
       const content = format === "txt" && editedText !== null
         ? editedText
-        : await fetchTranscriptionExport(selectedJob.id, format);
+        : format === "srt" && hasEditedCues && selectedJob.segments.length > 0
+          ? selectedJob.segments
+            .map((seg, idx) => `${idx + 1}\n${formatSrtTimestamp(seg.start_seconds)} --> ${formatSrtTimestamp(seg.end_seconds)}\n${(editedCues[seg.id] ?? seg.text).trim()}\n`)
+            .join("\n")
+          : await fetchTranscriptionExport(selectedJob.id, format);
       const defaultName = publishedExportName(selectedJob.source_file_name, format);
       let saved: string | null = null;
       if (window.desktopFiles?.saveTranscriptionExport) {
@@ -424,12 +535,32 @@ export function TranscriptionWorkspace({
         <div className="transcriptionBody">
           <section className="transcriptionSetup" aria-label="创建转写任务">
             <div className="transcriptionSectionHeading"><div><Upload size={17} /><span><strong>输入媒体</strong></span></div></div>
-            <button className="transcriptionPicker" type="button" disabled={actionBusy} onClick={() => void selectMedia()}>
+            <button
+              className={dragOver ? "transcriptionPicker active" : "transcriptionPicker"}
+              type="button"
+              disabled={actionBusy}
+              onClick={() => void selectMedia()}
+              onDragOver={(event) => { event.preventDefault(); setDragOver(true); }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={onDropMedia}
+            >
               {pendingAction === "select" ? <Loader2 className="spin" size={20} /> : media ? <Film size={20} /> : <Upload size={20} />}
-              <span>{media ? media.fileName : "选择本地音频或视频"}</span>
+              <span>{media ? media.fileName : "点击选择或拖入音频 / 视频"}</span>
               <small>{media ? formatBytes(media.fileSizeBytes) : "MP4、MOV、MKV、MP3、WAV 等"}</small>
             </button>
             <input ref={browserFileRef} className="transcriptionHiddenInput" type="file" accept="audio/*,video/*" aria-label="选择转写媒体文件" onChange={(event) => void onBrowserMediaPicked(event)} />
+
+            <label className="transcriptionBackendField">
+              <span>识别语种</span>
+              <select value={language} disabled={actionBusy} onChange={(event) => setLanguage(event.target.value)} aria-label="识别语种">
+                <option value="auto">自动检测（Auto）</option>
+                <option value="zh">中文（普通话）</option>
+                <option value="en">英文（English）</option>
+                <option value="ja">日文（日本語）</option>
+                <option value="ko">韩文（한국어）</option>
+                <option value="yue">粤语（粵語）</option>
+              </select>
+            </label>
 
             <fieldset className="transcriptionFormatPicker" disabled={actionBusy}>
               <legend>导出类型</legend>
@@ -497,7 +628,25 @@ export function TranscriptionWorkspace({
                       <span><Sparkles size={14} /> LLM 后处理</span>
                       <button type="button" onClick={() => void transformSelectedText("proofread")} disabled={transformBusy !== null || !displayedText.trim()}>{transformBusy === "proofread" ? <Loader2 className="spin" size={14} /> : <CheckCircle2 size={14} />}校对</button>
                       <button type="button" onClick={() => void transformSelectedText("summarize")} disabled={transformBusy !== null || !displayedText.trim()}>{transformBusy === "summarize" ? <Loader2 className="spin" size={14} /> : <FileText size={14} />}摘要</button>
-                      <label className="transcriptionTranslateControl"><select value={transformTargetLanguage} onChange={(event) => setTransformTargetLanguage(event.target.value)}><option>英文</option><option>日文</option><option>韩文</option></select><button type="button" onClick={() => void transformSelectedText("translate")} disabled={transformBusy !== null || !displayedText.trim()}>{transformBusy === "translate" ? <Loader2 className="spin" size={14} /> : <Download size={14} />}翻译</button></label>
+                      <label className="transcriptionTranslateControl">
+                        <select value={transformTargetLanguage} onChange={(event) => setTransformTargetLanguage(event.target.value)}>
+                          <option value="中文">中文</option>
+                          <option value="英文">英文</option>
+                          <option value="日文">日文</option>
+                          <option value="韩文">韩文</option>
+                          <option value="自定义">自定义…</option>
+                        </select>
+                        {transformTargetLanguage === "自定义" && (
+                          <input
+                            type="text"
+                            value={customTargetLanguage}
+                            onChange={(event) => setCustomTargetLanguage(event.target.value)}
+                            placeholder="如：法语"
+                            style={{ width: "76px", height: "26px", padding: "0 6px", fontSize: "12px" }}
+                          />
+                        )}
+                        <button type="button" onClick={() => void transformSelectedText("translate")} disabled={transformBusy !== null || !displayedText.trim()}>{transformBusy === "translate" ? <Loader2 className="spin" size={14} /> : <Download size={14} />}翻译</button>
+                      </label>
                     </div>
                     {transformError && <div className="transcriptionFeedback error"><AlertCircle size={15} /><span>{transformError}</span></div>}
                     <article className="transcriptionTextResult">
@@ -528,7 +677,77 @@ export function TranscriptionWorkspace({
                         <pre>{transformResult.text}</pre>
                       </div>
                     )}
-                    {selectedJob.segments.length > 0 && <div className="transcriptionCuePreview">{selectedJob.segments.slice(0, 6).map((segment) => <span key={segment.id}><code>{formatTime(segment.start_seconds)}</code>{segment.text}</span>)}{selectedJob.segments.length > 6 && <small>另有 {selectedJob.segments.length - 6} 条字幕</small>}</div>}
+                    {selectedJob.segments.length > 0 && (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "8px" }}>
+                        {!sourceAudioHidden && (
+                          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                            <span style={{ fontSize: "11.5px", opacity: 0.75, whiteSpace: "nowrap" }}>原音校对</span>
+                            <audio
+                              ref={sourceAudioRef}
+                              controls
+                              preload="metadata"
+                              style={{ flex: 1, height: "32px" }}
+                              src={toTranscriptionSourceUrl(selectedJob.id)}
+                              onError={() => setSourceAudioHidden(true)}
+                            />
+                          </div>
+                        )}
+                        <div
+                          className="transcriptionCuePreview"
+                          style={{ maxHeight: "230px", overflowY: "auto", display: "flex", flexDirection: "column", gap: "5px", paddingRight: "4px" }}
+                          aria-label="可编辑字幕时间轴列表"
+                        >
+                          {selectedJob.segments.map((segment, index) => (
+                            <div key={segment.id} style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                              <button
+                                type="button"
+                                title="点击从该字幕处播放原音"
+                                style={{
+                                  flexShrink: 0,
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "3px",
+                                  padding: "2px 7px",
+                                  borderRadius: "6px",
+                                  border: "1px solid var(--line)",
+                                  background: "var(--surface-control)",
+                                  color: "var(--accent-dark)",
+                                  fontSize: "11px",
+                                  cursor: "pointer"
+                                }}
+                                onClick={() => {
+                                  const el = sourceAudioRef.current;
+                                  if (el && !sourceAudioHidden) {
+                                    el.currentTime = Math.max(0, segment.start_seconds);
+                                    void el.play().catch(() => undefined);
+                                  }
+                                }}
+                              >
+                                <Play size={10} />
+                                <code>#{index + 1} {formatTime(segment.start_seconds)}</code>
+                              </button>
+                              <input
+                                type="text"
+                                value={editedCues[segment.id] ?? segment.text}
+                                aria-label={`编辑第 ${index + 1} 条字幕`}
+                                onChange={(event) => setEditedCues((cur) => ({ ...cur, [segment.id]: event.target.value }))}
+                                style={{
+                                  flex: 1,
+                                  minWidth: 0,
+                                  height: "28px",
+                                  padding: "0 8px",
+                                  borderRadius: "6px",
+                                  border: "1px solid var(--line)",
+                                  background: "var(--surface-well)",
+                                  color: "var(--text)",
+                                  fontSize: "12.5px"
+                                }}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                     <div className="transcriptionActions">
                       <button
                         type="button"
@@ -566,7 +785,7 @@ export function TranscriptionWorkspace({
                         </button>
                       )}
                     </div>
-                    {editedText !== null && selectedJob.segments.length > 0 && <small className="transcriptionExportHint">手工修改会写入 TXT；SRT 会保留原始分段与时间轴。</small>}
+                    {(editedText !== null || Object.keys(editedCues).length > 0) && selectedJob.segments.length > 0 && <small className="transcriptionExportHint">上方全文框修改写入 TXT；逐条字幕框修改会直接写入导出的 SRT，草稿已自动防丢保存。</small>}
                   </>
                 ) : isActive(selectedJob) ? (
                   <div className="transcriptionEmptyState"><Loader2 className="spin" size={28} /><strong>{selectedJob.status === "queued" ? "正在等待本地模型" : "正在识别媒体音轨"}</strong><span>纯本地识别</span></div>
@@ -584,7 +803,26 @@ export function TranscriptionWorkspace({
           <aside className="transcriptionHistory" aria-label="最近转写任务">
             <div className="transcriptionSectionHeading"><div><Clock3 size={17} /><span><strong>最近任务</strong><small>{jobs.length} 条记录</small></span></div></div>
             <div className="transcriptionHistoryList">
-              {jobs.map((job) => <button type="button" key={job.id} className={job.id === selectedJob?.id ? "active" : ""} aria-pressed={job.id === selectedJob?.id} disabled={actionBusy} onClick={() => setSelectedJobId(job.id)}><span className={`transcriptionHistoryDot ${job.status}`} /><span><strong title={job.source_file_name}>{job.source_file_name}</strong><small>{job.output_format.toUpperCase()} · {statusLabel(job.status)}</small></span></button>)}
+              {jobs.map((job) => (
+                <div key={job.id} style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+                  <button type="button" style={{ flex: 1, minWidth: 0 }} className={job.id === selectedJob?.id ? "active" : ""} aria-pressed={job.id === selectedJob?.id} disabled={actionBusy} onClick={() => selectJobSafely(job.id)}>
+                    <span className={`transcriptionHistoryDot ${job.status}`} />
+                    <span><strong title={job.source_file_name}>{job.source_file_name}</strong><small>{job.output_format.toUpperCase()} · {statusLabel(job.status)}</small></span>
+                  </button>
+                  {!isActive(job) && (
+                    <button
+                      type="button"
+                      className="transcriptionIconButton"
+                      title="删除转写记录"
+                      aria-label={`删除 ${job.source_file_name}`}
+                      disabled={actionBusy}
+                      onClick={() => void deleteHistoryJob(job.id)}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
+                </div>
+              ))}
               {!jobs.length && <div className="transcriptionHistoryEmpty">暂无记录</div>}
             </div>
           </aside>

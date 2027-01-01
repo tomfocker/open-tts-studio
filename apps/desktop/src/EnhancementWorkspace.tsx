@@ -8,23 +8,29 @@ import {
   FolderOpen,
   Library,
   Loader2,
+  Pause,
+  Play,
   RotateCw,
   Sparkles,
   Square,
+  Trash2,
   Upload,
   Waves
 } from "lucide-react";
-import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type ChangeEvent, type DragEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   cancelAudioEnhancementJob,
   createAudioEnhancementJob,
+  deleteAudioEnhancementJob,
   fetchAppSettings,
   fetchAudioEnhancementJobs,
   retryAudioEnhancementJob,
+  toAudioEnhancementSourceUrl,
   toAudioUrl,
   uploadAudioEnhancementInput
 } from "./api";
+import { AudioWaveform, decodeWaveformPeaks } from "./components/AudioWaveform";
 import type {
   AudioEnhancementBackend,
   AudioEnhancementInputInfo,
@@ -32,7 +38,7 @@ import type {
   AudioEnhancementPreset,
   AppSettings
 } from "./types";
-import type { WorkspaceAudioHandoff } from "./app-types";
+import type { AppTheme, WorkspaceAudioHandoff } from "./app-types";
 
 import "./enhancement-workspace.css";
 
@@ -127,8 +133,132 @@ export function EnhancementWorkspace({
   > | null>(null);
   const userTouchedBackendsRef = useRef(false);
   const browserFileRef = useRef<HTMLInputElement | null>(null);
+  const abAudioRef = useRef<HTMLAudioElement | null>(null);
+  const abPendingTimeRef = useRef<number | null>(null);
+  const abResumeAfterSwapRef = useRef(false);
+  const [abChannel, setAbChannel] = useState<string>("source");
+  const [abPlaying, setAbPlaying] = useState(false);
+  const [abCurrentTime, setAbCurrentTime] = useState(0);
+  const [abDuration, setAbDuration] = useState(0);
+  const [abPeaks, setAbPeaks] = useState<number[]>([]);
+  const [abWaveStatus, setAbWaveStatus] = useState<"idle" | "loading" | "ready" | "unavailable">("idle");
+  const [abSourceMissing, setAbSourceMissing] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
   const selectedJob = useMemo(() => jobs.find((job) => job.id === selectedJobId) ?? jobs[0] ?? null, [jobs, selectedJobId]);
   const actionBusy = pendingAction !== null;
+
+  const abTheme: AppTheme = typeof document !== "undefined" && document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+
+  const activeAbUrl = useMemo(() => {
+    if (!selectedJob || !selectedJob.outputs.length) return "";
+    if (abChannel === "source") {
+      return toAudioEnhancementSourceUrl(selectedJob.id);
+    }
+    const found = selectedJob.outputs.find((item) => item.backend === abChannel) ?? selectedJob.outputs[0];
+    return found ? toAudioUrl(found.audio_url) : "";
+  }, [abChannel, selectedJob]);
+
+  useEffect(() => {
+    setAbChannel(selectedJob?.outputs[0]?.backend ?? "source");
+    setAbPlaying(false);
+    setAbCurrentTime(0);
+    setAbDuration(0);
+    setAbSourceMissing(false);
+  }, [selectedJob?.id]);
+
+  useEffect(() => {
+    if (!activeAbUrl) {
+      setAbPeaks([]);
+      setAbWaveStatus("idle");
+      return;
+    }
+    let cancelled = false;
+    setAbWaveStatus("loading");
+    void fetch(activeAbUrl)
+      .then((resp) => {
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        return resp.arrayBuffer();
+      })
+      .then((buf) => decodeWaveformPeaks(buf))
+      .then((peaks) => {
+        if (!cancelled) {
+          setAbPeaks(peaks);
+          setAbWaveStatus(peaks.length ? "ready" : "unavailable");
+          if (abChannel === "source") setAbSourceMissing(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAbPeaks([]);
+          setAbWaveStatus("unavailable");
+          if (abChannel === "source") setAbSourceMissing(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [abChannel, activeAbUrl]);
+
+  const switchAbChannel = (nextChannel: string) => {
+    if (nextChannel === abChannel) return;
+    const audio = abAudioRef.current;
+    if (audio) {
+      abPendingTimeRef.current = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+      abResumeAfterSwapRef.current = !audio.paused;
+    }
+    setAbChannel(nextChannel);
+  };
+
+  const toggleAbPlay = () => {
+    const audio = abAudioRef.current;
+    if (!audio || !activeAbUrl) return;
+    if (audio.paused) {
+      void audio.play().catch(() => setAbPlaying(false));
+    } else {
+      audio.pause();
+    }
+  };
+
+  const handleFileUpload = async (file: File) => {
+    setPendingAction("select");
+    setError(null);
+    try {
+      const imported: AudioEnhancementInputInfo = await uploadAudioEnhancementInput(file);
+      setMedia({ id: imported.id, fileName: imported.file_name, fileSizeBytes: imported.file_size_bytes });
+      setMessage("媒体已载入，可开始处理。");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "无法导入本地媒体。");
+    } finally {
+      setPendingAction(null);
+    }
+  };
+
+  const onDropMedia = (event: DragEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    setDragOver(false);
+    const file = event.dataTransfer.files?.[0];
+    if (file) {
+      void handleFileUpload(file);
+    }
+  };
+
+  const deleteHistoryJob = async (jobId: string) => {
+    setPendingAction(`delete-${jobId}`);
+    setError(null);
+    try {
+      await deleteAudioEnhancementJob(jobId);
+      setJobs((cur) => {
+        const next = cur.filter((item) => item.id !== jobId);
+        if (selectedJobId === jobId) setSelectedJobId(next[0]?.id || "");
+        return next;
+      });
+      setMessage("已删除增强任务记录（已导出的输出音频不受影响）。");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "删除任务记录失败。");
+    } finally {
+      setPendingAction(null);
+    }
+  };
 
   const refreshJobs = async (quiet = false) => {
     try {
@@ -379,10 +509,18 @@ export function EnhancementWorkspace({
         <div className="enhancementBody">
           <section className="enhancementSetup">
             <div className="enhancementSectionHeading"><FileAudio size={17} /><span><strong>输入媒体</strong></span></div>
-            <button className="enhancementPicker" type="button" onClick={() => void selectMedia()} disabled={actionBusy}>
+            <button
+              className={dragOver ? "enhancementPicker active" : "enhancementPicker"}
+              type="button"
+              onClick={() => void selectMedia()}
+              onDragOver={(event) => { event.preventDefault(); setDragOver(true); }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={onDropMedia}
+              disabled={actionBusy}
+            >
               {pendingAction === "select" ? <Loader2 className="spin" size={22} /> : <Upload size={22} />}
-              <span>{media?.fileName || "选择音频或视频"}</span>
-              <small>{media ? formatBytes(media.fileSizeBytes) : "支持常见音频、视频格式"}</small>
+              <span>{media?.fileName || "点击选择或拖入音频 / 视频"}</span>
+              <small>{media ? formatBytes(media.fileSizeBytes) : "支持拖放 WAV、MP3、M4A、FLAC、MP4 等"}</small>
             </button>
             <input ref={browserFileRef} className="enhancementHiddenInput" type="file" accept="audio/*,video/*" aria-label="选择语音增强素材" onChange={(event) => void onBrowserMediaPicked(event)} />
 
@@ -432,7 +570,94 @@ export function EnhancementWorkspace({
               <div className="enhancementProgress" role="progressbar" aria-label="语音增强进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.max(0, Math.min(100, selectedJob.progress_percent))}><span style={{ width: `${selectedJob.progress_percent}%` }} /></div>
               {selectedJob.error && <div className="enhancementFeedback error"><AlertCircle size={16} /><span>{selectedJob.error}</span></div>}
               {selectedJob.warnings.map((warning) => <div key={warning} className="enhancementFeedback warning"><AlertCircle size={16} /><span>{warning}</span></div>)}
-              {selectedJob.outputs.length ? <div className="enhancementOutputs">{selectedJob.outputs.map((output) => {
+              {selectedJob.outputs.length ? <>
+                <div
+                  className="enhancementAbDeck"
+                  style={{
+                    padding: "12px",
+                    borderRadius: "12px",
+                    border: "1px solid var(--line)",
+                    background: "var(--surface-well)",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "8px",
+                    marginBottom: "10px"
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                      <strong style={{ fontSize: "12.5px" }}>同步时间轴 A/B 对比</strong>
+                      <button
+                        type="button"
+                        className="enhancementRevealButton"
+                        style={abChannel === "source" ? { borderColor: "var(--accent)", background: "var(--accent-soft)", fontWeight: 700 } : undefined}
+                        disabled={abSourceMissing}
+                        title={abSourceMissing ? "原始暂存文件已清理" : "切换到原声对比"}
+                        onClick={() => switchAbChannel("source")}
+                      >
+                        A · 原声{abSourceMissing ? "（已清理）" : ""}
+                      </button>
+                      {selectedJob.outputs.map((out, idx) => (
+                        <button
+                          key={out.backend}
+                          type="button"
+                          className="enhancementRevealButton"
+                          style={abChannel === out.backend ? { borderColor: "var(--accent)", background: "var(--accent-soft)", fontWeight: 700 } : undefined}
+                          onClick={() => switchAbChannel(out.backend)}
+                        >
+                          {idx === 0 ? "B" : "C"} · {out.model}
+                        </button>
+                      ))}
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px" }}>
+                      <button type="button" className="enhancementRevealButton" onClick={toggleAbPlay}>
+                        {abPlaying ? <Pause size={13} /> : <Play size={13} />}
+                        {abPlaying ? "暂停" : "播放对比"}
+                      </button>
+                      <span>{formatTime(abCurrentTime)} / {formatTime(abDuration)}</span>
+                    </div>
+                  </div>
+                  <AudioWaveform
+                    peaks={abPeaks}
+                    status={abWaveStatus}
+                    theme={abTheme}
+                    durationSeconds={abDuration}
+                    progressRatio={abDuration > 0 ? abCurrentTime / abDuration : 0}
+                    compact
+                    onSeekRatio={(r) => {
+                      const audio = abAudioRef.current;
+                      if (audio && abDuration > 0) {
+                        audio.currentTime = Math.max(0, Math.min(abDuration, r * abDuration));
+                        setAbCurrentTime(audio.currentTime);
+                      }
+                    }}
+                    ariaLabel="语音增强 A/B 对比波形，点击跳转试听位置"
+                  />
+                  <audio
+                    ref={abAudioRef}
+                    src={activeAbUrl}
+                    preload="metadata"
+                    onLoadedMetadata={(event) => {
+                      const el = event.currentTarget;
+                      setAbDuration(Number.isFinite(el.duration) ? el.duration : 0);
+                      if (abPendingTimeRef.current !== null) {
+                        const target = Math.min(abPendingTimeRef.current, Number.isFinite(el.duration) ? el.duration : abPendingTimeRef.current);
+                        el.currentTime = Math.max(0, target);
+                        setAbCurrentTime(el.currentTime);
+                        abPendingTimeRef.current = null;
+                      }
+                      if (abResumeAfterSwapRef.current) {
+                        abResumeAfterSwapRef.current = false;
+                        void el.play().catch(() => setAbPlaying(false));
+                      }
+                    }}
+                    onTimeUpdate={(event) => setAbCurrentTime(event.currentTarget.currentTime)}
+                    onPlay={() => setAbPlaying(true)}
+                    onPause={() => setAbPlaying(false)}
+                    onEnded={() => setAbPlaying(false)}
+                  />
+                </div>
+                <div className="enhancementOutputs">{selectedJob.outputs.map((output) => {
                 const baseName = outputFileName(output.file_path).replace(/\.[^/.]+$/, "");
                 return (
                   <article key={output.backend}>
@@ -464,12 +689,32 @@ export function EnhancementWorkspace({
                     </div>
                   </article>
                 );
-              })}</div> : isActive(selectedJob) ? <div className="enhancementEmptyState"><Loader2 className="spin" size={30} /><strong>{selectedJob.status === "queued" ? "正在等待本地 GPU 槽位" : "正在生成语音增强结果"}</strong><span>模型会依次运行，避免与 TTS、ASR 争抢显存。</span></div> : <div className="enhancementEmptyState"><FileAudio size={31} /><strong>{selectedJob.status === "cancelled" ? "任务已取消" : "本次处理未完成"}</strong><span>检查模型目录和增强运行时后可重试。</span></div>}
+              })}</div></> : isActive(selectedJob) ? <div className="enhancementEmptyState"><Loader2 className="spin" size={30} /><strong>{selectedJob.status === "queued" ? "正在等待本地 GPU 槽位" : "正在生成语音增强结果"}</strong><span>模型会依次运行，避免与 TTS、ASR 争抢显存。</span></div> : <div className="enhancementEmptyState"><FileAudio size={31} /><strong>{selectedJob.status === "cancelled" ? "任务已取消" : "本次处理未完成"}</strong><span>检查模型目录和增强运行时后可重试。</span></div>}
               <div className="enhancementActions">{isActive(selectedJob) && <button className="danger" type="button" onClick={() => void cancel()} disabled={actionBusy}>{pendingAction === "cancel" ? <Loader2 className="spin" size={15} /> : <Square size={14} />}取消</button>}{(selectedJob.status === "failed" || selectedJob.status === "cancelled") && <button type="button" onClick={() => void retry()} disabled={actionBusy}>{pendingAction === "retry" ? <Loader2 className="spin" size={15} /> : <RotateCw size={15} />}重试</button>}</div>
             </> : <div className="enhancementEmptyState"><Sparkles size={32} /><strong>暂无增强任务</strong><span>选择音频或视频并启用模型开始处理</span><div className="enhancementEmptySteps" aria-label="开始语音增强的步骤"><span className={media ? "ready" : ""}><Upload size={14} /><b>素材</b><em>{media ? "已选择" : "未选择"}</em></span><span className={backends.length && selectedBackendsReady ? "ready" : ""}><CheckCircle2 size={14} /><b>模型</b><em>{backends.length && selectedBackendsReady ? "已就绪" : "待检查"}</em></span><span className={media && backends.length && selectedBackendsReady ? "ready" : ""}><Sparkles size={14} /><b>生成</b><em>{media && backends.length && selectedBackendsReady ? "可开始" : "待开始"}</em></span></div></div>}
           </section>
 
-          <aside className="enhancementHistory"><div className="enhancementSectionHeading"><Clock3 size={17} /><span><strong>最近任务</strong><small>{jobs.length} 条记录</small></span></div><div>{jobs.map((job) => <button type="button" key={job.id} className={job.id === selectedJob?.id ? "active" : ""} aria-pressed={job.id === selectedJob?.id} disabled={actionBusy} onClick={() => setSelectedJobId(job.id)}><span className={`enhancementHistoryDot ${job.status}`} /><span><strong title={job.source_file_name}>{job.source_file_name}</strong><small>{job.backends.length === 2 ? "双模型对比" : backendLabel(job.backends[0])} · {statusLabel(job.status)}</small></span></button>)}{!jobs.length && <p>暂无记录</p>}</div></aside>
+          <aside className="enhancementHistory"><div className="enhancementSectionHeading"><Clock3 size={17} /><span><strong>最近任务</strong><small>{jobs.length} 条记录</small></span></div><div>{jobs.map((job) => (
+            <div key={job.id} style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+              <button type="button" style={{ flex: 1, minWidth: 0 }} className={job.id === selectedJob?.id ? "active" : ""} aria-pressed={job.id === selectedJob?.id} disabled={actionBusy} onClick={() => setSelectedJobId(job.id)}>
+                <span className={`enhancementHistoryDot ${job.status}`} />
+                <span><strong title={job.source_file_name}>{job.source_file_name}</strong><small>{job.backends.length === 2 ? "双模型对比" : backendLabel(job.backends[0])} · {statusLabel(job.status)}</small></span>
+              </button>
+              {!isActive(job) && (
+                <button
+                  type="button"
+                  className="enhancementRevealButton"
+                  style={{ padding: "4px 6px", flexShrink: 0 }}
+                  title="删除任务记录"
+                  aria-label={`删除 ${job.source_file_name}`}
+                  disabled={actionBusy}
+                  onClick={() => void deleteHistoryJob(job.id)}
+                >
+                  <Trash2 size={13} />
+                </button>
+              )}
+            </div>
+          ))}{!jobs.length && <p>暂无记录</p>}</div></aside>
         </div>
 
         {(message || error) && <footer role={error ? "alert" : "status"} aria-live={error ? "assertive" : "polite"} className={`enhancementFooter ${error ? "error" : ""}`}>{error ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}<span>{error || message}</span></footer>}
