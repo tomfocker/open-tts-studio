@@ -4,9 +4,14 @@ import {
   Clock3,
   Download,
   FileAudio,
+  FileText,
   FolderOpen,
+  Library,
   Loader2,
+  Music,
   RotateCw,
+  Scissors,
+  Sparkles,
   Square,
   Upload,
   Volume2,
@@ -29,12 +34,21 @@ import type {
   AudioSeparationModel,
   AppSettings
 } from "./types";
+import type { GlobalBgmMixTarget, WorkspaceAudioHandoff } from "./app-types";
 
 import "./enhancement-workspace.css";
 
 type SeparationWorkspaceProps = {
   onClose: () => void;
   onOpenToolSettings?: () => void;
+  initialHandoff?: WorkspaceAudioHandoff | null;
+  onSaveToVoiceLibrary?: (filePath: string, suggestedName: string) => void;
+  onSendToSampler?: (filePath: string, suggestedName: string) => void;
+  onSaveToBgmLibrary?: (audioUrl: string, suggestedName: string) => Promise<void> | void;
+  onOpenBgmMix?: (target: GlobalBgmMixTarget) => void;
+  onAuditionInstrumentalAsBgm?: (audioUrl: string, suggestedName: string, filePath?: string) => Promise<void> | void;
+  onSendToEnhancement?: (payload: Omit<WorkspaceAudioHandoff, "nonce">) => void;
+  onSendToTranscription?: (payload: Omit<WorkspaceAudioHandoff, "nonce">) => void;
 };
 
 type ManagedInput = {
@@ -92,7 +106,18 @@ function outputFileName(filePath: string): string {
   return filePath.split(/[\\/]/).pop() || "未命名音频";
 }
 
-export function SeparationWorkspace({ onClose, onOpenToolSettings }: SeparationWorkspaceProps) {
+export function SeparationWorkspace({
+  onClose: _onClose,
+  onOpenToolSettings,
+  initialHandoff,
+  onSaveToVoiceLibrary,
+  onSendToSampler,
+  onSaveToBgmLibrary,
+  onOpenBgmMix,
+  onAuditionInstrumentalAsBgm,
+  onSendToEnhancement,
+  onSendToTranscription
+}: SeparationWorkspaceProps) {
   const [media, setMedia] = useState<ManagedInput | null>(null);
   const [model, setModel] = useState<AudioSeparationModel>("mdx-vocals");
   const [jobs, setJobs] = useState<AudioSeparationJob[]>([]);
@@ -129,6 +154,44 @@ export function SeparationWorkspace({ onClose, onOpenToolSettings }: SeparationW
       audio_separation_mdx23c_installed: settings.audio_separation_mdx23c_installed
     })).catch(() => setReadiness(null));
   };
+
+  const lastHandoffNonceRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!initialHandoff || initialHandoff.nonce === lastHandoffNonceRef.current || !initialHandoff.audioUrl) {
+      return;
+    }
+    lastHandoffNonceRef.current = initialHandoff.nonce;
+    let cancelled = false;
+    setPendingAction("select");
+    setError(null);
+    setMessage(`正在从其他工作台载入「${initialHandoff.fileName}」…`);
+    void fetch(toAudioUrl(initialHandoff.audioUrl))
+      .then((resp) => {
+        if (!resp.ok) throw new Error(`无法读取源音频（HTTP ${resp.status}）`);
+        return resp.blob();
+      })
+      .then((blob) => {
+        const file = new File([blob], initialHandoff.fileName || "handoff.wav", { type: blob.type || "audio/wav" });
+        return uploadAudioSeparationInput(file);
+      })
+      .then((uploaded) => {
+        if (cancelled) return;
+        setMedia({ id: uploaded.id, fileName: uploaded.file_name, fileSizeBytes: uploaded.file_size_bytes });
+        setMessage(`已载入「${uploaded.file_name}」，可直接开始分轨。`);
+      })
+      .catch((reason) => {
+        if (!cancelled) {
+          setError(reason instanceof Error ? reason.message : "无法载入转入的音频文件。");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setPendingAction(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialHandoff]);
 
   useEffect(() => {
     void refreshJobs();
@@ -303,7 +366,83 @@ export function SeparationWorkspace({ onClose, onOpenToolSettings }: SeparationW
               <div className="enhancementProgress" role="progressbar" aria-label="音频分轨进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.max(0, Math.min(100, selectedJob.progress_percent))}><span style={{ width: `${selectedJob.progress_percent}%` }} /></div>
               {selectedJob.error && <div className="enhancementFeedback error"><AlertCircle size={16} /><span>{selectedJob.error}</span></div>}
               {selectedJob.warnings.map((warning) => <div key={warning} className="enhancementFeedback warning"><AlertCircle size={16} /><span>{warning}</span></div>)}
-              {selectedJob.outputs.length ? <div className="enhancementOutputs">{selectedJob.outputs.map((output) => <article key={output.stem}><div className="enhancementOutputHeader"><div><strong>{stemLabel(output.stem)}</strong><small>{outputFileName(output.file_path)}</small><small>{output.sample_rate / 1000} kHz · {formatTime(output.duration_seconds)} · {selectedJob.model_display_name}</small></div><button type="button" className="enhancementRevealButton" onClick={() => void revealOutput(output.file_path)} title={output.file_path}><FolderOpen size={14} />定位文件</button></div><audio controls preload="metadata" src={toAudioUrl(output.audio_url)} /></article>)}</div> : isActive(selectedJob) ? <div className="enhancementEmptyState"><Loader2 className="spin" size={30} /><strong>{selectedJob.status === "queued" ? "正在等待本地 GPU 槽位" : "正在分离人声与伴奏"}</strong><span>处理时会自动避免与 TTS、ASR 同时占用显存。</span></div> : <div className="enhancementEmptyState"><Volume2 size={31} /><strong>{selectedJob.status === "cancelled" ? "任务已取消" : "本次处理未完成"}</strong><span>检查本地 MDX-Net 模型与分轨运行时后可重试。</span></div>}
+              {selectedJob.outputs.length ? <div className="enhancementOutputs">{selectedJob.outputs.map((output) => {
+                const baseName = outputFileName(output.file_path).replace(/\.[^/.]+$/, "");
+                return (
+                  <article key={output.stem}>
+                    <div className="enhancementOutputHeader">
+                      <div>
+                        <strong>{stemLabel(output.stem)}</strong>
+                        <small>{outputFileName(output.file_path)}</small>
+                        <small>{output.sample_rate / 1000} kHz · {formatTime(output.duration_seconds)} · {selectedJob.model_display_name}</small>
+                      </div>
+                      <button type="button" className="enhancementRevealButton" onClick={() => void revealOutput(output.file_path)} title={output.file_path}><FolderOpen size={14} />定位文件</button>
+                    </div>
+                    <audio controls preload="metadata" src={toAudioUrl(output.audio_url)} />
+                    <div className="enhancementHandoffRow" style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "8px" }}>
+                      {output.stem === "vocals" ? (
+                        <>
+                          {onSaveToVoiceLibrary && (
+                            <button type="button" className="enhancementRevealButton" onClick={() => onSaveToVoiceLibrary(output.file_path, `${baseName}-人声`)}>
+                              <Library size={13} />存入音色库
+                            </button>
+                          )}
+                          {onSendToSampler && (
+                            <button type="button" className="enhancementRevealButton" onClick={() => onSendToSampler(output.file_path, `${baseName}-人声`)}>
+                              <Scissors size={13} />裁剪采样
+                            </button>
+                          )}
+                          {onSendToEnhancement && (
+                            <button type="button" className="enhancementRevealButton" onClick={() => onSendToEnhancement({ fileName: outputFileName(output.file_path), audioUrl: output.audio_url, filePath: output.file_path })}>
+                              <Sparkles size={13} />送去语音增强
+                            </button>
+                          )}
+                          {onSendToTranscription && (
+                            <button type="button" className="enhancementRevealButton" onClick={() => onSendToTranscription({ fileName: outputFileName(output.file_path), audioUrl: output.audio_url, filePath: output.file_path })}>
+                              <FileText size={13} />送去转写文字
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          {onSaveToBgmLibrary && (
+                            <button
+                              type="button"
+                              className="enhancementRevealButton"
+                              onClick={() => {
+                                setMessage("正在保存伴奏轨至配乐库…");
+                                void Promise.resolve(onSaveToBgmLibrary(output.audio_url, `${baseName}-伴奏`))
+                                  .then(() => setMessage("已将伴奏轨存入配乐库。"))
+                                  .catch((err) => setError(err instanceof Error ? err.message : "保存至配乐库失败。"));
+                              }}
+                            >
+                              <Music size={13} />存入配乐库
+                            </button>
+                          )}
+                          {(onAuditionInstrumentalAsBgm || onOpenBgmMix) && (
+                            <button
+                              type="button"
+                              className="enhancementRevealButton"
+                              onClick={() => {
+                                if (onAuditionInstrumentalAsBgm) {
+                                  setMessage("正在载入伴奏轨到配乐混音台…");
+                                  void Promise.resolve(onAuditionInstrumentalAsBgm(output.audio_url, `${baseName}-伴奏`, output.file_path))
+                                    .then(() => setMessage(null))
+                                    .catch((err) => setError(err instanceof Error ? err.message : "打开配乐混音台失败。"));
+                                } else if (onOpenBgmMix) {
+                                  onOpenBgmMix({ title: `${baseName}-伴奏`, audioUrl: output.audio_url, filePath: output.file_path });
+                                }
+                              }}
+                            >
+                              <Music size={13} />配乐混音台
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}</div> : isActive(selectedJob) ? <div className="enhancementEmptyState"><Loader2 className="spin" size={30} /><strong>{selectedJob.status === "queued" ? "正在等待本地 GPU 槽位" : "正在分离人声与伴奏"}</strong><span>处理时会自动避免与 TTS、ASR 同时占用显存。</span></div> : <div className="enhancementEmptyState"><Volume2 size={31} /><strong>{selectedJob.status === "cancelled" ? "任务已取消" : "本次处理未完成"}</strong><span>检查本地 MDX-Net 模型与分轨运行时后可重试。</span></div>}
               <div className="enhancementActions">{isActive(selectedJob) && <button className="danger" type="button" onClick={() => void cancel()} disabled={actionBusy}>{pendingAction === "cancel" ? <Loader2 className="spin" size={15} /> : <Square size={14} />}取消</button>}{(selectedJob.status === "failed" || selectedJob.status === "cancelled") && <button type="button" onClick={() => void retry()} disabled={actionBusy}>{pendingAction === "retry" ? <Loader2 className="spin" size={15} /> : <RotateCw size={15} />}重试</button>}</div>
             </> : <div className="enhancementEmptyState"><Waves size={32} /><strong>暂无分轨任务</strong><span>选择音频或视频并指定分轨模型开始处理</span><div className="enhancementEmptySteps" aria-label="开始音频分轨的步骤"><span className={media ? "ready" : ""}><Upload size={14} /><b>素材</b><em>{media ? "已选择" : "未选择"}</em></span><span className={selectedModelReady === true ? "ready" : ""}><CheckCircle2 size={14} /><b>模型</b><em>{selectedModelReady === true ? "已就绪" : "待检查"}</em></span><span className={media && selectedModelReady === true ? "ready" : ""}><Waves size={14} /><b>生成</b><em>{media && selectedModelReady === true ? "可开始" : "待开始"}</em></span></div></div>}
           </section>

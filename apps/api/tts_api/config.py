@@ -3,10 +3,14 @@ import json
 import os
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, Field
+
+_SETTINGS_FILE_LOCK = threading.RLock()
 
 
 WORKSPACE_ROOT = Path(__file__).resolve().parents[3]
@@ -725,12 +729,13 @@ class Settings(BaseModel):
 
 
 def load_user_settings(settings_file: Path) -> dict:
-    if not settings_file.exists():
-        return {}
-    try:
-        data = json.loads(settings_file.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
+    with _SETTINGS_FILE_LOCK:
+        if not settings_file.exists():
+            return {}
+        try:
+            data = json.loads(settings_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {}
     if not isinstance(data, dict):
         return {}
     values = {key: value for key, value in data.items() if key in USER_SETTING_KEYS and value is not None}
@@ -894,16 +899,27 @@ def _recover_legacy_asr_companions(values: dict) -> dict:
 
 
 def save_user_settings(settings_file: Path, values: dict) -> None:
-    existing = load_user_settings(settings_file)
-    merged = _apply_managed_storage_layout({**existing, **{key: value for key, value in values.items() if value is not None}})
-    settings_file.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary_name = tempfile.mkstemp(prefix=f".{settings_file.name}.", suffix=".tmp", dir=settings_file.parent)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(json.dumps(merged, ensure_ascii=False, indent=2, sort_keys=True))
-        os.replace(temporary_name, settings_file)
-    finally:
-        Path(temporary_name).unlink(missing_ok=True)
+    with _SETTINGS_FILE_LOCK:
+        existing = load_user_settings(settings_file)
+        merged = _apply_managed_storage_layout({**existing, **{key: value for key, value in values.items() if value is not None}})
+        settings_file.parent.mkdir(parents=True, exist_ok=True)
+        descriptor, temporary_name = tempfile.mkstemp(prefix=f".{settings_file.name}.", suffix=".tmp", dir=settings_file.parent)
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                handle.write(json.dumps(merged, ensure_ascii=False, indent=2, sort_keys=True))
+            last_err: OSError | None = None
+            for attempt in range(6):
+                try:
+                    os.replace(temporary_name, settings_file)
+                    last_err = None
+                    break
+                except PermissionError as exc:
+                    last_err = exc
+                    time.sleep(0.02 * (attempt + 1))
+            if last_err is not None:
+                raise last_err
+        finally:
+            Path(temporary_name).unlink(missing_ok=True)
 
 
 def resolve_deepfilternet3_native(settings: Settings) -> tuple[Path | None, Path | None, bool]:

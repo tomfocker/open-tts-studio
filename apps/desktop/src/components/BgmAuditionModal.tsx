@@ -43,16 +43,18 @@ import {
   logoutNeteaseAccount,
   pollNeteaseQrLogin,
   resolveBgmAssetUrl,
+  mixAudioWithBgm,
   searchOnlineBgm,
   startNeteaseQrLogin,
   toBgmPreviewUrl,
   toDouyinBgmPreviewUrl
 } from "../api";
-import type { AppTheme } from "../app-types";
+import type { AppTheme, GlobalBgmMixTarget } from "../app-types";
 import type { ConfirmationRequest } from "../ConfirmationDialog";
 import type {
   BgmClipUpdatePayload,
   BgmImportResult,
+  BgmMixResponse,
   BgmOutputFormat,
   BgmSearchItem,
   BgmSearchScope,
@@ -144,6 +146,9 @@ export type BgmAuditionModalProps = {
   onDeleteSavedClip: (clipId: string) => Promise<void>;
   onBatchDeleteSavedClips: (clipIds: string[]) => Promise<void>;
   onRefreshSavedClips: () => Promise<void>;
+  externalVoiceTarget?: GlobalBgmMixTarget | null;
+  onMixArchived?: (result: BgmMixResponse) => void;
+  onSendClipToSeparation?: (clip: SavedBgmClip) => void;
   requestConfirmation?: (request: ConfirmationRequest) => Promise<boolean>;
   onChangeMixSettings: (updater: (prev: BgmMixSettings) => BgmMixSettings) => void;
   onClose: () => void;
@@ -181,6 +186,9 @@ export function BgmAuditionModal({
   onDeleteSavedClip,
   onBatchDeleteSavedClips,
   onRefreshSavedClips,
+  externalVoiceTarget = null,
+  onMixArchived,
+  onSendClipToSeparation,
   requestConfirmation,
   onChangeMixSettings,
   onClose
@@ -193,6 +201,10 @@ export function BgmAuditionModal({
 
   const [sourceTab, setSourceTab] = useState<BgmSourceTab>("local");
   const [outputFormat, setOutputFormat] = useState<BgmOutputFormat>(readStoredOutputFormat);
+  const [backendDuckingEnabled, setBackendDuckingEnabled] = useState(true);
+  const [backendDuckingDb, setBackendDuckingDb] = useState(10);
+  const [backendMixFormat, setBackendMixFormat] = useState<"wav" | "mp3">("mp3");
+  const [archivingBackendMix, setArchivingBackendMix] = useState(false);
 
   // Local import & trim state
   const [dragOver, setDragOver] = useState(false);
@@ -1251,6 +1263,52 @@ export function BgmAuditionModal({
       setError(err instanceof Error ? err.message : "导出混音 WAV 失败。");
     } finally {
       setExportingMix(false);
+    }
+  };
+
+  const handleBackendDuckingArchive = async () => {
+    const clipId = activeTrack?.savedClipId;
+    const voiceUrl = externalVoiceTarget?.audioUrl || undefined;
+    const voicePath = externalVoiceTarget?.filePath || undefined;
+    if (!clipId) {
+      setError("请先点击上方「保存到配乐库」或直接从配乐库选中一首 BGM，再执行自动闪避混音归档。");
+      return;
+    }
+    if (!voiceUrl && !voicePath) {
+      setError("当前未绑定可归档的人声音频源（请先生成语音，或从云端/批量/成果中心点击「配乐混音」打开）。");
+      return;
+    }
+    setArchivingBackendMix(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      const bgmDb = Math.max(-36, Math.min(6, 20 * Math.log10(Math.max(0.02, mixSettings.bgmVolume))));
+      const voiceDb = Math.max(-12, Math.min(12, 20 * Math.log10(Math.max(0.1, mixSettings.voiceVolume))));
+      const res = await mixAudioWithBgm({
+        voice_audio_url: voiceUrl,
+        voice_file_path: voicePath,
+        bgm_clip_id: clipId,
+        output_format: backendMixFormat,
+        title_hint: `${(externalVoiceTarget?.title || generatedAudioLabel || "人声").slice(0, 28)}+${(activeTrack?.name || "BGM").slice(0, 18)}`,
+        bgm_volume_db: Number(bgmDb.toFixed(1)),
+        voice_gain_db: Number(voiceDb.toFixed(1)),
+        ducking_enabled: backendDuckingEnabled,
+        ducking_db: backendDuckingDb,
+        fade_in_ms: mixSettings.fadeEnabled ? 600 : 0,
+        fade_out_ms: mixSettings.fadeEnabled ? 1000 : 0,
+        bgm_trim_start_seconds: activeTrack?.trimStartSeconds ?? null,
+        bgm_trim_end_seconds: activeTrack?.trimEndSeconds ?? null,
+        loop_bgm: mixSettings.loopSelection
+      });
+      setLastConvertedFilePath(res.file_path);
+      onMixArchived?.(res);
+      setFeedback(
+        `已完成${res.ducking_applied ? "自动闪避" : ""}混音并归档至成果中心（${res.output_format.toUpperCase()} · ${res.duration_seconds.toFixed(1)}s）。`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "自动闪避混音归档失败。");
+    } finally {
+      setArchivingBackendMix(false);
     }
   };
 
@@ -2598,6 +2656,7 @@ export function BgmAuditionModal({
                 onBatchDeleteClips={onBatchDeleteSavedClips}
                 onRefreshLibrary={onRefreshSavedClips}
                 onRegisterSavedClip={onRegisterSavedClip}
+                onSendClipToSeparation={onSendClipToSeparation}
                 requestConfirmation={requestConfirmation}
               />
             )}
@@ -2609,8 +2668,8 @@ export function BgmAuditionModal({
             <div className="bgmSectionHead">
               <div className="bgmSectionTitle">
                 <Sparkles size={16} />
-                <span>音色 + BGM 综合试听</span>
-                <span className="bgmSectionSub">实时混音不改原文件</span>
+                <span>音色 + BGM 综合试听{externalVoiceTarget ? ` · ${externalVoiceTarget.title}` : ""}</span>
+                <span className="bgmSectionSub">实时混音不改原文件 · 支持后端自动闪避归档</span>
               </div>
             </div>
 
@@ -2721,6 +2780,35 @@ export function BgmAuditionModal({
                 />
                 <span>首尾平滑淡入淡出</span>
               </label>
+              <label className="bgmOptionCheck" title="开口说话时自动压低背景音乐，静音停顿平滑回升">
+                <input
+                  type="checkbox"
+                  checked={backendDuckingEnabled}
+                  onChange={(event) => setBackendDuckingEnabled(event.target.checked)}
+                />
+                <span>人声自动闪避（-{backendDuckingDb}dB）</span>
+              </label>
+              {backendDuckingEnabled && (
+                <input
+                  type="range"
+                  min={4}
+                  max={20}
+                  step={2}
+                  value={backendDuckingDb}
+                  aria-label="自动闪避深度"
+                  style={{ width: "86px" }}
+                  onChange={(event) => setBackendDuckingDb(Number(event.target.value))}
+                />
+              )}
+              <select
+                value={backendMixFormat}
+                aria-label="混音归档格式"
+                onChange={(event) => setBackendMixFormat(event.target.value as "wav" | "mp3")}
+                style={{ padding: "3px 8px", borderRadius: "6px", fontSize: "12px" }}
+              >
+                <option value="mp3">归档 MP3</option>
+                <option value="wav">归档 WAV</option>
+              </select>
             </div>
 
             <div className="bgmTransportDeck">
@@ -2775,6 +2863,21 @@ export function BgmAuditionModal({
               >
                 {exportingMix ? <Loader2 className="spin" size={14} /> : <Download size={14} />}
                 <span>导出混音 WAV</span>
+              </button>
+
+              <button
+                type="button"
+                className="bgmSmallBtn primary"
+                disabled={!activeTrack?.savedClipId || (!externalVoiceTarget?.audioUrl && !externalVoiceTarget?.filePath) || archivingBackendMix}
+                title={
+                  !activeTrack?.savedClipId
+                    ? "请先将当前配乐保存到配乐库或从配乐库载入"
+                    : "使用后端自动闪避引擎混音并归档至成果中心"
+                }
+                onClick={() => void handleBackendDuckingArchive()}
+              >
+                {archivingBackendMix ? <Loader2 className="spin" size={14} /> : <Sparkles size={14} />}
+                <span>{archivingBackendMix ? "混音归档中…" : `自动闪避归档 ${backendMixFormat.toUpperCase()}`}</span>
               </button>
             </div>
           </section>

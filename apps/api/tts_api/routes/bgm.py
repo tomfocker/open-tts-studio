@@ -1391,6 +1391,88 @@ def delete_bgm_clip(clip_id: str) -> dict:
     return {"deleted": True, "id": clip_id}
 
 
+class BgmMixRequest(BaseModel):
+    voice_audio_url: str | None = Field(default=None, max_length=1000)
+    voice_file_path: str | None = Field(default=None, max_length=1000)
+    bgm_clip_id: str = Field(min_length=1, max_length=120)
+    output_format: Literal["wav", "mp3"] = "wav"
+    title_hint: str = Field(default="配乐混音", max_length=120)
+    bgm_volume_db: float = Field(default=-12.0, ge=-36.0, le=6.0)
+    voice_gain_db: float = Field(default=0.0, ge=-12.0, le=12.0)
+    ducking_enabled: bool = True
+    ducking_db: float = Field(default=10.0, ge=0.0, le=24.0)
+    fade_in_ms: int = Field(default=600, ge=0, le=10000)
+    fade_out_ms: int = Field(default=1000, ge=0, le=10000)
+    bgm_trim_start_seconds: float | None = Field(default=None, ge=0.0)
+    bgm_trim_end_seconds: float | None = Field(default=None, ge=0.0)
+    loop_bgm: bool = True
+
+
+class BgmMixResponse(BaseModel):
+    file_path: str
+    audio_url: str
+    duration_seconds: float
+    sample_rate: int
+    output_format: Literal["wav", "mp3"]
+    ducking_applied: bool
+    bgm_volume_db: float
+    ducking_db: float
+    engine: str
+
+
+@router.post("/mix", response_model=BgmMixResponse)
+async def mix_voice_and_bgm(payload: BgmMixRequest) -> BgmMixResponse:
+    """Mix a generated voice track with a saved BGM clip (optional auto-ducking) and archive into outputs."""
+    from tts_api.bgm_mixer import mix_voice_with_bgm, resolve_bgm_clip_record, resolve_voice_audio_source
+
+    settings = get_settings()
+
+    def _run_mix() -> dict[str, object]:
+        voice_path = resolve_voice_audio_source(
+            settings,
+            voice_audio_url=payload.voice_audio_url,
+            voice_file_path=payload.voice_file_path,
+        )
+        clip_record = resolve_bgm_clip_record(payload.bgm_clip_id, settings)
+        bgm_path = Path(str(clip_record["file_path"]))
+        trim_start = (
+            payload.bgm_trim_start_seconds
+            if payload.bgm_trim_start_seconds is not None
+            else clip_record.get("source_trim_start_seconds")
+        )
+        trim_end = (
+            payload.bgm_trim_end_seconds
+            if payload.bgm_trim_end_seconds is not None
+            else clip_record.get("source_trim_end_seconds")
+        )
+        return mix_voice_with_bgm(
+            voice_path=voice_path,
+            bgm_path=bgm_path,
+            settings=settings,
+            output_format=payload.output_format,
+            title_hint=payload.title_hint.strip() or f"{clip_record.get('name', '配乐')}-混音",
+            bgm_volume_db=payload.bgm_volume_db,
+            voice_gain_db=payload.voice_gain_db,
+            ducking_enabled=payload.ducking_enabled,
+            ducking_db=payload.ducking_db,
+            fade_in_ms=payload.fade_in_ms,
+            fade_out_ms=payload.fade_out_ms,
+            bgm_trim_start_seconds=trim_start,
+            bgm_trim_end_seconds=trim_end,
+            loop_bgm=payload.loop_bgm,
+        )
+
+    try:
+        result = await run_in_threadpool(_run_mix)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"配乐混音失败：{exc}") from exc
+    return BgmMixResponse(**result)
+
+
 @router.get("/{clip_id}/audio")
 def stream_bgm_clip_audio(clip_id: str) -> FileResponse:
     settings = get_settings()

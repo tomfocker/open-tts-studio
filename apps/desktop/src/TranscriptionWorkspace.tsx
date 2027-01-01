@@ -2,11 +2,15 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock3,
+  Cloud,
+  Copy,
   Download,
   FileAudio,
   FileText,
   Film,
+  Layers,
   Loader2,
+  Mic2,
   RefreshCw,
   RotateCw,
   ShieldCheck,
@@ -23,9 +27,11 @@ import {
   fetchTranscriptionExport,
   fetchTranscriptionJobs,
   retryTranscriptionJob,
+  toAudioUrl,
   uploadTranscriptionInput,
   transformLlmText
 } from "./api";
+import type { WorkspaceAudioHandoff } from "./app-types";
 import type {
   AppSettings,
   TranscriptionBackend,
@@ -42,6 +48,10 @@ import "./transcription-workspace.css";
 type TranscriptionWorkspaceProps = {
   onClose: () => void;
   onOpenToolSettings?: () => void;
+  initialHandoff?: WorkspaceAudioHandoff | null;
+  onSendTextToLocalTts?: (text: string) => void;
+  onSendTextToCloudTts?: (text: string) => void;
+  onSendTextToBatch?: (text: string) => void;
 };
 
 type ManagedDesktopInput = {
@@ -95,7 +105,14 @@ function isActive(job: TranscriptionJob | null): boolean {
   return Boolean(job && (job.status === "queued" || job.status === "running"));
 }
 
-export function TranscriptionWorkspace({ onClose, onOpenToolSettings }: TranscriptionWorkspaceProps) {
+export function TranscriptionWorkspace({
+  onClose: _onClose,
+  onOpenToolSettings,
+  initialHandoff,
+  onSendTextToLocalTts,
+  onSendTextToCloudTts,
+  onSendTextToBatch
+}: TranscriptionWorkspaceProps) {
   const [media, setMedia] = useState<ManagedDesktopInput | null>(null);
   const [outputFormat, setOutputFormat] = useState<TranscriptionOutputFormat>("txt");
   const [backend, setBackend] = useState<TranscriptionBackend>("sensevoice");
@@ -143,6 +160,42 @@ export function TranscriptionWorkspace({ onClose, onOpenToolSettings }: Transcri
       // when the optional readiness request cannot be refreshed.
     }
   };
+
+  const lastHandoffNonceRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!initialHandoff || initialHandoff.nonce === lastHandoffNonceRef.current || !initialHandoff.audioUrl) {
+      return;
+    }
+    lastHandoffNonceRef.current = initialHandoff.nonce;
+    let cancelled = false;
+    setPendingAction("select");
+    setError(null);
+    setMessage(`正在从其他工作台载入「${initialHandoff.fileName}」…`);
+    void fetch(toAudioUrl(initialHandoff.audioUrl))
+      .then((resp) => {
+        if (!resp.ok) throw new Error(`无法读取源音频（HTTP ${resp.status}）`);
+        return resp.blob();
+      })
+      .then((blob) => {
+        const file = new File([blob], initialHandoff.fileName || "handoff.wav", { type: blob.type || "audio/wav" });
+        return uploadTranscriptionInput(file);
+      })
+      .then((uploaded) => {
+        if (cancelled) return;
+        setMedia({ id: uploaded.id, fileName: uploaded.file_name, fileSizeBytes: uploaded.file_size_bytes });
+        setMessage(`已载入「${uploaded.file_name}」，可直接开始本地转写。`);
+      })
+      .catch((reason) => {
+        if (!cancelled) setError(reason instanceof Error ? reason.message : "无法载入转入的媒体文件。");
+      })
+      .finally(() => {
+        if (!cancelled) setPendingAction(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialHandoff]);
 
   useEffect(() => {
     void refreshJobs();
@@ -477,8 +530,41 @@ export function TranscriptionWorkspace({ onClose, onOpenToolSettings }: Transcri
                     )}
                     {selectedJob.segments.length > 0 && <div className="transcriptionCuePreview">{selectedJob.segments.slice(0, 6).map((segment) => <span key={segment.id}><code>{formatTime(segment.start_seconds)}</code>{segment.text}</span>)}{selectedJob.segments.length > 6 && <small>另有 {selectedJob.segments.length - 6} 条字幕</small>}</div>}
                     <div className="transcriptionActions">
+                      <button
+                        type="button"
+                        disabled={!displayedText.trim()}
+                        onClick={async () => {
+                          try {
+                            if (window.desktopClipboard?.writeText) {
+                              await window.desktopClipboard.writeText(displayedText);
+                            } else {
+                              await navigator.clipboard.writeText(displayedText);
+                            }
+                            setMessage("已复制转写文本到剪贴板。");
+                          } catch {
+                            setError("复制失败，请手动全选复制。");
+                          }
+                        }}
+                      >
+                        <Copy size={15} />复制全文
+                      </button>
                       <button type="button" onClick={() => void exportResult("txt")} disabled={actionBusy || !displayedText.trim()}>{pendingAction === "export-txt" ? <Loader2 className="spin" size={15} /> : <Download size={15} />}导出 TXT</button>
                       {selectedJob.segments.length > 0 && <button className="primary" type="button" onClick={() => void exportResult("srt")} disabled={actionBusy}>{pendingAction === "export-srt" ? <Loader2 className="spin" size={15} /> : <Download size={15} />}导出 SRT</button>}
+                      {onSendTextToLocalTts && (
+                        <button type="button" disabled={!displayedText.trim()} onClick={() => onSendTextToLocalTts(displayedText)}>
+                          <Mic2 size={15} />送到本地 TTS
+                        </button>
+                      )}
+                      {onSendTextToCloudTts && (
+                        <button type="button" disabled={!displayedText.trim()} onClick={() => onSendTextToCloudTts(displayedText)}>
+                          <Cloud size={15} />送到云端 TTS
+                        </button>
+                      )}
+                      {onSendTextToBatch && (
+                        <button type="button" disabled={!displayedText.trim()} onClick={() => onSendTextToBatch(displayedText)}>
+                          <Layers size={15} />送到批量配音
+                        </button>
+                      )}
                     </div>
                     {editedText !== null && selectedJob.segments.length > 0 && <small className="transcriptionExportHint">手工修改会写入 TXT；SRT 会保留原始分段与时间轴。</small>}
                   </>

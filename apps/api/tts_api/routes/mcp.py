@@ -225,7 +225,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "properties": {
                 "kind": {
                     "type": "string",
-                    "enum": ["recent", "speech", "alignment", "transcription", "enhancement", "separation", "provision"],
+                    "enum": ["recent", "speech", "alignment", "transcription", "enhancement", "separation", "provision", "batch_project"],
                     "default": "speech",
                 },
                 "job_id": {
@@ -396,6 +396,195 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     "default": True,
                 },
             },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "release_model_runtime",
+        "description": "释放指定或全部由 OpenTTS 托管的本地模型显存（配音结束后快速释放 GPU 显存给 ComfyUI/Blender 等其他任务）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "model_id": {
+                    "type": "string",
+                    "enum": ["all", "indextts2", "voxcpm2", "breeze_tts2", "sensevoice", "realtime"],
+                    "default": "all",
+                    "description": "指定释放的模型，或传 all 一键释放全部托管本地运行时与实时预约。",
+                },
+                "force": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "是否强制停止（即使存在卡住请求）。",
+                },
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "cancel_job",
+        "description": "取消排队中或执行中的语音合成、强制对齐、转写、增强、分轨或批量配音任务。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "type": "string",
+                    "enum": ["speech", "alignment", "transcription", "enhancement", "separation", "batch_project"],
+                },
+                "job_id": {
+                    "type": "string",
+                    "description": "目标任务或批量项目 ID。",
+                },
+            },
+            "required": ["kind", "job_id"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "retry_job",
+        "description": "重试已失败或已取消的语音合成、强制对齐、转写、增强、分轨或批量配音任务。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "type": "string",
+                    "enum": ["speech", "alignment", "transcription", "enhancement", "separation", "batch_project"],
+                },
+                "job_id": {
+                    "type": "string",
+                    "description": "目标任务或批量项目 ID。",
+                },
+            },
+            "required": ["kind", "job_id"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "create_batch_project",
+        "description": "创建单人或多人多角色批量配音项目，并可选立即加入后台配音队列。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "description": "项目标题。"},
+                "model": {
+                    "type": "string",
+                    "default": "doubao-web",
+                    "description": "目标模型（doubao-web / voxcpm2 / breeze_tts2 / indextts2）。",
+                },
+                "project_mode": {
+                    "type": "string",
+                    "enum": ["narration", "drama"],
+                    "default": "narration",
+                },
+                "voice_id": {
+                    "type": "string",
+                    "description": "可选：已授权本地音色库 ID 或豆包预设音色 ID。",
+                },
+                "segments": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "text": {"type": "string"},
+                            "speaker_name": {"type": "string"},
+                            "emotion": {"type": "string"},
+                            "pause_after_ms": {"type": "integer", "minimum": 0, "maximum": 3000},
+                        },
+                        "required": ["text"],
+                    },
+                    "minItems": 1,
+                    "description": "按顺序排列的配音段落列表。",
+                },
+                "response_format": {
+                    "type": "string",
+                    "enum": ["wav", "mp3"],
+                    "default": "wav",
+                },
+                "speed": {"type": "number", "minimum": 0.25, "maximum": 4.0, "default": 1.0},
+                "auto_start": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "创建后是否立即开始后台批量配音。",
+                },
+            },
+            "required": ["title", "segments"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "merge_batch_project",
+        "description": "将批量配音项目已生成的段落合并为整轨音频与精准时间戳 SRT 字幕，可选叠加配乐库 BGM 自动闪避混音。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_id": {"type": "string"},
+                "output_format": {"type": "string", "enum": ["wav", "mp3"], "default": "wav"},
+                "pause_ms": {"type": "integer", "minimum": 0, "maximum": 2500, "default": 350},
+                "normalize_loudness": {"type": "boolean", "default": True},
+                "trim_silence": {"type": "boolean", "default": True},
+                "generate_srt": {"type": "boolean", "default": True},
+                "include_speaker_in_srt": {"type": "boolean", "default": False},
+                "chapter_index": {"type": "integer", "minimum": 0},
+                "bgm_clip_id": {"type": "string", "description": "可选：已保存配乐库 BGM ID。"},
+                "bgm_volume_db": {"type": "number", "minimum": -36, "maximum": 6, "default": -12},
+                "bgm_ducking_enabled": {"type": "boolean", "default": True},
+                "bgm_ducking_db": {"type": "number", "minimum": 0, "maximum": 24, "default": 10},
+            },
+            "required": ["project_id"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "clean_voice_sample",
+        "description": "对指定本地音频样本进行去伴奏/人声净化预览与质量体检（返回时长、采样率、静音率与警告）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file_path": {"type": "string", "description": "本地参考音频路径。"},
+                "run_clean": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "为 true 时执行 MDX 人声去伴奏净化；为 false 时仅执行快速音质体检。",
+                },
+                "separation_model": {
+                    "type": "string",
+                    "enum": ["mdx-vocals", "mdx-karaoke", "mdx23c-instvoc-hq"],
+                    "default": "mdx-vocals",
+                },
+            },
+            "required": ["file_path"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "list_bgm_clips",
+        "description": "列出本地配乐库中已保存的背景音乐片段（可配合 mix_audio_with_bgm 或 merge_batch_project 使用）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "可选关键词过滤（匹配曲名、标签或来源）。"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 30},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "mix_audio_with_bgm",
+        "description": "给任意生成的人声音频叠加本地配乐库 BGM（支持人声自动闪避、音量 dB、淡入淡出及 WAV/MP3 导出归档）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "voice_audio_url": {"type": "string", "description": "人声输出 URL（如 /outputs/xxx.wav），与 voice_file_path 二选一。"},
+                "voice_file_path": {"type": "string", "description": "人声本地文件路径，与 voice_audio_url 二选一。"},
+                "bgm_clip_id": {"type": "string", "description": "配乐库 BGM ID（可由 list_bgm_clips 获取）。"},
+                "output_format": {"type": "string", "enum": ["wav", "mp3"], "default": "wav"},
+                "title_hint": {"type": "string", "default": "配乐混音"},
+                "bgm_volume_db": {"type": "number", "minimum": -36, "maximum": 6, "default": -12},
+                "ducking_enabled": {"type": "boolean", "default": True},
+                "ducking_db": {"type": "number", "minimum": 0, "maximum": 24, "default": 10},
+                "fade_in_ms": {"type": "integer", "minimum": 0, "maximum": 10000, "default": 600},
+                "fade_out_ms": {"type": "integer", "minimum": 0, "maximum": 10000, "default": 1000},
+            },
+            "required": ["bgm_clip_id"],
             "additionalProperties": False,
         },
     },
@@ -711,6 +900,25 @@ def _handle_get_job_status(args: dict[str, Any]) -> dict[str, Any]:
         if job is None:
             raise ValueError(f"Unknown provision job: {job_id}")
         return job.model_dump(mode="json", exclude_none=True)
+    if kind == "batch_project":
+        from tts_api.projects import get_project_store
+
+        clean_id = job_id.removeprefix("project:")
+        project = get_project_store().get(clean_id)
+        if project is None:
+            raise ValueError(f"Unknown batch project: {clean_id}")
+        return {
+            "id": project.id,
+            "title": project.title,
+            "model": project.model,
+            "project_mode": project.project_mode,
+            "status": project.status.value,
+            "total_segments": len(project.segments),
+            "succeeded_segments": sum(1 for s in project.segments if s.status.value == "succeeded"),
+            "failed_segments": sum(1 for s in project.segments if s.status.value == "failed"),
+            "pause_reason": project.pause_reason,
+            "error": next((s.error for s in project.segments if s.error), None),
+        }
     raise ValueError(f"Unsupported task kind: {kind}")
 
 
@@ -853,6 +1061,253 @@ def _handle_install_local_model(args: dict[str, Any]) -> dict[str, Any]:
     return job.model_dump(mode="json", exclude_none=True)
 
 
+def _handle_release_model_runtime(args: dict[str, Any]) -> dict[str, Any]:
+    from tts_api.adapters.breeze_tts2 import release_breeze_tts2_service
+    from tts_api.adapters.indextts2_worker import release_indextts2_worker
+    from tts_api.adapters.sensevoice import release_sensevoice_service
+    from tts_api.adapters.voxcpm2 import release_voxcpm2_service
+    from tts_api.adapters.whispera_streaming import release_whispera_streaming_service
+    from tts_api.runtime_memory import release_realtime_asr, release_realtime_runtime_reservation
+
+    model_id = str(args.get("model_id") or "all").strip().lower()
+    force = bool(args.get("force", False))
+    settings = resolve_runtime_settings(get_settings())
+    released: list[str] = []
+
+    if model_id in {"all", "realtime"}:
+        if release_whispera_streaming_service(settings):
+            released.append("voxcpm2_streaming")
+        if release_realtime_asr():
+            released.append("realtime_asr")
+        release_realtime_runtime_reservation()
+    if model_id in {"all", "breeze_tts2"} and release_breeze_tts2_service(settings, force=force):
+        released.append("breeze_tts2")
+    if model_id in {"all", "voxcpm2"} and release_voxcpm2_service(settings, force=force):
+        released.append("voxcpm2")
+    if model_id in {"all", "indextts2"} and release_indextts2_worker(settings, force=force):
+        released.append("indextts2")
+    if model_id in {"all", "sensevoice"} and release_sensevoice_service(settings, force=force):
+        released.append("sensevoice")
+    return {"model_id": model_id, "released": released, "workers": runtime_workers(settings)}
+
+
+def _handle_cancel_job(args: dict[str, Any]) -> dict[str, Any]:
+    from tts_api.alignment import get_alignment_runner
+    from tts_api.projects import get_project_runner
+
+    kind = str(args.get("kind") or "").strip().lower()
+    job_id = str(args.get("job_id") or "").strip()
+    if not job_id:
+        raise ValueError("缺少必需参数：job_id。")
+    if kind == "speech":
+        return get_job_store().cancel(job_id).model_dump(mode="json", exclude_none=True)
+    if kind == "alignment":
+        return get_alignment_runner().cancel(job_id, force_running=True).model_dump(mode="json", exclude_none=True)
+    if kind == "transcription":
+        return get_transcription_runner().cancel(job_id).model_dump(mode="json", exclude_none=True)
+    if kind == "enhancement":
+        return get_audio_enhancement_runner().cancel(job_id).model_dump(mode="json", exclude_none=True)
+    if kind == "separation":
+        return get_audio_separation_runner().cancel(job_id).model_dump(mode="json", exclude_none=True)
+    if kind == "batch_project":
+        clean_id = job_id.removeprefix("project:")
+        project = get_project_runner().cancel(clean_id)
+        return {"id": project.id, "status": project.status.value}
+    raise ValueError(f"Unsupported cancel kind: {kind}")
+
+
+def _handle_retry_job(args: dict[str, Any]) -> dict[str, Any]:
+    from tts_api.alignment import get_alignment_runner
+    from tts_api.projects import get_project_runner
+
+    kind = str(args.get("kind") or "").strip().lower()
+    job_id = str(args.get("job_id") or "").strip()
+    if not job_id:
+        raise ValueError("缺少必需参数：job_id。")
+    if kind == "speech":
+        return get_job_runner().retry(job_id).model_dump(mode="json", exclude_none=True)
+    if kind == "alignment":
+        return get_alignment_runner().retry(job_id).model_dump(mode="json", exclude_none=True)
+    if kind == "transcription":
+        return get_transcription_runner().retry(job_id).model_dump(mode="json", exclude_none=True)
+    if kind == "enhancement":
+        return get_audio_enhancement_runner().retry(job_id).model_dump(mode="json", exclude_none=True)
+    if kind == "separation":
+        return get_audio_separation_runner().retry(job_id).model_dump(mode="json", exclude_none=True)
+    if kind == "batch_project":
+        clean_id = job_id.removeprefix("project:")
+        project = get_project_runner().enqueue(clean_id)
+        return {"id": project.id, "status": project.status.value}
+    raise ValueError(f"Unsupported retry kind: {kind}")
+
+
+def _handle_create_batch_project(args: dict[str, Any]) -> dict[str, Any]:
+    from tts_api.projects import get_project_runner, get_project_store
+    from tts_api.schemas import BatchProjectCreate, BatchSegmentDraft
+
+    title = str(args.get("title") or "").strip()
+    raw_segments = args.get("segments")
+    if not title or not isinstance(raw_segments, list) or not raw_segments:
+        raise ValueError("必须提供项目标题 title 和至少一条 segments 段落。")
+
+    model = str(args.get("model") or "doubao-web").strip()
+    voice_id = str(args.get("voice_id") or "").strip() or None
+    reference_audio: str | None = None
+    reference_text: str | None = None
+    voice: str | None = None
+    if voice_id:
+        if model == "doubao-web":
+            voice = voice_id
+        else:
+            stored_voice = find_stored_voice(voice_id, get_settings())
+            if stored_voice is None:
+                raise ValueError(f"找不到已保存的音色：{voice_id}")
+            if stored_voice.authorization_status != "authorized":
+                raise ValueError("MCP 仅允许使用已授权的本地音色。")
+            reference_audio = stored_voice.reference_audio
+            reference_text = stored_voice.reference_text
+
+    segments = [
+        BatchSegmentDraft(
+            text=str(item["text"]).strip(),
+            speaker_name=str(item["speaker_name"]).strip() if item.get("speaker_name") else None,
+            emotion=str(item["emotion"]).strip() if item.get("emotion") else None,
+            pause_after_ms=int(item["pause_after_ms"]) if item.get("pause_after_ms") is not None else None,
+        )
+        for item in raw_segments
+        if isinstance(item, dict) and str(item.get("text") or "").strip()
+    ]
+    if not segments:
+        raise ValueError("有效配音段落不能为空。")
+
+    payload = BatchProjectCreate(
+        title=title,
+        model=model,
+        project_mode=str(args.get("project_mode") or "narration"),
+        voice=voice,
+        reference_audio=reference_audio,
+        reference_text=reference_text,
+        response_format=str(args.get("response_format") or ("mp3" if model == "doubao-web" else "wav")),
+        speed=float(args.get("speed", 1.0)),
+        segments=segments,
+    )
+    project = get_project_store().create(payload)
+    if bool(args.get("auto_start", True)):
+        project = get_project_runner().enqueue(project.id)
+    return {
+        "project_id": project.id,
+        "title": project.title,
+        "model": project.model,
+        "status": project.status.value,
+        "segment_count": len(project.segments),
+    }
+
+
+def _handle_merge_batch_project(args: dict[str, Any]) -> dict[str, Any]:
+    from tts_api.batch_audio import merge_project_audio
+    from tts_api.projects import get_project_store
+
+    project_id = str(args.get("project_id") or "").strip().removeprefix("project:")
+    if not project_id:
+        raise ValueError("缺少必需参数：project_id。")
+    project = get_project_store().get(project_id)
+    if project is None:
+        raise ValueError(f"找不到批量项目：{project_id}")
+    return merge_project_audio(
+        project,
+        get_settings(),
+        pause_ms=int(args.get("pause_ms", 350)),
+        normalize_loudness=bool(args.get("normalize_loudness", True)),
+        trim_silence=bool(args.get("trim_silence", True)),
+        output_format=str(args.get("output_format") or "wav"),
+        generate_srt=bool(args.get("generate_srt", True)),
+        include_speaker_in_srt=bool(args.get("include_speaker_in_srt", False)),
+        chapter_index=int(args["chapter_index"]) if args.get("chapter_index") is not None else None,
+        bgm_clip_id=str(args["bgm_clip_id"]).strip() if args.get("bgm_clip_id") else None,
+        bgm_volume_db=float(args.get("bgm_volume_db", -12.0)),
+        bgm_ducking_enabled=bool(args.get("bgm_ducking_enabled", True)),
+        bgm_ducking_db=float(args.get("bgm_ducking_db", 10.0)),
+    )
+
+
+def _handle_clean_voice_sample(args: dict[str, Any]) -> dict[str, Any]:
+    from tts_api.schemas import VoiceInfo
+    from tts_api.vocal_cleaner import clean_vocal_sample
+    from tts_api.voice_quality import inspect_voice_quality
+
+    raw_path = str(args.get("file_path") or "").strip()
+    if not raw_path:
+        raise ValueError("缺少必需参数：file_path。")
+    path = Path(raw_path).expanduser().resolve()
+    if not path.is_file():
+        raise ValueError("指定的音频文件不存在。")
+    settings = get_settings()
+    probe_voice = VoiceInfo(
+        id="mcp-sample-probe",
+        name=path.stem,
+        reference_audio=str(path),
+        authorization_status="authorized",
+    )
+    quality = inspect_voice_quality(probe_voice).model_dump(mode="json")
+    result: dict[str, Any] = {"file_path": str(path), "quality": quality}
+    if bool(args.get("run_clean", False)):
+        cleaned = clean_vocal_sample(
+            path,
+            settings=settings,
+            separation_model=AudioSeparationModel(str(args.get("separation_model") or "mdx-vocals")),
+        )
+        result["cleaned"] = cleaned.model_dump(mode="json")
+    return result
+
+
+def _handle_list_bgm_clips(args: dict[str, Any]) -> dict[str, Any]:
+    from tts_api.routes.bgm import list_bgm_clips
+
+    query = str(args.get("query") or "").strip().lower()
+    limit = max(1, min(100, int(args.get("limit", 30))))
+    clips = list_bgm_clips().clips
+    if query:
+        clips = [
+            c
+            for c in clips
+            if query in c.name.lower()
+            or query in (c.source_name or "").lower()
+            or any(query in t.lower() for t in c.tags)
+        ]
+    return {
+        "total": len(clips),
+        "clips": [c.model_dump(mode="json", exclude_none=True) for c in clips[:limit]],
+    }
+
+
+def _handle_mix_audio_with_bgm(args: dict[str, Any]) -> dict[str, Any]:
+    from tts_api.bgm_mixer import mix_voice_with_bgm, resolve_bgm_clip_record, resolve_voice_audio_source
+
+    settings = get_settings()
+    bgm_clip_id = str(args.get("bgm_clip_id") or "").strip()
+    voice_path = resolve_voice_audio_source(
+        settings,
+        voice_audio_url=str(args.get("voice_audio_url") or "") or None,
+        voice_file_path=str(args.get("voice_file_path") or "") or None,
+    )
+    clip = resolve_bgm_clip_record(bgm_clip_id, settings)
+    return mix_voice_with_bgm(
+        voice_path=voice_path,
+        bgm_path=Path(str(clip["file_path"])),
+        settings=settings,
+        output_format=str(args.get("output_format") or "wav"),
+        title_hint=str(args.get("title_hint") or f"{clip.get('name', '配乐')}-混音"),
+        bgm_volume_db=float(args.get("bgm_volume_db", -12.0)),
+        ducking_enabled=bool(args.get("ducking_enabled", True)),
+        ducking_db=float(args.get("ducking_db", 10.0)),
+        fade_in_ms=int(args.get("fade_in_ms", 600)),
+        fade_out_ms=int(args.get("fade_out_ms", 1000)),
+        bgm_trim_start_seconds=clip.get("source_trim_start_seconds"),
+        bgm_trim_end_seconds=clip.get("source_trim_end_seconds"),
+        loop_bgm=True,
+    )
+
+
 TOOL_HANDLERS = {
     "check_health": _handle_check_health,
     "list_models": _handle_list_models,
@@ -865,6 +1320,14 @@ TOOL_HANDLERS = {
     "separate_audio": _handle_separate_audio,
     "list_installable_models": _handle_list_installable_models,
     "install_local_model": _handle_install_local_model,
+    "release_model_runtime": _handle_release_model_runtime,
+    "cancel_job": _handle_cancel_job,
+    "retry_job": _handle_retry_job,
+    "create_batch_project": _handle_create_batch_project,
+    "merge_batch_project": _handle_merge_batch_project,
+    "clean_voice_sample": _handle_clean_voice_sample,
+    "list_bgm_clips": _handle_list_bgm_clips,
+    "mix_audio_with_bgm": _handle_mix_audio_with_bgm,
 }
 
 

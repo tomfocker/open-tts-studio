@@ -457,6 +457,7 @@ export type BatchProjectMergeResult = {
   sample_rate: number;
   segment_count: number;
   output_format: "wav" | "mp3";
+  bgm_mixed?: boolean;
 };
 
 export type BatchExportedChapterItem = {
@@ -1610,6 +1611,35 @@ export type ProvisionJob = {
 };
 
 export type BgmSourceType = "local" | "trim" | "douyin" | "netease" | "bilibili" | "ncm" | "backup";
+
+export type BgmMixRequest = {
+  voice_audio_url?: string;
+  voice_file_path?: string;
+  bgm_clip_id: string;
+  output_format?: "wav" | "mp3";
+  title_hint?: string;
+  bgm_volume_db?: number;
+  voice_gain_db?: number;
+  ducking_enabled?: boolean;
+  ducking_db?: number;
+  fade_in_ms?: number;
+  fade_out_ms?: number;
+  bgm_trim_start_seconds?: number | null;
+  bgm_trim_end_seconds?: number | null;
+  loop_bgm?: boolean;
+};
+
+export type BgmMixResponse = {
+  file_path: string;
+  audio_url: string;
+  duration_seconds: number;
+  sample_rate: number;
+  output_format: "wav" | "mp3";
+  ducking_applied: boolean;
+  bgm_volume_db: number;
+  ducking_db: number;
+  engine: string;
+};
 
 export type SavedBgmClip = {
   id: string;

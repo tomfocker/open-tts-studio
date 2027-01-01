@@ -355,8 +355,14 @@ def merge_project(project_id: str, payload: BatchProjectMergeRequest) -> BatchPr
             generate_srt=payload.generate_srt,
             include_speaker_in_srt=payload.include_speaker_in_srt,
             chapter_index=payload.chapter_index,
+            bgm_clip_id=payload.bgm_clip_id,
+            bgm_volume_db=payload.bgm_volume_db,
+            bgm_ducking_enabled=payload.bgm_ducking_enabled,
+            bgm_ducking_db=payload.bgm_ducking_db,
+            bgm_fade_in_ms=payload.bgm_fade_in_ms,
+            bgm_fade_out_ms=payload.bgm_fade_out_ms,
         )
-    except ValueError as exc:
+    except (ValueError, FileNotFoundError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"合并导出失败：{exc}") from exc
@@ -380,8 +386,14 @@ def export_project_by_chapters(
             output_format=payload.output_format,
             generate_srt=payload.generate_srt,
             include_speaker_in_srt=payload.include_speaker_in_srt,
+            bgm_clip_id=payload.bgm_clip_id,
+            bgm_volume_db=payload.bgm_volume_db,
+            bgm_ducking_enabled=payload.bgm_ducking_enabled,
+            bgm_ducking_db=payload.bgm_ducking_db,
+            bgm_fade_in_ms=payload.bgm_fade_in_ms,
+            bgm_fade_out_ms=payload.bgm_fade_out_ms,
         )
-    except ValueError as exc:
+    except (ValueError, FileNotFoundError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"按章节导出失败：{exc}") from exc

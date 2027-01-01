@@ -4,12 +4,15 @@ import {
   Clock3,
   Download,
   FileAudio,
+  FileText,
   FolderOpen,
+  Library,
   Loader2,
   RotateCw,
   Sparkles,
   Square,
-  Upload
+  Upload,
+  Waves
 } from "lucide-react";
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 
@@ -29,12 +32,17 @@ import type {
   AudioEnhancementPreset,
   AppSettings
 } from "./types";
+import type { WorkspaceAudioHandoff } from "./app-types";
 
 import "./enhancement-workspace.css";
 
 type EnhancementWorkspaceProps = {
   onClose: () => void;
   onOpenToolSettings?: () => void;
+  initialHandoff?: WorkspaceAudioHandoff | null;
+  onSaveToVoiceLibrary?: (filePath: string, suggestedName: string) => void;
+  onSendToTranscription?: (payload: Omit<WorkspaceAudioHandoff, "nonce">) => void;
+  onSendToSeparation?: (payload: Omit<WorkspaceAudioHandoff, "nonce">) => void;
 };
 
 type ManagedDesktopInput = {
@@ -92,7 +100,14 @@ function outputFileName(filePath: string): string {
   return filePath.split(/[\\/]/).pop() || "未命名音频";
 }
 
-export function EnhancementWorkspace({ onClose, onOpenToolSettings }: EnhancementWorkspaceProps) {
+export function EnhancementWorkspace({
+  onClose: _onClose,
+  onOpenToolSettings,
+  initialHandoff,
+  onSaveToVoiceLibrary,
+  onSendToTranscription,
+  onSendToSeparation
+}: EnhancementWorkspaceProps) {
   const [media, setMedia] = useState<ManagedDesktopInput | null>(null);
   const [backends, setBackends] = useState<AudioEnhancementBackend[]>(["deepfilternet3", "mossformer2-se-48k"]);
   const [preset, setPreset] = useState<AudioEnhancementPreset>("standard");
@@ -150,6 +165,42 @@ export function EnhancementWorkspace({ onClose, onOpenToolSettings }: Enhancemen
       }
     }).catch(() => setReadiness(null));
   };
+
+  const lastHandoffNonceRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!initialHandoff || initialHandoff.nonce === lastHandoffNonceRef.current || !initialHandoff.audioUrl) {
+      return;
+    }
+    lastHandoffNonceRef.current = initialHandoff.nonce;
+    let cancelled = false;
+    setPendingAction("select");
+    setError(null);
+    setMessage(`正在从其他工作台载入「${initialHandoff.fileName}」…`);
+    void fetch(toAudioUrl(initialHandoff.audioUrl))
+      .then((resp) => {
+        if (!resp.ok) throw new Error(`无法读取源音频（HTTP ${resp.status}）`);
+        return resp.blob();
+      })
+      .then((blob) => {
+        const file = new File([blob], initialHandoff.fileName || "handoff.wav", { type: blob.type || "audio/wav" });
+        return uploadAudioEnhancementInput(file);
+      })
+      .then((uploaded) => {
+        if (cancelled) return;
+        setMedia({ id: uploaded.id, fileName: uploaded.file_name, fileSizeBytes: uploaded.file_size_bytes });
+        setMessage(`已载入「${uploaded.file_name}」，可直接开始降噪增强。`);
+      })
+      .catch((reason) => {
+        if (!cancelled) setError(reason instanceof Error ? reason.message : "无法载入转入的音频文件。");
+      })
+      .finally(() => {
+        if (!cancelled) setPendingAction(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialHandoff]);
 
   useEffect(() => {
     void refreshJobs();
@@ -381,7 +432,39 @@ export function EnhancementWorkspace({ onClose, onOpenToolSettings }: Enhancemen
               <div className="enhancementProgress" role="progressbar" aria-label="语音增强进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.max(0, Math.min(100, selectedJob.progress_percent))}><span style={{ width: `${selectedJob.progress_percent}%` }} /></div>
               {selectedJob.error && <div className="enhancementFeedback error"><AlertCircle size={16} /><span>{selectedJob.error}</span></div>}
               {selectedJob.warnings.map((warning) => <div key={warning} className="enhancementFeedback warning"><AlertCircle size={16} /><span>{warning}</span></div>)}
-              {selectedJob.outputs.length ? <div className="enhancementOutputs">{selectedJob.outputs.map((output) => <article key={output.backend}><div className="enhancementOutputHeader"><div><strong>{output.model}</strong><small>{outputFileName(output.file_path)}</small><small>{output.sample_rate / 1000} kHz · {formatTime(output.duration_seconds)}</small></div><button type="button" className="enhancementRevealButton" onClick={() => void revealOutput(output.file_path)} title={output.file_path}><FolderOpen size={14} />定位文件</button></div><audio controls preload="metadata" src={toAudioUrl(output.audio_url)} /></article>)}</div> : isActive(selectedJob) ? <div className="enhancementEmptyState"><Loader2 className="spin" size={30} /><strong>{selectedJob.status === "queued" ? "正在等待本地 GPU 槽位" : "正在生成语音增强结果"}</strong><span>模型会依次运行，避免与 TTS、ASR 争抢显存。</span></div> : <div className="enhancementEmptyState"><FileAudio size={31} /><strong>{selectedJob.status === "cancelled" ? "任务已取消" : "本次处理未完成"}</strong><span>检查模型目录和增强运行时后可重试。</span></div>}
+              {selectedJob.outputs.length ? <div className="enhancementOutputs">{selectedJob.outputs.map((output) => {
+                const baseName = outputFileName(output.file_path).replace(/\.[^/.]+$/, "");
+                return (
+                  <article key={output.backend}>
+                    <div className="enhancementOutputHeader">
+                      <div>
+                        <strong>{output.model}</strong>
+                        <small>{outputFileName(output.file_path)}</small>
+                        <small>{output.sample_rate / 1000} kHz · {formatTime(output.duration_seconds)}</small>
+                      </div>
+                      <button type="button" className="enhancementRevealButton" onClick={() => void revealOutput(output.file_path)} title={output.file_path}><FolderOpen size={14} />定位文件</button>
+                    </div>
+                    <audio controls preload="metadata" src={toAudioUrl(output.audio_url)} />
+                    <div className="enhancementHandoffRow" style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "8px" }}>
+                      {onSaveToVoiceLibrary && (
+                        <button type="button" className="enhancementRevealButton" onClick={() => onSaveToVoiceLibrary(output.file_path, `${baseName}-增强`)}>
+                          <Library size={13} />存入音色库
+                        </button>
+                      )}
+                      {onSendToTranscription && (
+                        <button type="button" className="enhancementRevealButton" onClick={() => onSendToTranscription({ fileName: outputFileName(output.file_path), audioUrl: output.audio_url, filePath: output.file_path })}>
+                          <FileText size={13} />送去转写文字
+                        </button>
+                      )}
+                      {onSendToSeparation && (
+                        <button type="button" className="enhancementRevealButton" onClick={() => onSendToSeparation({ fileName: outputFileName(output.file_path), audioUrl: output.audio_url, filePath: output.file_path })}>
+                          <Waves size={13} />送去音频分轨
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}</div> : isActive(selectedJob) ? <div className="enhancementEmptyState"><Loader2 className="spin" size={30} /><strong>{selectedJob.status === "queued" ? "正在等待本地 GPU 槽位" : "正在生成语音增强结果"}</strong><span>模型会依次运行，避免与 TTS、ASR 争抢显存。</span></div> : <div className="enhancementEmptyState"><FileAudio size={31} /><strong>{selectedJob.status === "cancelled" ? "任务已取消" : "本次处理未完成"}</strong><span>检查模型目录和增强运行时后可重试。</span></div>}
               <div className="enhancementActions">{isActive(selectedJob) && <button className="danger" type="button" onClick={() => void cancel()} disabled={actionBusy}>{pendingAction === "cancel" ? <Loader2 className="spin" size={15} /> : <Square size={14} />}取消</button>}{(selectedJob.status === "failed" || selectedJob.status === "cancelled") && <button type="button" onClick={() => void retry()} disabled={actionBusy}>{pendingAction === "retry" ? <Loader2 className="spin" size={15} /> : <RotateCw size={15} />}重试</button>}</div>
             </> : <div className="enhancementEmptyState"><Sparkles size={32} /><strong>暂无增强任务</strong><span>选择音频或视频并启用模型开始处理</span><div className="enhancementEmptySteps" aria-label="开始语音增强的步骤"><span className={media ? "ready" : ""}><Upload size={14} /><b>素材</b><em>{media ? "已选择" : "未选择"}</em></span><span className={backends.length && selectedBackendsReady ? "ready" : ""}><CheckCircle2 size={14} /><b>模型</b><em>{backends.length && selectedBackendsReady ? "已就绪" : "待检查"}</em></span><span className={media && backends.length && selectedBackendsReady ? "ready" : ""}><Sparkles size={14} /><b>生成</b><em>{media && backends.length && selectedBackendsReady ? "可开始" : "待开始"}</em></span></div></div>}
           </section>

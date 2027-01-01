@@ -88,6 +88,8 @@ import type {
   BgmClipUpdatePayload,
   BgmImportResult,
   BgmLibraryInfo,
+  BgmMixRequest,
+  BgmMixResponse,
   BgmOnlineSource,
   BgmOutputFormat,
   BgmSearchResponse,
@@ -708,6 +710,12 @@ export function mergeBatchProjectAudio(
     generateSrt?: boolean;
     includeSpeakerInSrt?: boolean;
     chapterIndex?: number | null;
+    bgmClipId?: string | null;
+    bgmVolumeDb?: number;
+    bgmDuckingEnabled?: boolean;
+    bgmDuckingDb?: number;
+    bgmFadeInMs?: number;
+    bgmFadeOutMs?: number;
   }
 ): Promise<BatchProjectMergeResult> {
   return projectRequest<BatchProjectMergeResult>(`/v1/projects/${projectId}/merge`, {
@@ -720,7 +728,13 @@ export function mergeBatchProjectAudio(
       output_format: options?.outputFormat ?? "wav",
       generate_srt: options?.generateSrt ?? true,
       include_speaker_in_srt: options?.includeSpeakerInSrt ?? false,
-      chapter_index: options?.chapterIndex ?? null
+      chapter_index: options?.chapterIndex ?? null,
+      bgm_clip_id: options?.bgmClipId || null,
+      bgm_volume_db: options?.bgmVolumeDb ?? -12,
+      bgm_ducking_enabled: options?.bgmDuckingEnabled ?? true,
+      bgm_ducking_db: options?.bgmDuckingDb ?? 10,
+      bgm_fade_in_ms: options?.bgmFadeInMs ?? 600,
+      bgm_fade_out_ms: options?.bgmFadeOutMs ?? 1000
     })
   });
 }
@@ -1905,6 +1919,18 @@ export function importBgmBackupFile(
 }
 
 
+export async function mixAudioWithBgm(payload: BgmMixRequest): Promise<BgmMixResponse> {
+  return provisionJson<BgmMixResponse>(
+    "/v1/bgm/mix",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    },
+    300_000
+  );
+}
+
 export function exportBatchProjectChapters(
   projectId: string,
   options?: {
@@ -1913,6 +1939,12 @@ export function exportBatchProjectChapters(
     trimSilence?: boolean;
     outputFormat?: "wav" | "mp3";
     generateSrt?: boolean;
+    bgmClipId?: string | null;
+    bgmVolumeDb?: number;
+    bgmDuckingEnabled?: boolean;
+    bgmDuckingDb?: number;
+    bgmFadeInMs?: number;
+    bgmFadeOutMs?: number;
   }
 ): Promise<BatchProjectExportChaptersResult> {
   return provisionJson<BatchProjectExportChaptersResult>(
@@ -1925,7 +1957,13 @@ export function exportBatchProjectChapters(
         normalize_loudness: options?.normalizeLoudness ?? true,
         trim_silence: options?.trimSilence ?? true,
         output_format: options?.outputFormat ?? "mp3",
-        generate_srt: options?.generateSrt ?? true
+        generate_srt: options?.generateSrt ?? true,
+        bgm_clip_id: options?.bgmClipId || null,
+        bgm_volume_db: options?.bgmVolumeDb ?? -12,
+        bgm_ducking_enabled: options?.bgmDuckingEnabled ?? true,
+        bgm_ducking_db: options?.bgmDuckingDb ?? 10,
+        bgm_fade_in_ms: options?.bgmFadeInMs ?? 600,
+        bgm_fade_out_ms: options?.bgmFadeOutMs ?? 1000
       })
     },
     600_000

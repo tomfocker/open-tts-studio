@@ -911,6 +911,12 @@ def merge_project_audio(
     chapter_index: int | None = None,
     custom_stem: str | None = None,
     exact_filename: str | None = None,
+    bgm_clip_id: str | None = None,
+    bgm_volume_db: float = -12.0,
+    bgm_ducking_enabled: bool = True,
+    bgm_ducking_db: float = 10.0,
+    bgm_fade_in_ms: int = 600,
+    bgm_fade_out_ms: int = 1000,
 ) -> dict[str, object]:
     """Stream-concatenate succeeded segments with constant ~10MB RAM (safe for 10h+ novels)."""
     clamped_default_pause_ms = max(0, min(2500, int(pause_ms)))
@@ -994,6 +1000,19 @@ def merge_project_audio(
         except FileNotFoundError as exc:
             raise ValueError("未检测到 FFmpeg，暂时无法编码 MP3，请改用 WAV 或先配置 FFmpeg。") from exc
         assert proc.stdin is not None
+        stderr_chunks: list[bytes] = []
+
+        def _drain_stderr() -> None:
+            if proc.stderr is not None:
+                try:
+                    stderr_chunks.append(proc.stderr.read())
+                except Exception:
+                    pass
+
+        import threading as _threading
+
+        stderr_thread = _threading.Thread(target=_drain_stderr, daemon=True)
+        stderr_thread.start()
         try:
             for idx, (text, seg_path, _hint_sr, line_pause_ms) in enumerate(entries):
                 raw_samples, sr = load_mono_audio(seg_path, target_sr=target_sr, ffmpeg_path=settings.ffmpeg_path)
@@ -1020,8 +1039,9 @@ def merge_project_audio(
                     proc.stdin.write(gap)
                     cursor_samples += len(gap) // 2
             proc.stdin.close()
-            stderr_bytes = proc.stderr.read() if proc.stderr else b""
             ret = proc.wait(timeout=300)
+            stderr_thread.join(timeout=5.0)
+            stderr_bytes = b"".join(stderr_chunks)
             if ret != 0:
                 detail = stderr_bytes.decode("utf-8", errors="replace").strip()
                 raise RuntimeError(f"FFmpeg 流式压制 MP3 失败：{detail or ret}")
@@ -1072,6 +1092,31 @@ def merge_project_audio(
         raise ValueError("未能读取到有效的音频波形数据。")
 
     duration_seconds = round(float(cursor_samples) / float(target_sr), 3)
+    bgm_mixed = False
+    if bgm_clip_id and bgm_clip_id.strip():
+        from tts_api.bgm_mixer import mix_voice_with_bgm, resolve_bgm_clip_record
+
+        clip_record = resolve_bgm_clip_record(bgm_clip_id, settings)
+        bgm_file = Path(str(clip_record["file_path"]))
+        mix_res = mix_voice_with_bgm(
+            voice_path=final_path,
+            bgm_path=bgm_file,
+            settings=settings,
+            output_path=final_path,
+            output_format=output_format,
+            bgm_volume_db=bgm_volume_db,
+            ducking_enabled=bgm_ducking_enabled,
+            ducking_db=bgm_ducking_db,
+            fade_in_ms=bgm_fade_in_ms,
+            fade_out_ms=bgm_fade_out_ms,
+            bgm_trim_start_seconds=clip_record.get("source_trim_start_seconds"),
+            bgm_trim_end_seconds=clip_record.get("source_trim_end_seconds"),
+            loop_bgm=True,
+        )
+        duration_seconds = float(mix_res["duration_seconds"])
+        target_sr = int(mix_res["sample_rate"])
+        bgm_mixed = True
+
     srt_path: Path | None = None
     if generate_srt and timings:
         srt_path = final_path.with_suffix(".srt")
@@ -1092,6 +1137,7 @@ def merge_project_audio(
         "sample_rate": target_sr,
         "segment_count": written_segments,
         "output_format": output_format,
+        "bgm_mixed": bgm_mixed,
     }
 
 
@@ -1105,6 +1151,12 @@ def export_project_chapters(
     output_format: Literal["wav", "mp3"] = "mp3",
     generate_srt: bool = True,
     include_speaker_in_srt: bool = False,
+    bgm_clip_id: str | None = None,
+    bgm_volume_db: float = -12.0,
+    bgm_ducking_enabled: bool = True,
+    bgm_ducking_db: float = 10.0,
+    bgm_fade_in_ms: int = 600,
+    bgm_fade_out_ms: int = 1000,
 ) -> dict[str, object]:
     """Stream-merge each chapter into its own audiobook audio file + optional SRT."""
     chapter_map: dict[int, str] = {}
@@ -1142,6 +1194,12 @@ def export_project_chapters(
             output_dir=export_dir,
             chapter_index=ch_idx,
             exact_filename=exact_name,
+            bgm_clip_id=bgm_clip_id,
+            bgm_volume_db=bgm_volume_db,
+            bgm_ducking_enabled=bgm_ducking_enabled,
+            bgm_ducking_db=bgm_ducking_db,
+            bgm_fade_in_ms=bgm_fade_in_ms,
+            bgm_fade_out_ms=bgm_fade_out_ms,
         )
         exported_chapters.append(
             {

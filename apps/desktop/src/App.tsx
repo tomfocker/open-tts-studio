@@ -52,7 +52,6 @@ import {
   Wifi,
   X
 } from "lucide-react";
-import QRCode from "qrcode";
 import appIconUrl from "./assets/app-icon.png";
 import { CSSProperties, ChangeEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -224,6 +223,7 @@ import {
   type DesktopStorageInfo,
   type DrawCandidate,
   type DrawSession,
+  type GlobalBgmMixTarget,
   type PendingModelSwitch,
   type PrimaryWorkspace,
   type ReferenceAudioEditorState,
@@ -240,6 +240,7 @@ import {
   type VoicePreset,
   type VoiceReferencePreset,
   type WaveformStatus,
+  type WorkspaceAudioHandoff,
   type ModelWarmupState
 } from "./app-types";
 import {
@@ -478,17 +479,9 @@ export function App() {
   const [taskHistoryClearConfirmOpen, setTaskHistoryClearConfirmOpen] = useState(false);
   const [taskHistoryClearTargetIds, setTaskHistoryClearTargetIds] = useState<string[]>([]);
   const [taskHistoryClearTargetLabel, setTaskHistoryClearTargetLabel] = useState("全部已结束");
-  const [audioLibraryOpen, setAudioLibraryOpen] = useState(false);
   const [monitorPanelOpen, setMonitorPanelOpen] = useState(false);
   const [audioAssets, setAudioAssets] = useState<AudioAsset[]>([]);
-  const [selectedAudioAssetPath, setSelectedAudioAssetPath] = useState<string | null>(null);
-  const [audioLibrarySearch, setAudioLibrarySearch] = useState("");
-  const [audioLibrarySource, setAudioLibrarySource] = useState("all");
   const [audioLibraryLoading, setAudioLibraryLoading] = useState(false);
-  const [audioLibraryAction, setAudioLibraryAction] = useState<string | null>(null);
-  const [audioLibraryError, setAudioLibraryError] = useState<string | null>(null);
-  const [audioLibraryMessage, setAudioLibraryMessage] = useState<string | null>(null);
-  const [audioAssetPlaying, setAudioAssetPlaying] = useState(false);
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
   const [appSettings, setAppSettings] = useState<AppSettings | null>(null);
   const [appSettingsLoading, setAppSettingsLoading] = useState(false);
@@ -559,24 +552,13 @@ export function App() {
   const [voiceQuality, setVoiceQuality] = useState<VoiceQualityReport | null>(null);
   const [voiceQualityById, setVoiceQualityById] = useState<Record<string, VoiceQualityReport>>({});
   const [voiceQualityLoading, setVoiceQualityLoading] = useState(false);
-  const [samplerOpen, setSamplerOpen] = useState(false);
   const [samplerState, setSamplerState] = useState<BilibiliSamplerState>(() => createDefaultBilibiliSamplerState());
-  const [samplerMediaOptions, setSamplerMediaOptions] = useState<BilibiliAudioOptionsResult | null>(null);
-  const [samplerVideoPreview, setSamplerVideoPreview] = useState<BilibiliDownloadVideoResult | null>(null);
-  const [samplerVideoPreviewError, setSamplerVideoPreviewError] = useState<string | null>(null);
-  const [samplerVideoDuration, setSamplerVideoDuration] = useState(0);
-  const [samplerVideoCurrentTime, setSamplerVideoCurrentTime] = useState(0);
-  const [samplerVideoWaveformPeaks, setSamplerVideoWaveformPeaks] = useState<number[]>([]);
-  const [samplerVideoWaveformStatus, setSamplerVideoWaveformStatus] = useState<WaveformStatus>("idle");
-  const [samplerLink, setSamplerLink] = useState("");
-  const [samplerQrPayload, setSamplerQrPayload] = useState<BilibiliLoginQrPayload | null>(null);
-  const [samplerQrCodeUrl, setSamplerQrCodeUrl] = useState<string | null>(null);
-  const [samplerPendingAction, setSamplerPendingAction] = useState<string | null>(null);
-  const [samplerStartSeconds, setSamplerStartSeconds] = useState("");
-  const [samplerEndSeconds, setSamplerEndSeconds] = useState("");
-  const [samplerName, setSamplerName] = useState("");
-  const [samplerReferenceText, setSamplerReferenceText] = useState("");
-  const [samplerMessage, setSamplerMessage] = useState<string | null>(null);
+  const [samplerInitialHistoryId, setSamplerInitialHistoryId] = useState<string | null>(null);
+  const [separationHandoff, setSeparationHandoff] = useState<WorkspaceAudioHandoff | null>(null);
+  const [enhancementHandoff, setEnhancementHandoff] = useState<WorkspaceAudioHandoff | null>(null);
+  const [transcriptionHandoff, setTranscriptionHandoff] = useState<WorkspaceAudioHandoff | null>(null);
+  const [doubaoTextHandoff, setDoubaoTextHandoff] = useState<{ nonce: number; text: string } | null>(null);
+  const [globalBgmTarget, setGlobalBgmTarget] = useState<GlobalBgmMixTarget | null>(null);
   const [realtimeProviderTab, setRealtimeProviderTab] = useState<"local" | "cloud">("local");
   const [realtimeEntryConfirmOpen, setRealtimeEntryConfirmOpen] = useState(false);
   const [realtimeRuntimeState, setRealtimeRuntimeState] = useState<"idle" | "reserving" | "ready" | "error">("idle");
@@ -600,10 +582,6 @@ export function App() {
   const [doubaoStatus, setDoubaoStatus] = useState<DoubaoStatus | null>(null);
   const [doubaoVoices, setDoubaoVoices] = useState<DoubaoVoice[]>([]);
   const [doubaoStateError, setDoubaoStateError] = useState<string | null>(null);
-  const [doubaoVoiceSearch, setDoubaoVoiceSearch] = useState("");
-  const [selectedDoubaoVoiceId, setSelectedDoubaoVoiceId] = useState("");
-  const [doubaoPitch, setDoubaoPitch] = useState(0);
-  const [doubaoFormat, setDoubaoFormat] = useState<"wav" | "mp3">("mp3");
   const [batchProjects, setBatchProjects] = useState<BatchProject[]>([]);
   const [doubaoInitialTab, setDoubaoInitialTab] = useState<"synthesis" | "accounts">("synthesis");
   const [batchLaunchState, setBatchLaunchState] = useState<{
@@ -612,17 +590,6 @@ export function App() {
     pasteText?: string;
     nonce: number;
   }>({ nonce: 0 });
-  const [editingBatchProjectId, setEditingBatchProjectId] = useState<string | null>(null);
-  const [batchProjectTitle, setBatchProjectTitle] = useState("未命名配音项目");
-  const [batchProjectModel, setBatchProjectModel] = useState(selectedModel);
-  const [batchProjectVoiceId, setBatchProjectVoiceId] = useState(selectedVoice);
-  const [batchProjectDoubaoVoiceId, setBatchProjectDoubaoVoiceId] = useState("");
-  const [batchProjectDoubaoPitch, setBatchProjectDoubaoPitch] = useState(0);
-  const [batchProjectDoubaoFormat, setBatchProjectDoubaoFormat] = useState<"wav" | "mp3">("mp3");
-  const [batchProjectSegments, setBatchProjectSegments] = useState<string[]>([]);
-  const [batchProjectMessage, setBatchProjectMessage] = useState<string | null>(null);
-  const [batchProjectError, setBatchProjectError] = useState<string | null>(null);
-  const [batchProjectAction, setBatchProjectAction] = useState<"save" | "run" | "retry" | "cancel" | "resume" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackTime, setPlaybackTime] = useState(0);
@@ -651,10 +618,6 @@ export function App() {
   const stageSampleAudioRef = useRef<HTMLAudioElement | null>(null);
   const stageSampleObjectUrlRef = useRef<string | null>(null);
   const themeTransitionTimerRef = useRef<number | null>(null);
-  const audioAssetRef = useRef<HTMLAudioElement | null>(null);
-  const samplerVideoPreviewRef = useRef<HTMLVideoElement | null>(null);
-  const samplerVideoPreviewPanelRef = useRef<HTMLElement | null>(null);
-  const samplerVideoWaveformRequestRef = useRef(0);
   const referenceAudioPreviewRef = useRef<HTMLAudioElement | null>(null);
   const referenceAudioPreviewUrlRef = useRef<string | null>(null);
   const referenceAudioWaveformRequestRef = useRef(0);
@@ -663,8 +626,6 @@ export function App() {
   const voiceManagerPreviewWaveformRequestRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const avatarFileInputRef = useRef<HTMLInputElement | null>(null);
-  const batchFileInputRef = useRef<HTMLInputElement | null>(null);
-  const lastSamplerDefaultNameRef = useRef("");
   const selectedModelRef = useRef(selectedModel);
   const realtimeRuntimeSyncRef = useRef<Promise<void>>(Promise.resolve());
   const selectedVoiceRef = useRef(selectedVoice);
@@ -748,25 +709,21 @@ export function App() {
     ? "settings"
     : bgmModalOpen
       ? "bgm-audition"
-      : samplerOpen
-      ? "sampler"
       : pendingModelSwitch
         ? "model-switch"
         : realtimeEntryConfirmOpen
           ? "realtime-entry"
           : taskCenterOpen
             ? (taskHistoryClearConfirmOpen ? "task-history-confirm" : "task-center")
-            : audioLibraryOpen
-              ? "audio-library"
-              : referenceAudioEditor
-                ? "reference-editor"
-                : voiceManagerOpen
-                  ? "voice-manager"
-                  : resultVoiceSaveOpen
-                    ? "voice-save"
-                    : monitorPanelOpen
-                      ? "monitor"
-                      : null;
+            : referenceAudioEditor
+              ? "reference-editor"
+              : voiceManagerOpen
+                ? "voice-manager"
+                : resultVoiceSaveOpen
+                  ? "voice-save"
+                  : monitorPanelOpen
+                    ? "monitor"
+                    : null;
 
   const localModels = useMemo(
     () => models.filter(isLocalSynthesisModel),
@@ -779,38 +736,6 @@ export function App() {
   const selectedModelInstance = useMemo(
     () => modelInstances.find((instance) => instance.model_id === selectedModel),
     [modelInstances, selectedModel]
-  );
-  const isDoubao = selectedModel === "doubao-web";
-  const selectedDoubaoVoice = useMemo(
-    () => doubaoVoices.find((voice) => voice.style_id === selectedDoubaoVoiceId) ?? doubaoVoices[0] ?? null,
-    [doubaoVoices, selectedDoubaoVoiceId]
-  );
-  const visibleDoubaoVoices = useMemo(() => {
-    const query = doubaoVoiceSearch.trim().toLocaleLowerCase();
-    if (!query) {
-      return doubaoVoices;
-    }
-    return doubaoVoices.filter((voice) =>
-      [voice.name, voice.gender, voice.age, voice.language, ...voice.tags]
-        .filter(Boolean)
-        .some((value) => value.toLocaleLowerCase().includes(query))
-    );
-  }, [doubaoVoiceSearch, doubaoVoices]);
-  const batchProjectDoubaoVoice = useMemo(
-    () => doubaoVoices.find((voice) => voice.style_id === batchProjectDoubaoVoiceId) ?? doubaoVoices[0] ?? null,
-    [batchProjectDoubaoVoiceId, doubaoVoices]
-  );
-  const batchProjectModelInfo = useMemo(
-    () => localModels.find((model) => model.id === batchProjectModel),
-    [localModels, batchProjectModel]
-  );
-  const batchProjectVoices = useMemo(
-    () => customVoices.filter((voice) => !voice.modelBinding || voice.modelBinding.modelId === batchProjectModel),
-    [customVoices, batchProjectModel]
-  );
-  const batchProjectVoiceInfo = useMemo(
-    () => batchProjectVoices.find((voice) => voice.id === batchProjectVoiceId) ?? batchProjectVoices[0] ?? null,
-    [batchProjectVoices, batchProjectVoiceId]
   );
 
   const visibleManagedVoices = useMemo(
@@ -881,21 +806,6 @@ export function App() {
       || (voiceManagerDraft.referenceText.trim() || "") !== (managedReference.referenceText?.trim() || "");
   }, [managedReference, managedVoice, voiceManagerDraft]);
   const managedReferenceRecognitionKey = managedVoice && managedReference ? `${managedVoice.id}:${managedReference.id}` : "";
-  const editingBatchProject = useMemo(
-    () => batchProjects.find((project) => project.id === editingBatchProjectId) ?? null,
-    [batchProjects, editingBatchProjectId]
-  );
-  const batchProjectLocked =
-    editingBatchProject?.status === "queued" ||
-    editingBatchProject?.status === "running" ||
-    editingBatchProject?.status === "cancelling";
-  const batchProjectCanStop = editingBatchProject?.status === "queued" || editingBatchProject?.status === "running";
-  const batchProjectCanResume = editingBatchProject?.status === "cancelled";
-  const batchProjectSegmentCount = batchProjectSegments.filter((segment) => segment.trim()).length;
-  const batchProjectReferenceText = batchProjectVoiceInfo?.referenceText?.trim() ?? "";
-  const batchProjectHasReference = Boolean(batchProjectVoiceInfo?.referenceAudio);
-  const batchProjectShowsControlPrompt = supportsControlPrompt(batchProjectModelInfo, cloneMode);
-  const batchProjectShowsSpeedControl = hasFeature(batchProjectModelInfo, "duration_control");
 
   const supportedCloneModes = useMemo(() => getSupportedCloneModes(selectedModelInfo), [selectedModelInfo]);
   const startupModelOptions = useMemo(() => {
@@ -910,7 +820,7 @@ export function App() {
   const showControlPrompt = supportsControlPrompt(selectedModelInfo, cloneMode);
   const showVocalEventTags = supportsVocalEventTags(selectedModelInfo, cloneMode);
   const isEditorExpanded = editorExpanded && !loading && drawCandidates.length === 0;
-  const canPlayStageVoiceSample = Boolean(!isDoubao && needsReferenceAudio && hasSelectedVoice && selectedVoiceReference?.referenceAudio);
+  const canPlayStageVoiceSample = Boolean(needsReferenceAudio && hasSelectedVoice && selectedVoiceReference?.referenceAudio);
   const controlPromptContextKey = `${selectedModel}:${cloneMode}`;
   const controlPrompt = controlPromptDrafts[controlPromptContextKey] ?? "";
   const controlPromptPresets = getControlPromptPresets(selectedModelInfo, cloneMode);
@@ -965,12 +875,12 @@ export function App() {
     ? Math.max(0, referenceAudioEditor.trimEndSeconds - referenceAudioEditor.trimStartSeconds)
     : 0;
   const doubaoUsable = doubaoStatus?.status === "ready" && (doubaoStatus.cookies.valid ?? 0) > 0;
-  const currentVoiceName = isDoubao ? selectedDoubaoVoice?.name ?? "未选择音色" : hasSelectedVoice ? selectedVoiceInfo.name : "未选择角色";
+  const currentVoiceName = hasSelectedVoice ? selectedVoiceInfo.name : "未选择角色";
   const canGenerate =
     input.trim().length > 0 &&
     !loading &&
-    (!modelWarmupBusy || isDoubao) &&
-    (isDoubao ? doubaoUsable && Boolean(selectedDoubaoVoice) : isModelInstanceUsable(selectedModelInstance)) &&
+    !modelWarmupBusy &&
+    isModelInstanceUsable(selectedModelInstance) &&
     (!needsReferenceAudio || (hasSelectedVoice && Boolean(selectedVoiceInfo.referenceAudio))) &&
     (!needsExtremeReferenceText || effectiveReferenceText.trim().length > 0);
   const audioUrl = result ? toAudioUrl(result.audio_url) : "";
@@ -978,9 +888,7 @@ export function App() {
   const generationProgress = activeSpeechJob
     ? getSpeechJobProgress(activeSpeechJob, elapsedSeconds)
     : getGenerationProgress(selectedModel, elapsedSeconds);
-  const activeGenerationPhases = isDoubao
-    ? ["校验账号", "等待队列", "云端合成", "保存音频"]
-    : generationPhases;
+  const activeGenerationPhases = generationPhases;
   const apiBaseLabel = getApiBase().replace(/^https?:\/\//, "");
   const realtimeActiveModelInfo = localModels.find((model) => model.id === realtimeResolvedEngine)
     ?? localModels.find((model) => model.id === "breeze_tts2")
@@ -999,7 +907,7 @@ export function App() {
         ? "预热异常"
         : "等待启动本地引擎";
   const workerStatus =
-    isRealtimeWorkspace || isDoubao
+    isRealtimeWorkspace
       ? undefined
       : selectedModel === "voxcpm2"
         ? systemStatus?.workers.voxcpm2
@@ -1022,68 +930,9 @@ export function App() {
       && !pendingSwitchIsCloud
       && systemStatus?.workers?.[pendingModelSwitch.targetModelId as keyof SystemStatus["workers"]]?.loaded
   );
-  const samplerBridgeAvailable = typeof window !== "undefined" && Boolean(window.desktopBilibiliSampler);
-  const samplerSelectedItem = useMemo(() => {
-    const parsedLink = samplerState.parsedLink;
-    if (!parsedLink) {
-      return null;
-    }
-    return parsedLink.items.find((item) => item.id === samplerState.selection.itemId) ?? parsedLink.items[0] ?? null;
-  }, [samplerState.parsedLink, samplerState.selection.itemId]);
-  const samplerDefaultName = useMemo(
-    () => getSamplerDefaultName(samplerState.parsedLink, samplerSelectedItem),
-    [samplerState.parsedLink, samplerSelectedItem]
-  );
-  const samplerStartValue = parseOptionalSeconds(samplerStartSeconds);
-  const samplerEndValue = parseOptionalSeconds(samplerEndSeconds);
-  const samplerSelectionStartSeconds = samplerVideoDuration > 0
-    ? Math.max(0, Math.min(samplerVideoDuration, Number.isFinite(samplerStartValue) ? samplerStartValue ?? 0 : 0))
-    : 0;
-  const samplerSelectionEndSeconds = samplerVideoDuration > 0
-    ? Math.max(samplerSelectionStartSeconds, Math.min(samplerVideoDuration, Number.isFinite(samplerEndValue) ? samplerEndValue ?? samplerVideoDuration : samplerVideoDuration))
-    : 0;
-  const samplerClipError =
-    Number.isNaN(samplerStartValue)
-      ? "开始时间必须是数字"
-      : Number.isNaN(samplerEndValue)
-        ? "结束时间必须是数字"
-        : samplerStartValue !== null && samplerStartValue < 0
-          ? "开始时间不能小于 0"
-          : samplerVideoDuration > 0 && samplerStartValue !== null && samplerStartValue > samplerVideoDuration
-            ? "开始时间不能超过视频总时长"
-            : samplerVideoDuration > 0 && samplerEndValue !== null && samplerEndValue > samplerVideoDuration
-              ? "结束时间不能超过视频总时长"
-          : samplerEndValue !== null && samplerEndValue <= (samplerStartValue ?? 0)
-            ? "结束时间必须大于开始时间"
-            : null;
-  const samplerExtracting = ["downloading-video", "downloading-audio", "converting", "merging"].includes(samplerState.taskStage);
-  const samplerBusy =
-    Boolean(samplerPendingAction) ||
-    samplerState.taskStage === "parsing" ||
-    samplerState.taskStage === "loading-audio-options" ||
-    samplerExtracting;
-  const samplerCanExtract = Boolean(
-    samplerBridgeAvailable &&
-      samplerState.parsedLink &&
-      samplerSelectedItem &&
-      samplerState.audioOptionSummary?.hasAudio &&
-      samplerName.trim() &&
-      !samplerClipError &&
-      !samplerBusy
-  );
-  const samplerCanDownloadVideo = Boolean(
-    samplerBridgeAvailable &&
-      samplerState.parsedLink &&
-      samplerSelectedItem &&
-      samplerState.audioOptionSummary?.hasAudio &&
-      samplerState.audioOptionSummary?.hasVideo &&
-      !samplerBusy
-  );
-  const samplerFeedback = samplerState.error ?? samplerClipError ?? samplerMessage;
-  const samplerFeedbackIsError = Boolean(samplerState.error || samplerClipError);
   const samplerTask = useMemo<TaskSummary | null>(() => {
     const stage = samplerState.taskStage;
-    if (stage === "idle" && !samplerPendingAction) {
+    if (stage === "idle") {
       return null;
     }
     const status = stage === "completed"
@@ -1110,7 +959,7 @@ export function App() {
       events: [{ occurred_at: now, stage, message, level: samplerState.error ? "error" : "info" }],
       results: []
     };
-  }, [samplerPendingAction, samplerState]);
+  }, [samplerState]);
   const taskCenterTasks = useMemo(() => {
     const ebookTasks = ebookPrefetchTasks.map(asEbookTaskSummary);
     const allTasks = samplerTask
@@ -1427,30 +1276,6 @@ export function App() {
     }
     setAssetCenterPlayingId((current) => (current === activeId ? current : null));
   }, [selectedTaskResult?.id]);
-  const visibleAudioAssets = useMemo(() => {
-    const search = audioLibrarySearch.trim().toLocaleLowerCase();
-    return audioAssets.filter((asset) => {
-      if (audioLibrarySource !== "all" && asset.origin !== audioLibrarySource) {
-        return false;
-      }
-      if (!search) {
-        return true;
-      }
-      return [asset.file_name, asset.model, asset.text, asset.project_title]
-        .filter((value): value is string => Boolean(value))
-        .some((value) => value.toLocaleLowerCase().includes(search));
-    });
-  }, [audioAssets, audioLibrarySearch, audioLibrarySource]);
-  useEffect(() => {
-    setSelectedAudioAssetPath((current) => current && visibleAudioAssets.some((asset) => asset.file_path === current)
-      ? current
-      : visibleAudioAssets[0]?.file_path ?? null
-    );
-  }, [visibleAudioAssets]);
-  const selectedAudioAsset = useMemo(
-    () => visibleAudioAssets.find((asset) => asset.file_path === selectedAudioAssetPath) ?? visibleAudioAssets[0] ?? null,
-    [selectedAudioAssetPath, visibleAudioAssets]
-  );
   const gpuAvailable = Boolean(systemStatus?.gpu.available);
   const resourceMetrics = [
     {
@@ -1501,13 +1326,13 @@ export function App() {
           </div>
           <div className="workerSummary">
             <div className="statusBadgeRow">
-              <span className={isRealtimeWorkspace ? (realtimeRuntimeState === "ready" ? "workerBadge loaded" : realtimeRuntimeState === "error" ? "workerBadge warning" : "workerBadge") : isDoubao ? (doubaoUsable ? "workerBadge loaded" : "workerBadge warning") : workerStatus?.loaded ? "workerBadge loaded" : "workerBadge"}>
-                {isRealtimeWorkspace ? (realtimeRuntimeState === "ready" ? "实时已预热" : realtimeRuntimeState === "reserving" ? "预热中" : realtimeRuntimeState === "error" ? "预热异常" : "待命") : isDoubao ? (doubaoUsable ? "云端就绪" : "需要登录") : workerBadgeText(workerStatus, selectedModel)}
+              <span className={isRealtimeWorkspace ? (realtimeRuntimeState === "ready" ? "workerBadge loaded" : realtimeRuntimeState === "error" ? "workerBadge warning" : "workerBadge") : workerStatus?.loaded ? "workerBadge loaded" : "workerBadge"}>
+                {isRealtimeWorkspace ? (realtimeRuntimeState === "ready" ? "实时已预热" : realtimeRuntimeState === "reserving" ? "预热中" : realtimeRuntimeState === "error" ? "预热异常" : "待命") : workerBadgeText(workerStatus, selectedModel)}
               </span>
               <strong>{isRealtimeWorkspace ? realtimeEngineStatus : workerReleaseText(workerStatus, selectedModel)}</strong>
             </div>
             <span className="workerDetail">
-              {isRealtimeWorkspace ? "GPU 专注流式发声（Breeze / VoxCPM2），CPU 零显存运行实时 ASR 与 Smart Turn，互不争抢显存。" : isDoubao && doubaoStateError ? doubaoStateError : workerDetailText(workerStatus, selectedModel)}
+              {isRealtimeWorkspace ? "GPU 专注流式发声（Breeze / VoxCPM2），CPU 零显存运行实时 ASR 与 Smart Turn，互不争抢显存。" : workerDetailText(workerStatus, selectedModel)}
             </span>
           </div>
           <div className="inspectorRows">
@@ -1517,7 +1342,7 @@ export function App() {
             </div>
             <div>
               <span>模型健康</span>
-              <strong>{isRealtimeWorkspace ? modelInstanceStatusLabel(inspectorModelInstance?.status) : isDoubao ? (doubaoUsable ? "账号可用" : "等待账号") : modelInstanceStatusLabel(selectedModelInstance?.status)}</strong>
+              <strong>{isRealtimeWorkspace ? modelInstanceStatusLabel(inspectorModelInstance?.status) : modelInstanceStatusLabel(selectedModelInstance?.status)}</strong>
             </div>
             <div>
               <span>后端运行</span>
@@ -1525,7 +1350,7 @@ export function App() {
             </div>
             <div>
               <span>显存建议</span>
-              <strong>{isDoubao && !isRealtimeWorkspace ? "不占用本地显存" : inspectorModelInfo ? `${inspectorModelInfo.recommended_vram_gb} GB` : "-"}</strong>
+              <strong>{inspectorModelInfo ? `${inspectorModelInfo.recommended_vram_gb} GB` : "-"}</strong>
             </div>
             <div>
               <span>采样率</span>
@@ -1666,12 +1491,6 @@ export function App() {
       const [nextStatus, nextVoices] = await Promise.all([fetchDoubaoStatus(), fetchDoubaoVoices()]);
       setDoubaoStatus(nextStatus);
       setDoubaoVoices(nextVoices);
-      setSelectedDoubaoVoiceId((current) =>
-        current && nextVoices.some((voice) => voice.style_id === current) ? current : nextVoices[0]?.style_id ?? ""
-      );
-      setBatchProjectDoubaoVoiceId((current) =>
-        current && nextVoices.some((voice) => voice.style_id === current) ? current : nextVoices[0]?.style_id ?? ""
-      );
     } catch (err) {
       setDoubaoStateError(err instanceof Error ? err.message : "无法读取豆包服务状态");
     }
@@ -2692,7 +2511,7 @@ export function App() {
         const projects = await fetchBatchProjects();
         setBatchProjects(projects);
       } catch (err) {
-        setBatchProjectError(err instanceof Error ? err.message : "无法读取批量项目");
+        setTaskCenterError(err instanceof Error ? err.message : "无法读取批量项目");
       }
     })();
     batchProjectsRequestRef.current = request;
@@ -2705,33 +2524,129 @@ export function App() {
     }
   }
 
-  function createBatchProjectWorkspace() {
+  function openBatchWorkspace(options?: string | { modelId?: string; voiceId?: string; pasteText?: string }) {
     setRealtimeEntryConfirmOpen(false);
     releaseRealtimeRuntimeReservation();
-    setBatchProjectError(null);
-    setBatchProjectMessage(null);
-    setEditingBatchProjectId(null);
-    setBatchProjectTitle(`配音项目 ${new Date().toLocaleDateString()}`);
-    setBatchProjectModel(selectedModel);
-    setBatchProjectVoiceId(selectedVoice);
-    setBatchProjectSegments(parseBatchSegments(input));
-    selectWorkspace("batch");
-    void loadBatchProjects();
-  }
-
-  function openBatchWorkspace(preferredModelId?: string) {
-    setRealtimeEntryConfirmOpen(false);
-    releaseRealtimeRuntimeReservation();
-    const shouldCarryText = activeWorkspace !== "batch" && !preferredModelId && Boolean(input.trim());
+    const normalized = typeof options === "string" ? { modelId: options } : options;
+    const shouldCarryText = normalized?.pasteText !== undefined
+      ? Boolean(normalized.pasteText.trim())
+      : (activeWorkspace !== "batch" && !normalized?.modelId && Boolean(input.trim()));
+    const carriedText = normalized?.pasteText !== undefined ? normalized.pasteText : (shouldCarryText ? input : undefined);
     setBatchLaunchState((prev) => ({
-      modelId: preferredModelId || (activeWorkspace !== "batch" ? selectedModel : prev.modelId),
-      voiceId: selectedVoice,
-      pasteText: shouldCarryText ? input : undefined,
+      modelId: normalized?.modelId || (activeWorkspace !== "batch" ? selectedModel : prev.modelId),
+      voiceId: normalized?.voiceId || selectedVoice,
+      pasteText: carriedText,
       nonce: prev.nonce + 1
     }));
     selectWorkspace("batch");
     void loadBatchProjects();
     void loadDoubaoState();
+    void loadSavedBgmClips();
+  }
+
+  function handoffToWorkspace(
+    target: "separation" | "enhancement" | "transcription",
+    payload: Omit<WorkspaceAudioHandoff, "nonce">
+  ) {
+    const stamped: WorkspaceAudioHandoff = { ...payload, nonce: Date.now() };
+    if (target === "separation") {
+      setSeparationHandoff(stamped);
+    } else if (target === "enhancement") {
+      setEnhancementHandoff(stamped);
+    } else {
+      setTranscriptionHandoff(stamped);
+    }
+    selectWorkspace(target);
+  }
+
+  function handoffTextToWorkspace(target: "creation" | "doubao" | "batch", text: string) {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    if (target === "creation") {
+      setInput(trimmed);
+      selectWorkspace("creation");
+      setVoiceMessage("已将文案载入本地 TTS 工作台");
+    } else if (target === "doubao") {
+      setDoubaoInitialTab("synthesis");
+      setDoubaoTextHandoff({ nonce: Date.now(), text: trimmed });
+      selectWorkspace("doubao");
+      setVoiceMessage("已将文案载入云端 TTS 工作台");
+    } else {
+      openBatchWorkspace({ pasteText: trimmed });
+      setVoiceMessage("已将文案送入批量配音工作台");
+    }
+  }
+
+  function openVoiceSaveForFile(filePath: string, suggestedName: string, sourceType = "workspace_handoff") {
+    openVoiceLibrarySaveDialog({
+      kind: "asset",
+      filePath,
+      modelName: "工作台导入",
+      sourceVoiceName: suggestedName || getFileBaseName(filePath),
+      displayName: suggestedName || getFileBaseName(filePath),
+      authorizationStatus: "authorized",
+      sourceType
+    });
+  }
+
+  async function saveAudioUrlToBgmLibrary(sourceAudioUrl: string, suggestedName: string) {
+    const response = await fetch(toAudioUrl(sourceAudioUrl));
+    if (!response.ok) {
+      throw new Error(`无法读取音频文件（HTTP ${response.status}）。`);
+    }
+    const blob = await response.blob();
+    let durationSeconds = 0;
+    try {
+      const decoded = await decodeAudioBufferFromBytes(await blob.arrayBuffer());
+      durationSeconds = decoded.duration;
+    } catch {
+      durationSeconds = 0;
+    }
+    const saved = await saveBgmClip({
+      blob,
+      name: suggestedName.trim() || "伴奏片段",
+      sourceName: suggestedName.trim() || "伴奏片段",
+      durationSeconds,
+      sourceTrimStartSeconds: 0,
+      sourceTrimEndSeconds: durationSeconds
+    });
+    setSavedBgmClips((prev) => [saved, ...prev.filter((item) => item.id !== saved.id)]);
+    setVoiceMessage(`已存入配乐库：${saved.name}`);
+  }
+
+  async function onMediaSamplerSaveToBgm(blob: Blob, name: string, durationSeconds: number) {
+    const saved = await saveBgmClip({
+      blob,
+      name: name.trim() || "采样配乐",
+      sourceName: name.trim() || "采样配乐",
+      durationSeconds,
+      sourceTrimStartSeconds: 0,
+      sourceTrimEndSeconds: durationSeconds
+    });
+    setSavedBgmClips((prev) => [saved, ...prev.filter((item) => item.id !== saved.id)]);
+    setVoiceMessage(`已存入配乐库：${saved.name}`);
+  }
+
+  function openGlobalBgmMix(target: GlobalBgmMixTarget) {
+    setGlobalBgmTarget(target);
+    openBgmAuditionModal();
+  }
+
+  async function auditionInstrumentalAsBgm(sourceAudioUrl: string, suggestedName: string, filePath?: string) {
+    const response = await fetch(toAudioUrl(sourceAudioUrl));
+    if (!response.ok) {
+      throw new Error(`无法读取伴奏轨（HTTP ${response.status}）。`);
+    }
+    const bytes = await response.arrayBuffer();
+    const decoded = await decodeBgmArrayBuffer(bytes, {
+      name: suggestedName.trim() || "伴奏轨",
+      fileSizeBytes: bytes.byteLength,
+      filePath
+    });
+    setBgmTracks((prev) => [decoded, ...prev]);
+    setActiveBgmTrackId(decoded.id);
+    setGlobalBgmTarget(null);
+    openBgmAuditionModal();
   }
 
   function selectRealtimeProviderTab(provider: "local" | "cloud") {
@@ -3081,186 +2996,9 @@ export function App() {
     return () => window.clearTimeout(focusTimer);
   }, [activeWorkspace]);
 
-  function editBatchProject(project: BatchProject) {
-    if (project.model === "doubao-web") {
-      setBatchProjectError("旧版豆包批量项目只保留历史记录；云端语音请从顶部“云端语音合成”入口重新创建。");
-      setBatchProjectMessage(null);
-      return;
-    }
-    releaseRealtimeRuntimeReservation();
-    selectWorkspace("batch");
-    setEditingBatchProjectId(project.id);
-    setBatchProjectTitle(project.title);
-    setBatchProjectModel(project.model);
-    setBatchProjectSegments(project.segments.map((segment) => segment.text));
-    const matchingVoice = customVoices.find((voice) => voice.referenceAudio === project.reference_audio);
-    setBatchProjectVoiceId(matchingVoice?.id ?? "");
-    if (project.model === "voxcpm2") {
-      setCfg(project.cfg ?? 2);
-      setSteps(project.inference_steps ?? 10);
-      setNormalizeText(project.normalize ?? true);
-      setDenoise(project.denoise ?? false);
-    } else if (project.model === "breeze_tts2") {
-      setBreezeCfg(project.cfg ?? 4);
-    } else if (project.model === "indextts2") {
-      setIndexTemperature(project.temperature ?? 0.8);
-      setIndexTopP(project.top_p ?? 0.8);
-      setIndexTopK(project.top_k ?? 30);
-      setIndexNumBeams(project.num_beams ?? 3);
-      setIndexRepetitionPenalty(project.repetition_penalty ?? 10);
-      setIndexMaxMelTokens(project.max_mel_tokens ?? 1500);
-    }
-    setBatchProjectError(null);
-    setBatchProjectMessage(`正在编辑：${project.title}`);
-  }
-
-  function updateBatchSegment(index: number, value: string) {
-    setBatchProjectSegments((segments) => segments.map((segment, segmentIndex) => (segmentIndex === index ? value : segment)));
-  }
-
-  function removeBatchSegment(index: number) {
-    setBatchProjectSegments((segments) => segments.filter((_, segmentIndex) => segmentIndex !== index));
-  }
-
-  function onImportBatchSource(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) {
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const imported = parseBatchSegments(String(reader.result ?? ""), file.name);
-      if (imported.length === 0) {
-        setBatchProjectError("未从该文件识别到可生成的文本片段");
-        return;
-      }
-      setBatchProjectSegments(imported);
-      setBatchProjectMessage(`已导入 ${imported.length} 个片段：${file.name}`);
-      setBatchProjectError(null);
-    };
-    reader.onerror = () => setBatchProjectError("读取文本文件失败");
-    reader.readAsText(file, "utf-8");
-    event.target.value = "";
-  }
-
-  async function saveBatchProject(shouldRun: boolean) {
-    const segments = batchProjectSegments.map((segment) => segment.trim()).filter(Boolean);
-    if (!batchProjectTitle.trim()) {
-      setBatchProjectError("请填写项目名称");
-      return;
-    }
-    if (segments.length === 0) {
-      setBatchProjectError("请至少保留一个文本片段");
-      return;
-    }
-    if (!batchProjectHasReference) {
-      setBatchProjectError("请选择带参考音频的本地音色");
-      return;
-    }
-    if (batchProjectModel === "breeze_tts2" && !batchProjectReferenceText) {
-      setBatchProjectError("Breeze TTS 2 使用参考音色时必须先补齐参考文本");
-      return;
-    }
-    const batchEmotion = batchProjectShowsControlPrompt && supportsRequestCapability(batchProjectModelInfo, "control_prompt")
-      ? controlPrompt.trim() || undefined
-      : undefined;
-    setBatchProjectAction(shouldRun ? "run" : "save");
-    setBatchProjectError(null);
-    try {
-      const payload: BatchProjectCreate = {
-        title: batchProjectTitle.trim(),
-        model: batchProjectModel,
-        segments: segments.map((text) => ({ text })),
-        voice: undefined,
-        response_format: "wav",
-        reference_audio: batchProjectVoiceInfo?.referenceAudio,
-        reference_text: supportsRequestCapability(batchProjectModelInfo, "reference_text")
-          ? batchProjectReferenceText || undefined
-          : undefined,
-        emotion: batchEmotion,
-        speed: batchProjectShowsSpeedControl ? speed : 1,
-        cfg: batchProjectModel === "voxcpm2"
-          ? cfg
-          : batchProjectModel === "breeze_tts2" && batchEmotion
-            ? breezeCfg
-            : undefined,
-        inference_steps: batchProjectModel === "voxcpm2" ? steps : undefined,
-        temperature: batchProjectModel === "indextts2" ? indexTemperature : undefined,
-        top_p: batchProjectModel === "indextts2" ? indexTopP : undefined,
-        top_k: batchProjectModel === "indextts2" ? indexTopK : undefined,
-        num_beams: batchProjectModel === "indextts2" ? indexNumBeams : undefined,
-        repetition_penalty: batchProjectModel === "indextts2" ? indexRepetitionPenalty : undefined,
-        max_mel_tokens: batchProjectModel === "indextts2" ? indexMaxMelTokens : undefined,
-        normalize: batchProjectModel === "voxcpm2" ? normalizeText : undefined,
-        denoise: batchProjectModel === "voxcpm2" ? denoise : undefined
-      };
-      const project = editingBatchProjectId
-        ? await updateBatchProject(editingBatchProjectId, payload)
-        : await createBatchProject(payload);
-      setEditingBatchProjectId(project.id);
-      if (shouldRun) {
-        await runBatchProject(project.id);
-        setBatchProjectMessage(`${project.title} 已加入串行生成队列`);
-      } else {
-        setBatchProjectMessage(`${project.title} 已保存为草稿`);
-      }
-      await loadBatchProjects();
-    } catch (err) {
-      setBatchProjectError(err instanceof Error ? err.message : "保存批量项目失败");
-    } finally {
-      setBatchProjectAction(null);
-    }
-  }
-
-  async function onRunExistingBatchProject(project: BatchProject, retry = false) {
-    setBatchProjectAction(retry ? "retry" : "run");
-    setBatchProjectError(null);
-    try {
-      await (retry ? retryBatchProject(project.id) : runBatchProject(project.id));
-      setBatchProjectMessage(`${project.title} 已加入串行生成队列`);
-      await loadBatchProjects();
-    } catch (err) {
-      setBatchProjectError(err instanceof Error ? err.message : "启动批量项目失败");
-    } finally {
-      setBatchProjectAction(null);
-    }
-  }
-
-  async function onCancelBatchProject(project: BatchProject) {
-    setBatchProjectAction("cancel");
-    setBatchProjectError(null);
-    try {
-      const updated = await cancelBatchProject(project.id);
-      setBatchProjectMessage(
-        updated.status === "cancelling"
-          ? `${project.title} 会在当前段落完成后安全停止`
-          : `${project.title} 已从生成队列中移除`
-      );
-      await Promise.all([loadBatchProjects(), loadTaskSummaries()]);
-    } catch (err) {
-      setBatchProjectError(err instanceof Error ? err.message : "停止批量项目失败");
-    } finally {
-      setBatchProjectAction(null);
-    }
-  }
-
-  async function onResumeBatchProject(project: BatchProject) {
-    setBatchProjectAction("resume");
-    setBatchProjectError(null);
-    try {
-      await resumeBatchProject(project.id);
-      setBatchProjectMessage(`${project.title} 已从上次停止的位置继续进入队列`);
-      await Promise.all([loadBatchProjects(), loadTaskSummaries()]);
-    } catch (err) {
-      setBatchProjectError(err instanceof Error ? err.message : "继续批量项目失败");
-    } finally {
-      setBatchProjectAction(null);
-    }
-  }
-
   async function openBatchOutputDirectory() {
     if (!appSettings?.output_dir || !window.desktopFiles?.openPath) {
-      setBatchProjectError("请在桌面软件中打开输出目录");
+      setError("请在桌面软件中打开输出目录");
       return;
     }
     try {
@@ -3269,7 +3007,7 @@ export function App() {
         throw new Error(errorMessage);
       }
     } catch (err) {
-      setBatchProjectError(err instanceof Error ? err.message : "打开输出目录失败");
+      setError(err instanceof Error ? err.message : "打开输出目录失败");
     }
   }
 
@@ -3473,11 +3211,8 @@ export function App() {
     try {
       const assets = await fetchAudioAssets();
       setAudioAssets(assets);
-      setSelectedAudioAssetPath((current) =>
-        current && assets.some((asset) => asset.file_path === current) ? current : assets[0]?.file_path ?? null
-      );
     } catch (err) {
-      setAudioLibraryError(err instanceof Error ? err.message : "无法读取输出目录中的音频资产");
+      setTaskCenterError(err instanceof Error ? err.message : "无法读取输出目录中的音频资产");
       if (isBackendConnectionError(err)) {
         void recoverLocalBackend();
       }
@@ -3553,8 +3288,6 @@ export function App() {
   }
 
   function openAudioLibrary(selectedResultId?: string | null, autoPlay = false) {
-    setAudioLibraryError(null);
-    setAudioLibraryMessage(null);
     setTaskCenterError(null);
     setTaskCenterMessage(null);
     setAssetCenterAudioError(null);
@@ -3614,87 +3347,6 @@ export function App() {
     }
   }
 
-  async function onOpenAudioAsset(asset: AudioAsset) {
-    if (!window.desktopFiles?.openPath) {
-      setAudioLibraryError("请在桌面软件中打开本地音频文件");
-      return;
-    }
-    setAudioLibraryAction(`open-${asset.file_path}`);
-    setAudioLibraryError(null);
-    try {
-      const errorMessage = await window.desktopFiles.openPath(asset.file_path);
-      if (errorMessage) {
-        throw new Error(errorMessage);
-      }
-      setAudioLibraryMessage(`${asset.file_name} 已交给系统默认音频程序打开。`);
-    } catch (err) {
-      setAudioLibraryError(err instanceof Error ? err.message : "打开音频文件失败");
-    } finally {
-      setAudioLibraryAction(null);
-    }
-  }
-
-  async function onRevealAudioAsset(asset: AudioAsset) {
-    if (!window.desktopFiles?.revealInFolder) {
-      setAudioLibraryError("请在桌面软件中定位本地音频文件");
-      return;
-    }
-    setAudioLibraryAction(`reveal-${asset.file_path}`);
-    setAudioLibraryError(null);
-    try {
-      await window.desktopFiles.revealInFolder(asset.file_path);
-      setAudioLibraryMessage(`已在资源管理器中定位 ${asset.file_name}。`);
-    } catch (err) {
-      setAudioLibraryError(err instanceof Error ? err.message : "打开所在目录失败");
-    } finally {
-      setAudioLibraryAction(null);
-    }
-  }
-
-  async function onDeleteAudioAsset(asset: AudioAsset) {
-    const confirmed = await requestConfirmation({
-      title: "删除本地音频？",
-      message: `将删除“${asset.file_name}”及其位于受监控输出目录中的本地实体文件。此操作无法撤销。`,
-      confirmLabel: "删除",
-      tone: "danger"
-    });
-    if (!confirmed) {
-      return;
-    }
-    setAudioLibraryAction(`delete-${asset.file_path}`);
-    setAudioLibraryError(null);
-    setAudioLibraryMessage(null);
-    try {
-      audioAssetRef.current?.pause();
-      await deleteAudioAsset(asset.asset_id);
-      setAudioAssets((current) => current.filter((item) => item.asset_id !== asset.asset_id));
-      setSelectedAudioAssetPath((current) => (current === asset.file_path ? null : current));
-      setAudioLibraryMessage(`已删除本地文件：${asset.file_name}`);
-      await loadAudioAssets();
-    } catch (err) {
-      setAudioLibraryError(err instanceof Error ? err.message : "删除本地音频文件失败");
-    } finally {
-      setAudioLibraryAction(null);
-    }
-  }
-
-  async function onToggleAudioAssetPlayback() {
-    const audio = audioAssetRef.current;
-    if (!audio) {
-      return;
-    }
-    setAudioLibraryError(null);
-    try {
-      if (audio.paused) {
-        await audio.play();
-      } else {
-        audio.pause();
-      }
-    } catch (err) {
-      setAudioLibraryError(err instanceof Error ? err.message : "无法在软件内播放该音频");
-    }
-  }
-
   function onAddAudioAssetToVoiceLibrary(asset: AudioAsset) {
     openVoiceLibrarySaveDialog({
       kind: "asset",
@@ -3707,257 +3359,6 @@ export function App() {
       authorizationStatus: asset.source === "untracked" ? "user_managed_output" : asset.origin === "cloud" ? "generated_cloud" : "generated_local",
       sourceType: asset.source === "untracked" ? "local_output" : asset.origin === "cloud" ? "cloud_generated" : "generated"
     });
-  }
-
-  function setSamplerFailure(message: string) {
-    setSamplerMessage(null);
-    setSamplerState((state) => ({
-      ...state,
-      taskStage: "failed",
-      error: message
-    }));
-  }
-
-  function requireSamplerBridge() {
-    if (!window.desktopBilibiliSampler) {
-      setSamplerFailure("请在桌面软件中使用 B 站取样");
-      return null;
-    }
-    return window.desktopBilibiliSampler;
-  }
-
-  async function refreshSamplerSession(showError = false) {
-    const sampler = window.desktopBilibiliSampler;
-    if (!sampler) {
-      if (showError) {
-        setSamplerFailure("请在桌面软件中使用 B 站取样");
-      }
-      return;
-    }
-    try {
-      const response = await sampler.getSession();
-      if (!response.success || !response.data) {
-        if (showError) {
-          setSamplerFailure(response.error ?? "加载 B 站登录状态失败");
-        }
-        return;
-      }
-      const loginSession = response.data;
-      setSamplerState((state) => ({
-        ...state,
-        loginSession,
-        error: null
-      }));
-    } catch (err) {
-      if (showError) {
-        setSamplerFailure(err instanceof Error ? err.message : "加载 B 站登录状态失败");
-      }
-    }
-  }
-
-  function openSampler() {
-    setSamplerOpen(true);
-    setSamplerMessage(null);
-    void refreshSamplerSession(true);
-  }
-
-  async function onSamplerStartLogin() {
-    const sampler = requireSamplerBridge();
-    if (!sampler) {
-      return;
-    }
-    setSamplerPendingAction("login");
-    setSamplerMessage(null);
-    setSamplerState((state) => ({ ...state, error: null }));
-    try {
-      const response = await sampler.startLogin();
-      if (!response.success || !response.data) {
-        throw new Error(response.error ?? "生成 B 站登录二维码失败");
-      }
-      setSamplerQrPayload(response.data);
-      setSamplerMessage("二维码已生成，正在等待扫码确认");
-    } catch (err) {
-      setSamplerFailure(err instanceof Error ? err.message : "生成 B 站登录二维码失败");
-    } finally {
-      setSamplerPendingAction(null);
-    }
-  }
-
-  async function onSamplerLogout() {
-    const sampler = requireSamplerBridge();
-    if (!sampler) {
-      return;
-    }
-    setSamplerPendingAction("logout");
-    setSamplerMessage(null);
-    try {
-      const response = await sampler.logout();
-      if (!response.success) {
-        throw new Error(response.error ?? "退出 B 站登录失败");
-      }
-      setSamplerQrPayload(null);
-      setSamplerState((state) => ({
-        ...state,
-        loginSession: createDefaultBilibiliSamplerState().loginSession,
-        error: null
-      }));
-      setSamplerMessage("已退出 B 站登录");
-    } catch (err) {
-      setSamplerFailure(err instanceof Error ? err.message : "退出 B 站登录失败");
-    } finally {
-      setSamplerPendingAction(null);
-    }
-  }
-
-  async function onSamplerParseLink() {
-    const sampler = requireSamplerBridge();
-    if (!sampler) {
-      return;
-    }
-    const link = samplerLink.trim();
-    if (!link) {
-      setSamplerFailure("请先粘贴 B 站链接");
-      return;
-    }
-    setSamplerPendingAction("parse");
-    setSamplerMessage(null);
-    setSamplerState((state) => ({ ...state, error: null }));
-    try {
-      const response = await sampler.parseLink(link);
-      if (!response.success || !response.data) {
-        throw new Error(response.error ?? "解析 B 站链接失败");
-      }
-      const parsedLink = response.data;
-      setSamplerState((state) => ({
-        ...state,
-        parsedLink,
-        selection: { itemId: parsedLink.selectedItemId, qn: null },
-        audioOptionSummary: null,
-        taskStage: "idle",
-        error: null
-      }));
-      setSamplerMediaOptions(null);
-      setSamplerVideoPreview(null);
-      setSamplerVideoPreviewError(null);
-      setSamplerVideoDuration(0);
-      setSamplerVideoCurrentTime(0);
-      setSamplerVideoWaveformPeaks([]);
-      setSamplerVideoWaveformStatus("idle");
-
-      const audioResponse = await sampler.loadAudioOptions(parsedLink.kind, parsedLink.selectedItemId);
-      if (!audioResponse.success || !audioResponse.data) {
-        throw new Error(audioResponse.error ?? "加载音频流失败");
-      }
-      setSamplerState((state) => ({
-        ...state,
-        selection: { itemId: audioResponse.data!.itemId, qn: audioResponse.data!.selectedVideo?.qn ?? null },
-        audioOptionSummary: audioResponse.data!.summary,
-        taskStage: "idle",
-        error: null
-      }));
-      setSamplerMediaOptions(audioResponse.data);
-      setSamplerMessage(audioResponse.data.summary.hasAudio ? "音频流已就绪" : audioResponse.data.summary.disabledReason ?? "没有可用音频流");
-    } catch (err) {
-      setSamplerFailure(err instanceof Error ? err.message : "解析 B 站链接失败");
-    } finally {
-      setSamplerPendingAction(null);
-    }
-  }
-
-  async function onSamplerSelectItem(itemId: string) {
-    const sampler = requireSamplerBridge();
-    if (!sampler || !samplerState.parsedLink) {
-      return;
-    }
-    setSamplerPendingAction("load-audio");
-    setSamplerMessage(null);
-    setSamplerState((state) => ({
-      ...state,
-      selection: { itemId, qn: null },
-      audioOptionSummary: null,
-      error: null
-    }));
-    setSamplerMediaOptions(null);
-    try {
-      const response = await sampler.loadAudioOptions(samplerState.parsedLink.kind, itemId);
-      if (!response.success || !response.data) {
-        throw new Error(response.error ?? "加载音频流失败");
-      }
-      setSamplerState((state) => ({
-        ...state,
-        selection: { itemId: response.data!.itemId, qn: response.data!.selectedVideo?.qn ?? null },
-        audioOptionSummary: response.data!.summary,
-        taskStage: "idle",
-        error: null
-      }));
-      setSamplerMediaOptions(response.data);
-      setSamplerMessage(response.data.summary.hasAudio ? "音频流已就绪" : response.data.summary.disabledReason ?? "没有可用音频流");
-    } catch (err) {
-      setSamplerFailure(err instanceof Error ? err.message : "加载音频流失败");
-    } finally {
-      setSamplerPendingAction(null);
-    }
-  }
-
-  async function onSamplerExtractAndSave() {
-    const sampler = requireSamplerBridge();
-    if (!sampler) {
-      return;
-    }
-    if (samplerClipError) {
-      return;
-    }
-    if (!samplerState.parsedLink || !samplerSelectedItem || !samplerState.audioOptionSummary?.hasAudio) {
-      setSamplerFailure("请先解析链接并选择可用音频流");
-      return;
-    }
-
-    const voiceName = samplerName.trim() || samplerDefaultName;
-    setSamplerPendingAction("extract");
-    setSamplerMessage(null);
-    setSamplerState((state) => ({ ...state, error: null }));
-    try {
-      const response = await sampler.extractSample({
-        startSeconds: samplerStartValue,
-        endSeconds: samplerEndValue,
-        sampleName: voiceName
-      });
-      if (!response.success || !response.data) {
-        throw new Error(response.error ?? "取样失败");
-      }
-
-      const voice = await createVoice({
-        name: voiceName,
-        reference_audio: response.data.audioPath,
-        reference_text: samplerReferenceText.trim() || undefined,
-        authorization_status: "source_bilibili_authorized",
-        source_type: "bilibili",
-        source_url: samplerLink.trim() || undefined
-      });
-      const preset = createImportedVoicePreset(voice);
-      if (!preset) {
-        throw new Error("取样音频已生成，但音色库没有返回参考音频路径");
-      }
-      setCustomVoices((voices) => [...voices.filter((item) => item.id !== preset.id), preset]);
-      selectedVoiceRef.current = preset.id;
-      setSelectedVoice(preset.id);
-      if (samplerReferenceText.trim()) {
-        setReferenceText(samplerReferenceText.trim());
-      } else if (preset.referenceText) {
-        setReferenceText(preset.referenceText);
-      }
-      setVoiceMessage(`已从 B 站取样：${preset.name}`);
-      setSamplerMessage(`已加入音色库：${preset.name}，${formatDuration(response.data.durationSeconds)}`);
-      setSamplerOpen(false);
-      void loadVoices();
-      if (!samplerReferenceText.trim()) {
-        startAutomaticVoiceRecognition(voice);
-      }
-    } catch (err) {
-      setSamplerFailure(err instanceof Error ? err.message : "取样失败");
-    } finally {
-      setSamplerPendingAction(null);
-    }
   }
 
   async function onMediaSamplerCreateVoice(input: MediaSamplerVoiceSample) {
@@ -4002,182 +3403,6 @@ export function App() {
     void loadVoices();
     startAutomaticVoiceRecognition(voice);
     return preset.name;
-  }
-
-  async function onSamplerSelectVideoQuality(qn: number) {
-    const sampler = requireSamplerBridge();
-    const parsedLink = samplerState.parsedLink;
-    const itemId = samplerState.selection.itemId;
-    if (!sampler || !parsedLink || !itemId || !Number.isFinite(qn) || qn <= 0) {
-      return;
-    }
-    setSamplerPendingAction("load-quality");
-    setSamplerMessage(null);
-    setSamplerState((state) => ({ ...state, error: null }));
-    try {
-      const response = await sampler.loadAudioOptions(parsedLink.kind, itemId, qn);
-      if (!response.success || !response.data) {
-        throw new Error(response.error ?? "切换视频清晰度失败");
-      }
-      const { selectedVideo } = response.data;
-      setSamplerState((state) => ({
-        ...state,
-        selection: { itemId: response.data!.itemId, qn: selectedVideo?.qn ?? null },
-        audioOptionSummary: response.data!.summary,
-        taskStage: "idle",
-        error: null
-      }));
-      setSamplerMediaOptions(response.data);
-      if (selectedVideo?.fellBack) {
-        const requestedLabel = response.data.qnOptions.find((option) => option.qn === qn)?.label ?? `${qn}P`;
-        setSamplerMessage(`请求 ${requestedLabel}，B 站实际返回 ${formatSamplerVideoQuality(selectedVideo)}`);
-      } else if (selectedVideo) {
-        setSamplerMessage(`视频清晰度已切换：${formatSamplerVideoQuality(selectedVideo)}`);
-      }
-    } catch (err) {
-      setSamplerFailure(err instanceof Error ? err.message : "切换视频清晰度失败");
-    } finally {
-      setSamplerPendingAction(null);
-    }
-  }
-
-  async function onSamplerDownloadVideo() {
-    const sampler = requireSamplerBridge();
-    if (!sampler) {
-      return;
-    }
-    if (!samplerState.parsedLink || !samplerSelectedItem || !samplerState.audioOptionSummary?.hasAudio || !samplerState.audioOptionSummary.hasVideo) {
-      setSamplerFailure("请先解析链接并选择同时含音频和视频的条目");
-      return;
-    }
-
-    setSamplerPendingAction("download-video");
-    setSamplerMessage(null);
-    setSamplerState((state) => ({ ...state, error: null }));
-    try {
-      const response = await sampler.downloadVideo({ fileName: samplerDefaultName });
-      if (!response.success || !response.data) {
-        throw new Error(response.error ?? "下载 MP4 失败");
-      }
-      setSamplerVideoPreview(response.data);
-      setSamplerVideoPreviewError(response.data.previewUrl ? null : "当前桌面运行时不支持软件内视频预览，请重启软件后重试。");
-      const quality = response.data.videoQuality ? `（${formatSamplerVideoQuality(response.data.videoQuality)}）` : "";
-      setSamplerMessage(`MP4 已保存${quality}：${response.data.videoPath}`);
-    } catch (err) {
-      setSamplerFailure(err instanceof Error ? err.message : "下载 MP4 失败");
-    } finally {
-      setSamplerPendingAction(null);
-    }
-  }
-
-  async function onSamplerOpenDownloadedVideo() {
-    const videoPath = samplerVideoPreview?.videoPath;
-    if (!videoPath || !window.desktopFiles?.openPath) {
-      setSamplerVideoPreviewError("请在桌面软件中打开本地视频文件");
-      return;
-    }
-    try {
-      const errorMessage = await window.desktopFiles.openPath(videoPath);
-      if (errorMessage) {
-        throw new Error(errorMessage);
-      }
-    } catch (err) {
-      setSamplerVideoPreviewError(err instanceof Error ? err.message : "打开本地视频失败");
-    }
-  }
-
-  async function onSamplerRevealDownloadedVideo() {
-    const videoPath = samplerVideoPreview?.videoPath;
-    if (!videoPath || !window.desktopFiles?.revealInFolder) {
-      setSamplerVideoPreviewError("请在桌面软件中定位本地视频文件");
-      return;
-    }
-    try {
-      await window.desktopFiles.revealInFolder(videoPath);
-    } catch (err) {
-      setSamplerVideoPreviewError(err instanceof Error ? err.message : "定位本地视频失败");
-    }
-  }
-
-  function onSamplerVideoMetadataLoaded(durationSeconds: number) {
-    if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
-      setSamplerVideoPreviewError("无法读取视频总时长，暂时不能使用波形选区。");
-      return;
-    }
-    setSamplerVideoDuration(durationSeconds);
-    setSamplerVideoCurrentTime(0);
-    setSamplerStartSeconds((value) => {
-      const parsed = parseOptionalSeconds(value);
-      return parsed === null ? "0.0" : formatSamplerClipSeconds(Math.min(Math.max(0, parsed), durationSeconds));
-    });
-    setSamplerEndSeconds((value) => {
-      const parsed = parseOptionalSeconds(value);
-      return parsed === null ? formatSamplerClipSeconds(durationSeconds) : formatSamplerClipSeconds(Math.min(Math.max(0, parsed), durationSeconds));
-    });
-  }
-
-  function seekSamplerVideoPreview(ratio: number) {
-    const video = samplerVideoPreviewRef.current;
-    const duration = samplerVideoDuration || video?.duration || 0;
-    if (!video || !Number.isFinite(duration) || duration <= 0) {
-      return;
-    }
-    const nextTime = clampWaveformRatio(ratio, 0) * duration;
-    video.currentTime = nextTime;
-    setSamplerVideoCurrentTime(nextTime);
-    void video.play().catch(() => undefined);
-  }
-
-  function updateSamplerVideoSelection(boundary: "start" | "end", ratio: number) {
-    if (!Number.isFinite(samplerVideoDuration) || samplerVideoDuration <= 0) {
-      return;
-    }
-    const minimumClip = Math.min(SAMPLER_MIN_CLIP_SECONDS, samplerVideoDuration);
-    const requested = clampWaveformRatio(ratio, 0) * samplerVideoDuration;
-    const currentStart = samplerSelectionStartSeconds;
-    const currentEnd = samplerSelectionEndSeconds;
-    const nextStart = boundary === "start"
-      ? Math.min(Math.max(0, requested), Math.max(0, currentEnd - minimumClip))
-      : currentStart;
-    const nextEnd = boundary === "end"
-      ? Math.max(Math.min(samplerVideoDuration, requested), Math.min(samplerVideoDuration, currentStart + minimumClip))
-      : currentEnd;
-    setSamplerStartSeconds(formatSamplerClipSeconds(nextStart));
-    setSamplerEndSeconds(formatSamplerClipSeconds(nextEnd));
-  }
-
-  function moveSamplerVideoSelection(startRatio: number, endRatio: number) {
-    if (!Number.isFinite(samplerVideoDuration) || samplerVideoDuration <= 0) {
-      return;
-    }
-    const startSeconds = clampWaveformRatio(startRatio, 0) * samplerVideoDuration;
-    const endSeconds = clampWaveformRatio(endRatio, 1) * samplerVideoDuration;
-    setSamplerStartSeconds(formatSamplerClipSeconds(Math.min(startSeconds, endSeconds)));
-    setSamplerEndSeconds(formatSamplerClipSeconds(Math.max(startSeconds, endSeconds)));
-  }
-
-  async function onSamplerCancel() {
-    if (!samplerExtracting) {
-      samplerVideoPreviewRef.current?.pause();
-      setSamplerOpen(false);
-      return;
-    }
-    const sampler = requireSamplerBridge();
-    if (!sampler) {
-      return;
-    }
-    setSamplerPendingAction("cancel-extract");
-    try {
-      const response = await sampler.cancelExtract();
-      if (!response.success) {
-        throw new Error(response.error ?? "取消取样失败");
-      }
-      setSamplerMessage("已请求取消取样");
-    } catch (err) {
-      setSamplerFailure(err instanceof Error ? err.message : "取消取样失败");
-    } finally {
-      setSamplerPendingAction(null);
-    }
   }
 
   async function onImportVoice() {
@@ -4294,7 +3519,7 @@ export function App() {
         if (source.kind === "result") {
           setSavedVoicePath(source.filePath);
         } else {
-          setAudioLibraryMessage(`${source.displayName} 已作为参考片段加入角色「${targetRole.name}」。`);
+          setTaskCenterMessage(`${source.displayName} 已作为参考片段加入角色「${targetRole.name}」。`);
         }
         setVoiceMessage(`已作为参考片段加入角色「${targetRole.name}」，当前参考未改变。`);
         if (!referenceText && appendedReference) {
@@ -4318,7 +3543,7 @@ export function App() {
           if (source.kind === "result") {
             setSavedVoicePath(source.filePath);
           } else {
-            setAudioLibraryMessage(`${source.displayName} 已创建为角色「${preset.name}」。`);
+            setTaskCenterMessage(`${source.displayName} 已创建为角色「${preset.name}」。`);
           }
           setVoiceMessage(`已创建角色：${preset.name}`);
           if (!referenceText) {
@@ -5169,7 +4394,7 @@ export function App() {
             : "批量项目已从生成队列中移除。"
         );
       } else if (task.source === "bilibili") {
-        await onSamplerCancel();
+        await window.desktopBilibiliSampler?.cancelExtract();
         setTaskCenterMessage("已向 B 站取样任务发送取消请求。");
       } else if (task.source === "ebook") {
         await cancelDoubaoPrefetch(task.id.replace(/^ebook:/, ""));
@@ -5208,9 +4433,10 @@ export function App() {
         await loadBatchProjects();
         setTaskCenterMessage(task.status === "cancelled" ? "批量项目已从停止位置继续进入队列。" : "批量项目已重新进入串行队列。");
       } else if (task.source === "bilibili") {
-        setSamplerOpen(true);
+        setSamplerInitialHistoryId(null);
         setTaskCenterOpen(false);
-        setTaskCenterMessage("已打开 B 站取样窗口，请重新发起操作。");
+        selectWorkspace("sampler");
+        setTaskCenterMessage("已打开媒体采样工作台，请重新发起操作。");
       } else if (task.source === "ebook") {
         const taskId = task.id.replace(/^ebook:/, "");
         if (task.status === "paused" || task.status === "cancelled") {
@@ -5458,9 +4684,10 @@ export function App() {
       return;
     }
     if (result.bilibili_history_id) {
-      setSamplerOpen(true);
+      setSamplerInitialHistoryId(result.bilibili_history_id);
       setTaskCenterOpen(false);
-      setSamplerMessage("已打开媒体采样工作台；可在下载历史中继续预览、取样或转写该视频。");
+      selectWorkspace("sampler");
+      setVoiceMessage("已打开媒体采样工作台，可继续预览、取样或转写该视频。");
       return;
     }
     if (!result.file_path || !window.desktopFiles?.openPath) {
@@ -5678,7 +4905,6 @@ export function App() {
     setTaskCenterAction(`delete-result-${result.id}`);
     setTaskCenterError(null);
     try {
-      audioAssetRef.current?.pause();
       assetCenterAudioRef.current?.pause();
       setAssetCenterPlayingId(null);
       await deleteAudioAsset(result.asset.asset_id);
@@ -6052,10 +5278,11 @@ export function App() {
 
   async function loadBgmVoiceBuffer(kind: BgmVoiceSourceKind): Promise<AudioBuffer> {
     if (kind === "generated") {
-      if (!audioUrl) {
+      const targetUrl = globalBgmTarget ? toAudioUrl(globalBgmTarget.audioUrl) : audioUrl;
+      if (!targetUrl) {
         throw new Error("当前还没有生成好的语音文件。");
       }
-      const response = await fetch(audioUrl);
+      const response = await fetch(targetUrl);
       if (!response.ok) {
         throw new Error(`无法加载当前生成音频（HTTP ${response.status}）。`);
       }
@@ -6324,7 +5551,6 @@ export function App() {
     loadModelInstances();
     loadTaskSummaries();
     void loadBatchProjects();
-    void refreshSamplerSession(false);
   }, []);
 
   useEffect(() => {
@@ -6409,9 +5635,7 @@ export function App() {
               break;
             case "bgm-audition":
               setBgmModalOpen(false);
-              break;
-            case "sampler":
-              void onSamplerCancel();
+              setGlobalBgmTarget(null);
               break;
             case "model-switch":
               setPendingModelSwitch(null);
@@ -6424,9 +5648,6 @@ export function App() {
               break;
             case "task-center":
               closeTaskCenter();
-              break;
-            case "audio-library":
-              setAudioLibraryOpen(false);
               break;
             case "reference-editor":
               closeReferenceAudioEditor();
@@ -6474,7 +5695,7 @@ export function App() {
 
     document.addEventListener("keydown", onGlobalKeyDown);
     return () => document.removeEventListener("keydown", onGlobalKeyDown);
-  }, [activeWorkspace, avatarPickerOpen, closeReferenceAudioEditor, closeSettings, closeVoiceLibrarySaveDialog, closeVoiceManager, drawMenuOpen, onSamplerCancel, selectWorkspace, settleConfirmation, topmostModalKey, vocalMenuOpen, voiceImportMenuOpen]);
+  }, [activeWorkspace, avatarPickerOpen, closeReferenceAudioEditor, closeSettings, closeVoiceLibrarySaveDialog, closeVoiceManager, drawMenuOpen, selectWorkspace, settleConfirmation, topmostModalKey, vocalMenuOpen, voiceImportMenuOpen]);
 
   useEffect(() => {
     selectedModelRef.current = selectedModel;
@@ -6573,62 +5794,6 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!samplerVideoPreview) {
-      return;
-    }
-    const frame = window.requestAnimationFrame(() => {
-      const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-      samplerVideoPreviewPanelRef.current?.scrollIntoView({
-        behavior: reduceMotion ? "auto" : "smooth",
-        block: "center"
-      });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [samplerVideoPreview]);
-
-  useEffect(() => {
-    const previewUrl = samplerVideoPreview?.previewUrl;
-    const requestId = samplerVideoWaveformRequestRef.current + 1;
-    samplerVideoWaveformRequestRef.current = requestId;
-    setSamplerVideoWaveformPeaks([]);
-    if (!previewUrl) {
-      setSamplerVideoWaveformStatus("idle");
-      return;
-    }
-
-    let disposed = false;
-    setSamplerVideoWaveformStatus("loading");
-    void fetch(previewUrl)
-      .then(async (response) => {
-        if (!response.ok) {
-          throw new Error(`视频读取失败：${response.status}`);
-        }
-        const contentLength = Number(response.headers.get("content-length"));
-        if (Number.isFinite(contentLength) && contentLength > VIDEO_WAVEFORM_MAX_ANALYSIS_BYTES) {
-          throw new Error("媒体文件较大，已跳过波形分析");
-        }
-        return decodeWaveformPeaks(await response.arrayBuffer(), VIDEO_WAVEFORM_MAX_ANALYSIS_BYTES);
-      })
-      .then((peaks) => {
-        if (disposed || samplerVideoWaveformRequestRef.current !== requestId) {
-          return;
-        }
-        setSamplerVideoWaveformPeaks(peaks);
-        setSamplerVideoWaveformStatus(peaks.length > 0 ? "ready" : "unavailable");
-      })
-      .catch(() => {
-        if (disposed || samplerVideoWaveformRequestRef.current !== requestId) {
-          return;
-        }
-        setSamplerVideoWaveformPeaks([]);
-        setSamplerVideoWaveformStatus("unavailable");
-      });
-    return () => {
-      disposed = true;
-    };
-  }, [samplerVideoPreview?.previewUrl]);
-
-  useEffect(() => {
     const timer = window.setInterval(() => {
       void loadSystemStatus();
     }, 3000);
@@ -6705,14 +5870,15 @@ export function App() {
     const hasActiveBatch = batchProjects.some(
       (project) => project.status === "queued" || project.status === "running" || project.status === "cancelling"
     );
-    const shouldPoll = taskCenterOpen || activeWorkspace === "assets" || Boolean(activeSpeechJob) || hasActiveBatch || samplerBusy;
+    const samplerActive = ["parsing", "loading-audio-options", "downloading-video", "downloading-audio", "converting", "merging"].includes(samplerState.taskStage);
+    const shouldPoll = taskCenterOpen || activeWorkspace === "assets" || Boolean(activeSpeechJob) || hasActiveBatch || samplerActive;
     if (!shouldPoll) {
       return undefined;
     }
     void loadTaskSummaries();
     const timer = window.setInterval(() => void loadTaskSummaries(), 1200);
     return () => window.clearInterval(timer);
-  }, [activeSpeechJob, activeWorkspace, batchProjects, samplerBusy, taskCenterOpen]);
+  }, [activeSpeechJob, activeWorkspace, batchProjects, samplerState.taskStage, taskCenterOpen]);
 
   useEffect(() => {
     if (!taskCenterOpen && activeWorkspace !== "assets") {
@@ -6785,16 +5951,7 @@ export function App() {
   }, [audioUrl]);
 
   useEffect(() => {
-    const audio = audioAssetRef.current;
-    if (audio) {
-      audio.pause();
-      audio.currentTime = 0;
-    }
-    setAudioAssetPlaying(false);
-  }, [selectedAudioAsset?.file_path]);
-
-  useEffect(() => {
-    if ((!audioLibraryOpen && !taskCenterOpen && activeWorkspace !== "assets") || audioLibraryAction) {
+    if (!taskCenterOpen && activeWorkspace !== "assets") {
       return undefined;
     }
     // The library is a live view of the monitored output directory.  A short
@@ -6805,7 +5962,7 @@ export function App() {
       void loadBilibiliHistory();
     }, 5_000);
     return () => window.clearInterval(timer);
-  }, [activeWorkspace, audioLibraryAction, audioLibraryOpen, taskCenterOpen]);
+  }, [activeWorkspace, taskCenterOpen]);
 
   useEffect(() => {
     if (!audioUrl) {
@@ -6872,87 +6029,6 @@ export function App() {
   }, [globalRefreshMessage]);
 
   useEffect(() => {
-    const sampler = window.desktopBilibiliSampler;
-    if (!samplerOpen || !sampler || !samplerQrPayload?.authCode || samplerState.loginSession.isLoggedIn) {
-      return undefined;
-    }
-
-    let disposed = false;
-    let timer: number | null = null;
-    const poll = async () => {
-      try {
-        const response = await sampler.pollLogin();
-        if (disposed) {
-          return;
-        }
-        if (!response.success || !response.data) {
-          setSamplerQrPayload(null);
-          setSamplerFailure(response.error ?? "B 站二维码登录失败，请重新获取二维码");
-          return;
-        }
-        if (response.data.loginSession) {
-          setSamplerState((state) => ({ ...state, loginSession: response.data!.loginSession!, error: null }));
-        }
-        if (response.data.status === "confirmed") {
-          setSamplerQrPayload(null);
-          setSamplerMessage("登录成功");
-          return;
-        }
-        setSamplerMessage(samplerPollStatusLabel(response.data.status));
-        timer = window.setTimeout(() => void poll(), 1400);
-      } catch (err) {
-        if (!disposed) {
-          setSamplerQrPayload(null);
-          setSamplerFailure(err instanceof Error ? err.message : "B 站二维码登录失败，请重新获取二维码");
-        }
-      }
-    };
-
-    timer = window.setTimeout(() => void poll(), 500);
-    return () => {
-      disposed = true;
-      if (timer !== null) {
-        window.clearTimeout(timer);
-      }
-    };
-  }, [samplerOpen, samplerQrPayload?.authCode, samplerState.loginSession.isLoggedIn]);
-
-  useEffect(() => {
-    let disposed = false;
-    if (!samplerQrPayload?.qrUrl) {
-      setSamplerQrCodeUrl(null);
-      return undefined;
-    }
-    QRCode.toDataURL(samplerQrPayload.qrUrl, {
-      margin: 1,
-      width: 184,
-      color: {
-        dark: "#263441",
-        light: "#f7fbff"
-      }
-    })
-      .then((dataUrl) => {
-        if (!disposed) {
-          setSamplerQrCodeUrl(dataUrl);
-        }
-      })
-      .catch(() => {
-        if (!disposed) {
-          setSamplerQrCodeUrl(null);
-        }
-      });
-    return () => {
-      disposed = true;
-    };
-  }, [samplerQrPayload?.qrUrl]);
-
-  useEffect(() => {
-    const lastDefault = lastSamplerDefaultNameRef.current;
-    setSamplerName((current) => (!current.trim() || current === lastDefault ? samplerDefaultName : current));
-    lastSamplerDefaultNameRef.current = samplerDefaultName;
-  }, [samplerDefaultName]);
-
-  useEffect(() => {
     if (localModels.length === 0 || localModels.some((model) => model.id === selectedModel)) {
       return;
     }
@@ -6992,223 +6068,6 @@ export function App() {
     }, 500);
     return () => window.clearInterval(timer);
   }, [generationStartedAt, loading]);
-
-  function renderBatchProjectWorkspace() {
-    const projectLocked = batchProjectLocked || Boolean(batchProjectAction);
-    const projectProgress = editingBatchProject ? batchProjectProgress(editingBatchProject) : null;
-    return (
-      <section className="batchWorkspacePanel" aria-label="批量任务工作区">
-        <header className="batchWorkspaceHeader">
-          <div className="batchWorkspaceIdentity">
-            <span className="batchWorkspaceEyebrow"><FileText size={15} strokeWidth={1.9} /> 批量任务</span>
-            <strong>{editingBatchProject?.title ?? "新建配音项目"}</strong>
-            <small>
-              {projectProgress
-                ? `${batchProjectStatusLabel(editingBatchProject?.status ?? "draft")} · ${projectProgress.completed}/${projectProgress.total} 完成${projectProgress.failed ? ` · ${projectProgress.failed} 失败` : ""}`
-                : "按片段串行生成，避免显存争抢。"}
-            </small>
-          </div>
-          <div className="batchWorkspaceHeaderActions">
-            <button type="button" className="pathPickButton" onClick={createBatchProjectWorkspace} disabled={Boolean(batchProjectAction)}>
-              <Plus size={15} strokeWidth={1.9} />
-              <span>新建项目</span>
-            </button>
-            <button type="button" className="pathPickButton" onClick={() => void openBatchOutputDirectory()}>
-              <FolderOpen size={15} strokeWidth={1.9} />
-              <span>打开输出</span>
-            </button>
-          </div>
-        </header>
-
-        <div className="batchWorkspaceLayout">
-          <section className="batchWorkspaceComposer">
-            <div className="batchWorkspaceSection batchProjectSetup">
-              <div className="batchWorkspaceSectionTitle">
-                <SlidersHorizontal size={16} strokeWidth={1.9} />
-                <span>项目设置</span>
-                <small>参数会随项目快照保存</small>
-              </div>
-              <div className="batchProjectConfigGrid">
-                <label className="settingsField">
-                  <span>项目名称</span>
-                  <input value={batchProjectTitle} disabled={projectLocked} onChange={(event) => setBatchProjectTitle(event.target.value)} />
-                </label>
-                <label className="settingsField">
-                  <span>生成模型</span>
-                  <select
-                    value={batchProjectModel}
-                    disabled={projectLocked}
-                    onChange={(event) => {
-                      const modelId = event.target.value;
-                      const compatibleVoice = customVoices.find((voice) =>
-                        voice.id === batchProjectVoiceId && (!voice.modelBinding || voice.modelBinding.modelId === modelId)
-                      ) ?? customVoices.find((voice) => !voice.modelBinding || voice.modelBinding.modelId === modelId);
-                      setBatchProjectModel(modelId);
-                      setBatchProjectVoiceId(compatibleVoice?.id ?? "");
-                    }}
-                  >
-                    {localModels.map((model) => <option key={model.id} value={model.id}>{model.display_name}</option>)}
-                  </select>
-                </label>
-              </div>
-
-              <label className="settingsField batchVoiceField">
-                <span>项目音色</span>
-                <select
-                  value={batchProjectVoiceInfo?.id ?? ""}
-                  disabled={projectLocked || batchProjectVoices.length === 0}
-                  onChange={(event) => setBatchProjectVoiceId(event.target.value)}
-                >
-                  {batchProjectVoices.map((voice) => <option key={voice.id} value={voice.id}>{voice.name}{voice.referenceText ? " · 已有提示词" : ""}</option>)}
-                </select>
-              </label>
-              <div className={batchProjectHasReference ? "batchProjectReference" : "batchProjectReference batchProjectReferenceWarning"}>
-                <span>参考音频</span>
-                <strong>{batchProjectVoiceInfo?.name ?? "未选择音色"}</strong>
-                <em>{batchProjectHasReference ? (batchProjectReferenceText ? "参考提示词会随项目保存" : "未填写参考提示词，建议先在音色库识别或补充") : "请选择带参考音频的音色后再生成"}</em>
-              </div>
-            </div>
-
-            <div className="batchWorkspaceSection batchSegmentsSection">
-              <div className="batchWorkspaceSectionTitle">
-                <FileText size={16} strokeWidth={1.9} />
-                <span>文本片段</span>
-                <small>分段生成，支持断点续传</small>
-              </div>
-              <div className="batchProjectImportRow">
-                <button type="button" className="pathPickButton" disabled={projectLocked} onClick={() => batchFileInputRef.current?.click()}>
-                  <Upload size={15} strokeWidth={1.9} />
-                  <span>导入 TXT / SRT</span>
-                </button>
-                <button type="button" className="pathPickButton" disabled={projectLocked} onClick={() => setBatchProjectSegments((segments) => [...segments, ""])}>
-                  <Plus size={15} strokeWidth={1.9} />
-                  <span>新增片段</span>
-                </button>
-                <input ref={batchFileInputRef} className="hiddenFile" type="file" accept=".txt,.srt,.vtt,text/plain" aria-label="选择批量文本文件" onChange={onImportBatchSource} />
-                <span>{batchProjectSegmentCount} 个有效片段</span>
-              </div>
-              {batchProjectSegments.length === 0 ? (
-                <div className="batchProjectEmpty">
-                  <FileText size={20} strokeWidth={1.8} />
-                  <strong>暂无片段</strong>
-                  <span>TXT 按行/段落分段，SRT/VTT 会自动去除时间轴。</span>
-                </div>
-              ) : (
-                <div className="batchSegmentList batchWorkspaceSegmentList">
-                  {batchProjectSegments.map((segment, index) => {
-                    const segmentState = editingBatchProject?.segments[index];
-                    return (
-                      <div key={`${editingBatchProjectId ?? "new"}-${index}`} className="batchSegmentItem">
-                        <span>{index + 1}</span>
-                        <textarea
-                          value={segment}
-                          rows={2}
-                          disabled={projectLocked}
-                          placeholder="输入本段文本"
-                          onChange={(event) => updateBatchSegment(index, event.target.value)}
-                        />
-                        {segmentState && <em className={`batchSegmentState ${segmentState.status}`}>{batchSegmentStatusLabel(segmentState.status)}</em>}
-                        <button type="button" className="pathPickButton batchSegmentRemove" disabled={projectLocked || batchProjectSegments.length === 1} onClick={() => removeBatchSegment(index)} title="移除片段">
-                          <Trash2 size={15} strokeWidth={1.9} />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </section>
-
-          <aside className="batchWorkspaceQueue" aria-label="批量项目队列">
-            <div className="batchWorkspaceSectionTitle">
-              <Library size={16} strokeWidth={1.9} />
-              <span>项目队列</span>
-              <button type="button" className="iconTextButton" title="刷新项目队列" onClick={() => void loadBatchProjects()}><RefreshCw size={15} strokeWidth={1.9} /></button>
-            </div>
-            {batchProjects.length === 0 ? (
-              <div className="batchProjectEmpty compact">
-                <Library size={19} strokeWidth={1.8} />
-                <strong>暂无批量项目</strong>
-              </div>
-            ) : (
-              <div className="batchProjectList batchWorkspaceProjectList">
-                {batchProjects.map((project) => {
-                  const progress = batchProjectProgress(project);
-                  return (
-                    <div key={project.id} className={project.id === editingBatchProjectId ? "batchProjectRow active" : "batchProjectRow"}>
-                      <button type="button" className="batchProjectSelect" onClick={() => editBatchProject(project)}>
-                        <div>
-                          <strong>{project.title}</strong>
-                          <span>{models.find((model) => model.id === project.model)?.display_name ?? project.model} · {progress.completed}/{progress.total} 完成{progress.failed ? ` · ${progress.failed} 失败` : ""}</span>
-                        </div>
-                        <em className={project.status}>{batchProjectStatusLabel(project.status)}</em>
-                      </button>
-                      <div className="batchProjectRowActions">
-                        {project.status === "failed" ? (
-                          <button type="button" className="pathPickButton" disabled={Boolean(batchProjectAction)} onClick={() => void onRunExistingBatchProject(project, true)}>
-                            {batchProjectAction === "retry" ? <Loader2 className="spin" size={15} /> : <RefreshCw size={15} strokeWidth={1.9} />}
-                            <span>重试</span>
-                          </button>
-                        ) : project.status === "cancelled" ? (
-                          <button type="button" className="pathPickButton" disabled={Boolean(batchProjectAction)} onClick={() => void onResumeBatchProject(project)}>
-                            {batchProjectAction === "resume" ? <Loader2 className="spin" size={15} /> : <Play size={15} strokeWidth={1.9} />}
-                            <span>继续</span>
-                          </button>
-                        ) : project.status === "cancelling" ? (
-                          <button type="button" className="pathPickButton runtimeStopButton" disabled><Loader2 className="spin" size={15} /><span>停止中</span></button>
-                        ) : project.status === "queued" || project.status === "running" ? (
-                          <button type="button" className="pathPickButton runtimeStopButton" disabled={Boolean(batchProjectAction)} onClick={() => void onCancelBatchProject(project)}>
-                            {batchProjectAction === "cancel" ? <Loader2 className="spin" size={15} /> : <Pause size={15} strokeWidth={1.9} />}
-                            <span>{project.status === "running" ? "安全停止" : "取消队列"}</span>
-                          </button>
-                        ) : (
-                          <button type="button" className="pathPickButton" disabled={Boolean(batchProjectAction)} onClick={() => void onRunExistingBatchProject(project)}>
-                            {batchProjectAction === "run" ? <Loader2 className="spin" size={15} /> : <Play size={15} strokeWidth={1.9} />}
-                            <span>运行</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </aside>
-        </div>
-
-        {(batchProjectError || batchProjectMessage) && (
-          <div role={batchProjectError ? "alert" : "status"} aria-live={batchProjectError ? "assertive" : "polite"} className={batchProjectError ? "settingsFeedback error" : "settingsFeedback"}>
-            {batchProjectError ? <AlertCircle size={16} strokeWidth={1.9} /> : <CheckCircle2 size={16} strokeWidth={1.9} />}
-            <span>{batchProjectError ?? batchProjectMessage}</span>
-          </div>
-        )}
-
-        <footer className="batchWorkspaceFooter">
-          {batchProjectCanStop && editingBatchProject && (
-            <button type="button" className="secondaryAction settingsAction runtimeStopButton" disabled={Boolean(batchProjectAction)} onClick={() => void onCancelBatchProject(editingBatchProject)}>
-              {batchProjectAction === "cancel" ? <Loader2 className="spin" size={16} /> : <Pause size={16} strokeWidth={1.9} />}
-              <span>{editingBatchProject.status === "running" ? "当前段后停止" : "取消队列"}</span>
-            </button>
-          )}
-          {batchProjectCanResume && editingBatchProject && (
-            <button type="button" className="secondaryAction settingsAction" disabled={Boolean(batchProjectAction)} onClick={() => void onResumeBatchProject(editingBatchProject)}>
-              {batchProjectAction === "resume" ? <Loader2 className="spin" size={16} /> : <Play size={16} strokeWidth={1.9} />}
-              <span>继续生成</span>
-            </button>
-          )}
-          <span className="batchWorkspaceFooterSpacer" />
-            <button type="button" className="secondaryAction settingsAction" disabled={projectLocked} onClick={() => void saveBatchProject(false)}>
-            {batchProjectAction === "save" ? <Loader2 className="spin" size={16} /> : <Save size={16} strokeWidth={1.9} />}
-            <span>保存草稿</span>
-          </button>
-            <button type="button" className="primaryAction settingsAction" disabled={projectLocked} onClick={() => void saveBatchProject(true)}>
-            {batchProjectAction === "run" ? <Loader2 className="spin" size={16} /> : <Play size={16} strokeWidth={1.9} />}
-            <span>保存并生成</span>
-          </button>
-        </footer>
-      </section>
-    );
-  }
 
   function renderAssetCenterWorkspace() {
     const selected = selectedTaskResult;
@@ -7500,11 +6359,18 @@ export function App() {
                     <button type="button" className="secondaryAction" disabled={taskCenterAction !== null} onClick={() => setTaskCenterOpen(true)}><BookOpen size={16} strokeWidth={1.9} /><span>前往任务中心</span></button>
                   </> : selectedIsAudio && selected.url && selected.exists ? <>
                     <button type="button" className="primaryAction" onClick={() => void onToggleAssetResultPlayback(selected)}>{assetCenterPlayingId === selected.id ? <Pause size={16} strokeWidth={1.9} /> : <Play size={16} strokeWidth={1.9} />}<span>{assetCenterPlayingId === selected.id ? "暂停试听" : "软件内试听"}</span></button>
+                    <button type="button" className="secondaryAction" onClick={() => openGlobalBgmMix({ title: selected.file_name, audioUrl: selected.url!, filePath: selected.file_path ?? undefined })}><Music size={15} strokeWidth={1.9} /><span>配乐混音</span></button>
+                    <button type="button" className="secondaryAction" onClick={() => handoffToWorkspace("enhancement", { fileName: selected.file_name, audioUrl: selected.url!, filePath: selected.file_path ?? undefined })}><Sparkles size={15} strokeWidth={1.9} /><span>送去增强</span></button>
+                    <button type="button" className="secondaryAction" onClick={() => handoffToWorkspace("separation", { fileName: selected.file_name, audioUrl: selected.url!, filePath: selected.file_path ?? undefined })}><Waves size={15} strokeWidth={1.9} /><span>送去分轨</span></button>
+                    <button type="button" className="secondaryAction" onClick={() => handoffToWorkspace("transcription", { fileName: selected.file_name, audioUrl: selected.url!, filePath: selected.file_path ?? undefined })}><FileText size={15} strokeWidth={1.9} /><span>送去转写</span></button>
+                    {selected.text && <button type="button" className="secondaryAction" onClick={() => handoffTextToWorkspace("creation", selected.text!)}><Wand2 size={15} strokeWidth={1.9} /><span>复用文案重合成</span></button>}
                     {selected.file_path && <button type="button" className="secondaryAction" disabled={taskCenterAction !== null} onClick={() => void onRevealTaskResult(selected)}><FolderOpen size={16} strokeWidth={1.9} /><span>所在目录</span></button>}
                     {selected.file_path && <button type="button" className="secondaryAction" disabled={taskCenterAction !== null} onClick={() => void onOpenTaskResult(selected)}><FolderOpen size={16} strokeWidth={1.9} /><span>外部程序打开</span></button>}
                   </> : <>
                     <button type="button" className="primaryAction" disabled={taskCenterAction !== null || !selected.exists || !Boolean(selected.file_path || selected.url || selected.bilibili_history_id)} onClick={() => void onOpenTaskResult(selected)}>{selected.bilibili_history_id ? <Film size={16} strokeWidth={1.9} /> : <Download size={16} strokeWidth={1.9} />}<span>{selected.bilibili_history_id ? "进入媒体采样" : selected.file_path ? "打开文件" : "导出文件"}</span></button>
                     {selected.text && !selectedIsVideo && <button type="button" className="secondaryAction" onClick={() => void onCopyTaskResultText(selected)}><Copy size={16} strokeWidth={1.9} /><span>复制文本</span></button>}
+                    {selected.text && !selectedIsVideo && <button type="button" className="secondaryAction" onClick={() => handoffTextToWorkspace("creation", selected.text!)}><Wand2 size={15} strokeWidth={1.9} /><span>送到本地 TTS</span></button>}
+                    {selected.text && !selectedIsVideo && <button type="button" className="secondaryAction" onClick={() => handoffTextToWorkspace("batch", selected.text!)}><Layers size={15} strokeWidth={1.9} /><span>送到批量配音</span></button>}
                     {selected.file_path && <button type="button" className="secondaryAction" disabled={taskCenterAction !== null || !selected.exists} onClick={() => void onRevealTaskResult(selected)}><FolderOpen size={16} strokeWidth={1.9} /><span>所在目录</span></button>}
                   </>}
                   {selected.asset && <button type="button" className="secondaryAction" disabled={taskCenterAction !== null} onClick={() => onAddAudioAssetToVoiceLibrary(selected.asset!)}><Save size={16} strokeWidth={1.9} /><span>加入音色库</span></button>}
@@ -7771,125 +6637,69 @@ export function App() {
           <section className="softPanel voicePanel leftRailVoicePane">
             <div className="panelTitle voicePanelTitle">
               <span className="panelTitleGroup">
-                {isDoubao ? <Cloud size={16} strokeWidth={1.9} /> : <Library size={16} strokeWidth={1.9} />}
-                <span>
-                  {isDoubao ? "豆包预设音色" : "音色库"}
-                </span>
-                {!isDoubao && <small className="voiceCountBadge">{visibleManagedVoices.length}</small>}
+                <Library size={16} strokeWidth={1.9} />
+                <span>音色库</span>
+                <small className="voiceCountBadge">{visibleManagedVoices.length}</small>
               </span>
               <div className="voicePanelActions">
-                {isDoubao ? (
-                  <button type="button" className="voiceImportButton cloudManageButton" onClick={() => selectWorkspace("doubao")}>
-                    <LogIn size={14} strokeWidth={1.9} />
-                    <span>账号管理</span>
+                <div className="voiceImportMenu">
+                  <button
+                    type="button"
+                    className="voiceImportButton"
+                    aria-expanded={voiceImportMenuOpen}
+                    aria-haspopup="menu"
+                    onClick={() => setVoiceImportMenuOpen((open) => !open)}
+                    title="导入本地音频或前往媒体采样"
+                  >
+                    {voiceImporting ? <Loader2 className="spin" size={14} /> : <Upload size={14} strokeWidth={1.9} />}
+                    <span>导入</span>
+                    <ChevronDown size={13} strokeWidth={2} />
                   </button>
-                ) : (
-                  <>
-                    <div className="voiceImportMenu">
+                  {voiceImportMenuOpen && (
+                    <div className="voiceImportDropdown" role="menu">
                       <button
                         type="button"
-                        className="voiceImportButton"
-                        aria-expanded={voiceImportMenuOpen}
-                        aria-haspopup="menu"
-                        onClick={() => setVoiceImportMenuOpen((open) => !open)}
-                        title="导入本地音频或从 B 站取样"
+                        role="menuitem"
+                        disabled={voiceImporting || modelWarmupBusy}
+                        onClick={() => {
+                          setVoiceImportMenuOpen(false);
+                          void onImportVoice();
+                        }}
                       >
-                        {voiceImporting ? <Loader2 className="spin" size={14} /> : <Upload size={14} strokeWidth={1.9} />}
-                        <span>导入</span>
-                        <ChevronDown size={13} strokeWidth={2} />
+                        <Upload size={14} strokeWidth={1.9} />
+                        <span>本地音频</span>
                       </button>
-                      {voiceImportMenuOpen && (
-                        <div className="voiceImportDropdown" role="menu">
-                          <button
-                            type="button"
-                            role="menuitem"
-                            disabled={voiceImporting || modelWarmupBusy}
-                            onClick={() => {
-                              setVoiceImportMenuOpen(false);
-                              void onImportVoice();
-                            }}
-                          >
-                            <Upload size={14} strokeWidth={1.9} />
-                            <span>本地音频</span>
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setVoiceImportMenuOpen(false);
-                              openSampler();
-                            }}
-                          >
-                            <Download size={14} strokeWidth={1.9} />
-                            <span>B 站取样</span>
-                          </button>
-                        </div>
-                      )}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setVoiceImportMenuOpen(false);
+                          setSamplerInitialHistoryId(null);
+                          selectWorkspace("sampler");
+                        }}
+                      >
+                        <Download size={14} strokeWidth={1.9} />
+                        <span>B 站 / 媒体采样</span>
+                      </button>
                     </div>
-                    <button type="button" className="voiceImportButton voiceManageButton" onClick={() => {
-                      setVoiceImportMenuOpen(false);
-                      openVoiceManager();
-                    }}>
-                      <Settings size={14} strokeWidth={1.9} />
-                      <span>管理</span>
-                    </button>
-                  </>
-                )}
+                  )}
+                </div>
+                <button type="button" className="voiceImportButton voiceManageButton" onClick={() => {
+                  setVoiceImportMenuOpen(false);
+                  openVoiceManager();
+                }}>
+                  <Settings size={14} strokeWidth={1.9} />
+                  <span>管理</span>
+                </button>
               </div>
             </div>
-            {!isDoubao && !needsReferenceAudio && (
+            {!needsReferenceAudio && (
               <div className="leftModeBanner">
                 <Sparkles size={14} strokeWidth={2} />
                 <span>当前为「{cloneMode}」，点击角色可切换克隆</span>
               </div>
             )}
-            {isDoubao ? (
-              <>
-                <div className="doubaoVoiceToolbar">
-                  <label>
-                    <Search size={14} strokeWidth={1.9} />
-                    <input
-                      value={doubaoVoiceSearch}
-                      onChange={(event) => setDoubaoVoiceSearch(event.target.value)}
-                      placeholder="搜索音色、性别或标签"
-                      aria-label="搜索豆包预设音色"
-                    />
-                  </label>
-                  <span className={doubaoUsable ? "doubaoCloudStatus ready" : "doubaoCloudStatus warning"}>
-                    {doubaoUsable ? `${doubaoStatus?.cookies.valid ?? 0} 个账号可用` : "需要登录"}
-                  </span>
-                </div>
-                {visibleDoubaoVoices.length > 0 ? (
-                  <div className="doubaoVoiceGrid" aria-label="豆包预设音色">
-                    {visibleDoubaoVoices.map((voice) => (
-                      <button
-                        key={voice.id}
-                        type="button"
-                        className={voice.style_id === selectedDoubaoVoice?.style_id ? "doubaoVoiceCard active" : "doubaoVoiceCard"}
-                        aria-pressed={voice.style_id === selectedDoubaoVoice?.style_id}
-                        onClick={() => setSelectedDoubaoVoiceId(voice.style_id)}
-                        title={`${voice.name} · ${[voice.gender, voice.age, ...voice.tags].filter(Boolean).join(" · ")}`}
-                      >
-                        <span className="voiceAvatar doubaoVoiceAvatar" style={{ "--avatar-bg": voiceColorFromId(voice.id) } as CSSProperties} aria-hidden="true">
-                          {voice.name.slice(0, 1)}
-                        </span>
-                        <span className="doubaoVoiceCopy">
-                          <strong>{voice.name}</strong>
-                          <small>{[voice.gender, voice.age, voice.tags[0]].filter(Boolean).join(" · ") || voice.language}</small>
-                        </span>
-                        {voice.style_id === selectedDoubaoVoice?.style_id && <CheckCircle2 size={15} strokeWidth={2} />}
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="voiceEmptyState compactDoubaoEmpty">
-                    {doubaoStateError ? <AlertCircle size={20} strokeWidth={1.9} /> : <Search size={20} strokeWidth={1.9} />}
-                    <strong>{doubaoStateError ? "豆包服务状态读取失败" : "没有匹配的预设音色"}</strong>
-                    <span>{doubaoStateError ?? "换一个关键词，或清空搜索条件。"}</span>
-                  </div>
-                )}
-              </>
-            ) : showVoiceLibrary && availableVoices.length > 0 ? (
+            {showVoiceLibrary && availableVoices.length > 0 ? (
               <div className="voiceGrid vinylVoiceShelf">
                 {availableVoices.map((voice) => (
                   <button
@@ -7991,7 +6801,7 @@ export function App() {
                 accentTheme={accentTheme}
                 loading={loading}
                 isPlaying={isPlaying}
-                isDoubao={isDoubao}
+                isDoubao={false}
                 modelId={selectedModel}
                 modelDisplayName={selectedModelInfo?.display_name ?? selectedModel}
                 nativeSampleRate={selectedModelInfo?.native_sample_rate}
@@ -8000,8 +6810,8 @@ export function App() {
                 cloneMode={cloneMode}
                 supportedCloneModes={supportedCloneModes}
                 onSelectCloneMode={selectCloneMode}
-                selectedVoice={!isDoubao && needsReferenceAudio && hasSelectedVoice ? selectedVoiceInfo : undefined}
-                quickVoices={!isDoubao ? availableVoices : []}
+                selectedVoice={needsReferenceAudio && hasSelectedVoice ? selectedVoiceInfo : undefined}
+                quickVoices={availableVoices}
                 onSelectVoice={selectVoiceForClone}
                 voiceAvatars={voiceAvatars}
                 currentVoiceName={currentVoiceName}
@@ -8044,11 +6854,11 @@ export function App() {
                       ? (breezeCfgEnabled ? `CFG ${breezeCfg.toFixed(1)}` : "CFG 1.0")
                       : showIndexSampling
                         ? `温度 ${indexTemperature.toFixed(1)}`
-                        : isDoubao || showSpeedControl
+                        : showSpeedControl
                           ? `语速 ${speed.toFixed(2)}`
                           : undefined
                 }
-                hasParameterControls={hasParameterControls || isDoubao}
+                hasParameterControls={hasParameterControls}
                 paramsPopoverContent={(
                   <>
                     {showCfgSteps && (
@@ -8115,31 +6925,11 @@ export function App() {
                       </div>
                     )}
                     {showSpeedControl && (
-                      <label className={isDoubao ? "sliderField parameterHint" : "sliderField"} data-tooltip={isDoubao ? "豆包语速倍率，推荐 1.00；低于 1 更慢，高于 1 更快。" : undefined}>
-                        <span className={isDoubao ? "parameterName" : undefined}>语速 {isDoubao && <Info size={14} strokeWidth={2} aria-hidden="true" />}</span>
-                        <input type="range" min={isDoubao ? "0.5" : "0.75"} max={isDoubao ? "2" : "1.5"} step="0.05" value={speed} onChange={(event) => setSpeed(Number(event.target.value))} />
+                      <label className="sliderField">
+                        <span>语速</span>
+                        <input type="range" min="0.75" max="1.5" step="0.05" value={speed} onChange={(event) => setSpeed(Number(event.target.value))} />
                         <strong>{speed.toFixed(2)}</strong>
                       </label>
-                    )}
-                    {isDoubao && (
-                      <>
-                        <label className="sliderField parameterHint" data-tooltip="调整豆包音高，范围 -12 到 12；推荐 0，数值过大可能显得不自然。">
-                          <span className="parameterName">音调 <Info size={14} strokeWidth={2} aria-hidden="true" /></span>
-                          <input type="range" min="-12" max="12" step="1" value={doubaoPitch} onChange={(event) => setDoubaoPitch(Number(event.target.value))} />
-                          <strong>{doubaoPitch > 0 ? `+${doubaoPitch}` : doubaoPitch}</strong>
-                        </label>
-                        <div className="doubaoFormatRow">
-                          <span>格式</span>
-                          <div className="doubaoFormatToggle" role="group" aria-label="豆包输出格式">
-                            {(["mp3", "wav"] as const).map((format) => (
-                              <button type="button" key={format} className={doubaoFormat === format ? "active" : ""} aria-pressed={doubaoFormat === format} onClick={() => setDoubaoFormat(format)}>
-                                {format.toUpperCase()}
-                              </button>
-                            ))}
-                          </div>
-                          <small>{doubaoFormat === "mp3" ? "体积小" : "无损 PCM"}</small>
-                        </div>
-                      </>
                     )}
                     {(showNormalizeToggle || showDenoiseToggle) && (
                       <div className="toggleRow">
@@ -8220,6 +7010,16 @@ export function App() {
                   {scriptRewriteBusy ? <Loader2 className="spin" size={16} /> : <Sparkles size={16} strokeWidth={1.9} />}
                   <span>{scriptRewriteBusy ? "改写中" : <>AI 改写<em className="dockLabelTail">配音稿</em></>}</span>
                 </button>
+                <button
+                  className="dockButton"
+                  type="button"
+                  title="将当前长文拆分为批量配音项目"
+                  disabled={loading || !input.trim()}
+                  onClick={() => openBatchWorkspace({ pasteText: input })}
+                >
+                  <Layers size={15} strokeWidth={1.9} />
+                  <span>拆为<em className="dockLabelTail">批量</em></span>
+                </button>
                 {showVocalEventTags && (
                   <div className="editorVocalAnchor" ref={vocalMenuRef}>
                     <button
@@ -8284,8 +7084,8 @@ export function App() {
                   }}
                 >
                   <button className={loading ? "primaryAction editorGenerateButton isLoading" : "primaryAction editorGenerateButton"} type="button" disabled={!canGenerate} onClick={onGenerate}>
-                    {loading || (modelWarmupBusy && !isDoubao) ? <Loader2 className="spin" size={17} /> : <Wand2 size={17} strokeWidth={1.9} />}
-                    <span>{loading ? "生成中" : modelWarmupBusy && !isDoubao ? "预热中…" : "开始生成"}</span>
+                    {loading || modelWarmupBusy ? <Loader2 className="spin" size={17} /> : <Wand2 size={17} strokeWidth={1.9} />}
+                    <span>{loading ? "生成中" : modelWarmupBusy ? "预热中…" : "开始生成"}</span>
                   </button>
                   <button
                     type="button"
@@ -8423,7 +7223,10 @@ export function App() {
                 type="button"
                 className={activeBgmTrack && bgmMixSettings.enabled ? "playerBgmButton active" : "playerBgmButton"}
                 title={activeBgmTrack ? `配乐试听台：${activeBgmTrack.name}（${bgmMixSettings.enabled ? "同步配乐已开" : "同步配乐已关"}）` : "导入背景音乐（BGM），试听音色加配乐效果"}
-                onClick={openBgmAuditionModal}
+                onClick={() => {
+                  setGlobalBgmTarget(null);
+                  openBgmAuditionModal();
+                }}
               >
                 <Music size={15} strokeWidth={1.9} />
                 <span>配乐</span>
@@ -8498,10 +7301,14 @@ export function App() {
                 <DoubaoWorkspace
                   key={`doubao-${doubaoInitialTab}`}
                   initialTab={doubaoInitialTab}
+                  initialTextHandoff={doubaoTextHandoff}
                   onOpenLlmSettings={() => {
                     openSettings();
                     navigateSettingsSection("common", "#settings-global-llm");
                   }}
+                  onSendToBatch={(text) => handoffTextToWorkspace("batch", text)}
+                  onOpenBgmMix={(target) => openGlobalBgmMix(target)}
+                  onSaveToVoiceLibrary={(filePath, suggestedName) => openVoiceSaveForFile(filePath, suggestedName, "cloud_generated")}
                   onClose={() => {
                     setDoubaoInitialTab("synthesis");
                     selectWorkspace("creation");
@@ -8517,6 +7324,7 @@ export function App() {
                     doubaoVoices={doubaoVoices}
                     doubaoUsableCookies={doubaoStatus?.cookies.valid ?? 0}
                     projects={batchProjects}
+                    savedBgmClips={savedBgmClips}
                     globalLlmSettings={globalLlmSettings}
                     preferredModelId={batchLaunchState.modelId}
                     preferredVoiceId={batchLaunchState.voiceId}
@@ -8534,6 +7342,8 @@ export function App() {
                       navigateSettingsSection("common", "#settings-global-llm");
                     }}
                     onOpenOutputDirectory={() => void openBatchOutputDirectory()}
+                    onOpenBgmMix={(target) => openGlobalBgmMix(target)}
+                    onOpenAssetCenter={() => openAudioLibrary()}
                     requestConfirmation={requestConfirmation}
                   />
                 </div>
@@ -8661,20 +7471,33 @@ export function App() {
                 <TranscriptionWorkspace
                   onClose={() => selectWorkspace("creation")}
                   onOpenToolSettings={() => openSettings("tools")}
+                  initialHandoff={transcriptionHandoff}
+                  onSendTextToLocalTts={(text) => handoffTextToWorkspace("creation", text)}
+                  onSendTextToCloudTts={(text) => handoffTextToWorkspace("doubao", text)}
+                  onSendTextToBatch={(text) => handoffTextToWorkspace("batch", text)}
                 />
               ) : activeWorkspace === "sampler" ? (
                 <MediaSamplerWorkspace
                   onClose={() => selectWorkspace("creation")}
                   onOpenToolSettings={() => openSettings("tools")}
+                  initialHistoryId={samplerInitialHistoryId}
                   existingVoices={visibleManagedVoices
                     .filter((voice) => !voice.modelBinding)
                     .map((voice) => ({ id: voice.id, name: voice.name, referenceCount: voice.references.length }))}
                   onCreateVoiceFromSample={onMediaSamplerCreateVoice}
+                  onSaveSelectionToBgmLibrary={onMediaSamplerSaveToBgm}
+                  onSendToSeparation={(payload) => handoffToWorkspace("separation", payload)}
+                  onSendToEnhancement={(payload) => handoffToWorkspace("enhancement", payload)}
+                  onSendToTranscription={(payload) => handoffToWorkspace("transcription", payload)}
                 />
               ) : activeWorkspace === "enhancement" ? (
                 <EnhancementWorkspace
                   onClose={() => selectWorkspace("creation")}
                   onOpenToolSettings={() => openSettings("tools")}
+                  initialHandoff={enhancementHandoff}
+                  onSaveToVoiceLibrary={(filePath, suggestedName) => openVoiceSaveForFile(filePath, suggestedName, "audio_enhancement")}
+                  onSendToTranscription={(payload) => handoffToWorkspace("transcription", payload)}
+                  onSendToSeparation={(payload) => handoffToWorkspace("separation", payload)}
                 />
               ) : activeWorkspace === "assets" ? (
                 renderAssetCenterWorkspace()
@@ -8682,6 +7505,14 @@ export function App() {
                 <SeparationWorkspace
                   onClose={() => selectWorkspace("creation")}
                   onOpenToolSettings={() => openSettings("tools")}
+                  initialHandoff={separationHandoff}
+                  onSaveToVoiceLibrary={(filePath, suggestedName) => openVoiceSaveForFile(filePath, suggestedName, "audio_separation")}
+                  onSendToSampler={(filePath) => void openReferenceAudioEditor(filePath, { kind: "create" })}
+                  onSaveToBgmLibrary={(audioUrl, suggestedName) => saveAudioUrlToBgmLibrary(audioUrl, suggestedName)}
+                  onAuditionInstrumentalAsBgm={(audioUrl, suggestedName, filePath) => auditionInstrumentalAsBgm(audioUrl, suggestedName, filePath)}
+                  onOpenBgmMix={(target) => openGlobalBgmMix(target)}
+                  onSendToEnhancement={(payload) => handoffToWorkspace("enhancement", payload)}
+                  onSendToTranscription={(payload) => handoffToWorkspace("transcription", payload)}
                 />
               )}
               </ErrorBoundary>
@@ -9673,155 +8504,6 @@ export function App() {
         </div>
       )}
 
-      {audioLibraryOpen && (
-        <div className="settingsOverlay" role="dialog" aria-modal="true" aria-label="音频资产库">
-          <section className="settingsDialog audioLibraryDialog">
-            <header className="settingsHeader">
-              <div>
-                <strong>音频资产库</strong>
-                <span>受监控输出目录</span>
-              </div>
-              <button type="button" className="modalClose" title="关闭" aria-label="关闭音频资产库" onClick={() => setAudioLibraryOpen(false)}>
-                <X size={18} strokeWidth={2} />
-              </button>
-            </header>
-
-            <div className="settingsBody audioLibraryBody">
-              <div className="audioLibraryControls">
-                <label className="audioLibraryField audioLibrarySearchField">
-                  <span>搜索音频</span>
-                    <input
-                      aria-label="搜索音频资产"
-                      value={audioLibrarySearch}
-                    placeholder="文件名、模型、文本或项目名称"
-                    onChange={(event) => setAudioLibrarySearch(event.target.value)}
-                  />
-                </label>
-                <label className="audioLibraryField">
-                  <span>来源</span>
-                    <select aria-label="按来源筛选音频资产" value={audioLibrarySource} onChange={(event) => setAudioLibrarySource(event.target.value)}>
-                    <option value="all">全部来源</option>
-                    <option value="local">本地语音合成</option>
-                    <option value="cloud">云端语音合成</option>
-                    <option value="monitored">监控目录文件</option>
-                  </select>
-                </label>
-                <button type="button" className="pathPickButton audioLibraryRefresh" disabled={audioLibraryLoading || audioLibraryAction !== null} onClick={() => void loadAudioAssets()}>
-                  {audioLibraryLoading ? <Loader2 className="spin" size={15} /> : <RefreshCw size={15} strokeWidth={1.9} />}
-                  <span>刷新</span>
-                </button>
-              </div>
-
-              <div className="audioLibraryCount">
-                <span>显示 {visibleAudioAssets.length} / {audioAssets.length} 个音频资产</span>
-                <span>每 5 秒同步受监控目录；删除会移除实体文件</span>
-              </div>
-
-              {audioLibraryLoading && audioAssets.length === 0 ? (
-                <div className="audioLibrarySkeleton" aria-label="正在读取音频资产">
-                  <span />
-                  <span />
-                  <span />
-                </div>
-              ) : visibleAudioAssets.length === 0 ? (
-                <div className="audioLibraryEmpty">
-                  <Library size={22} strokeWidth={1.7} />
-                  <strong>{audioAssets.length === 0 ? "暂无音频" : "无匹配音频"}</strong>
-                  {audioAssets.length > 0 && <span>可调整搜索词或来源筛选</span>}
-                </div>
-              ) : (
-                <div className="audioLibraryLayout">
-                  <div className="audioAssetList" aria-label="音频资产列表">
-                    {visibleAudioAssets.map((asset) => (
-                      <button
-                        key={asset.file_path}
-                        type="button"
-                        className={asset.file_path === selectedAudioAsset?.file_path ? "audioAssetRow active" : "audioAssetRow"}
-                        aria-pressed={asset.file_path === selectedAudioAsset?.file_path}
-                        onClick={() => setSelectedAudioAssetPath(asset.file_path)}
-                      >
-                        <div>
-                          <strong>{asset.file_name}</strong>
-                          <span>{modelIdentifierLabel(asset.model)} · {formatAssetSize(asset.file_size_bytes)} · {formatHistoryTime(asset.modified_at)}</span>
-                        </div>
-                        <em className={`origin-${asset.origin}`}>{audioAssetOriginLabel(asset.origin)}</em>
-                      </button>
-                    ))}
-                  </div>
-
-                  {selectedAudioAsset && (
-                    <aside className="audioAssetPreview">
-                      <div className="audioAssetPreviewHeader">
-                        <div>
-                          <strong>{selectedAudioAsset.file_name}</strong>
-                          <span>{audioAssetOriginLabel(selectedAudioAsset.origin)} · {audioAssetSourceLabel(selectedAudioAsset.source)}</span>
-                        </div>
-                        <span>{selectedAudioAsset.duration_seconds ? formatDuration(selectedAudioAsset.duration_seconds) : formatAssetSize(selectedAudioAsset.file_size_bytes)}</span>
-                      </div>
-                      <div className="audioAssetPlayer" aria-label="软件内试听">
-                        <button className="audioAssetPlayButton" type="button" title={audioAssetPlaying ? "暂停试听" : "软件内试听"} onClick={() => void onToggleAudioAssetPlayback()}>
-                          {audioAssetPlaying ? <Pause size={17} fill="currentColor" strokeWidth={1.9} /> : <Play size={17} fill="currentColor" strokeWidth={1.9} />}
-                          <span>{audioAssetPlaying ? "暂停" : "试听"}</span>
-                        </button>
-                        <audio
-                          ref={audioAssetRef}
-                          controls
-                          preload="metadata"
-                          src={toAudioUrl(selectedAudioAsset.audio_url)}
-                          onPlay={() => setAudioAssetPlaying(true)}
-                          onPause={() => setAudioAssetPlaying(false)}
-                          onEnded={() => setAudioAssetPlaying(false)}
-                          onError={() => setAudioLibraryError("该音频无法在软件内播放，可能文件已被移动或损坏。")}
-                        />
-                      </div>
-                      <div className="audioAssetMeta">
-                        <span>模型</span><strong>{modelIdentifierLabel(selectedAudioAsset.model)}</strong>
-                        <span>生成时间</span><strong>{formatHistoryTime(selectedAudioAsset.modified_at)}</strong>
-                        <span>产出来源</span><strong>{audioAssetOriginLabel(selectedAudioAsset.origin)}</strong>
-                        <span>任务类型</span><strong>{selectedAudioAsset.project_title ?? audioAssetSourceLabel(selectedAudioAsset.source)}</strong>
-                      </div>
-                      <p className="audioAssetText">{selectedAudioAsset.text || "该文件不带任务文本记录。"}</p>
-                      <div className="audioAssetActions">
-                        <button type="button" className="pathPickButton" disabled={audioLibraryAction !== null} onClick={() => void onOpenAudioAsset(selectedAudioAsset)}>
-                          {audioLibraryAction === `open-${selectedAudioAsset.file_path}` ? <Loader2 className="spin" size={15} /> : <FolderOpen size={15} strokeWidth={1.9} />}
-                          <span>打开音频</span>
-                        </button>
-                        <button type="button" className="pathPickButton" disabled={audioLibraryAction !== null} onClick={() => void onRevealAudioAsset(selectedAudioAsset)}>
-                          {audioLibraryAction === `reveal-${selectedAudioAsset.file_path}` ? <Loader2 className="spin" size={15} /> : <FolderOpen size={15} strokeWidth={1.9} />}
-                          <span>所在目录</span>
-                        </button>
-                        <button type="button" className="pathPickButton" disabled={audioLibraryAction !== null} onClick={() => void onAddAudioAssetToVoiceLibrary(selectedAudioAsset)}>
-                          {audioLibraryAction === `voice-${selectedAudioAsset.file_path}` ? <Loader2 className="spin" size={15} /> : <Save size={15} strokeWidth={1.9} />}
-                          <span>加入音色库</span>
-                        </button>
-                        <button type="button" className="pathPickButton audioAssetDeleteButton" disabled={audioLibraryAction !== null} onClick={() => void onDeleteAudioAsset(selectedAudioAsset)}>
-                          {audioLibraryAction === `delete-${selectedAudioAsset.file_path}` ? <Loader2 className="spin" size={15} /> : <Trash2 size={15} strokeWidth={1.9} />}
-                          <span>删除文件</span>
-                        </button>
-                      </div>
-                    </aside>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {(audioLibraryError || audioLibraryMessage) && (
-              <div role={audioLibraryError ? "alert" : "status"} aria-live={audioLibraryError ? "assertive" : "polite"} className={audioLibraryError ? "settingsFeedback error" : "settingsFeedback"}>
-                {audioLibraryError ? <AlertCircle size={16} strokeWidth={1.9} /> : <CheckCircle2 size={16} strokeWidth={1.9} />}
-                <span>{audioLibraryError ?? audioLibraryMessage}</span>
-              </div>
-            )}
-
-            <footer className="settingsFooter">
-              <button type="button" className="secondaryAction settingsAction" onClick={() => setAudioLibraryOpen(false)}>
-                <X size={16} strokeWidth={1.9} />
-                <span>关闭</span>
-              </button>
-            </footer>
-          </section>
-        </div>
-      )}
-
       {taskCenterOpen && (
         <div className="taskQueueOverlay" role="dialog" aria-modal="true" aria-label="任务队列" onMouseDown={(event) => {
           if (event.target === event.currentTarget) {
@@ -10011,335 +8693,6 @@ export function App() {
         </div>
       )}
 
-      {samplerOpen && (
-        <div className="settingsOverlay" role="dialog" aria-modal="true" aria-label="B 站取样">
-          <section className="settingsDialog samplerDialog">
-            <header className="settingsHeader">
-              <div>
-                <strong>B 站取样</strong>
-                <span>{samplerBridgeAvailable ? samplerStageLabel(samplerState.taskStage) : "桌面桥接未接入"}</span>
-              </div>
-              <button
-                type="button"
-                className="modalClose"
-                title={samplerExtracting ? "取消取样" : "关闭"}
-                aria-label={samplerExtracting ? "取消取样" : "关闭"}
-                disabled={samplerBusy && !samplerExtracting}
-                onClick={() => void onSamplerCancel()}
-              >
-                <X size={18} strokeWidth={2} />
-              </button>
-            </header>
-
-            <div className="settingsBody samplerBody">
-              <div className="settingsGroup">
-                <div className="settingsGroupTitle">
-                  <LogIn size={16} strokeWidth={1.9} />
-                  <span>B 站登录</span>
-                </div>
-                <div className="samplerLoginRow">
-                  <div className="samplerAccount">
-                    <span className="samplerAccountAvatar">
-                      {samplerState.loginSession.avatarUrl ? (
-                        <img src={samplerState.loginSession.avatarUrl} alt="" referrerPolicy="no-referrer" />
-                      ) : (
-                        <LogIn size={17} strokeWidth={1.9} />
-                      )}
-                    </span>
-                    <div>
-                      <strong>{samplerState.loginSession.isLoggedIn ? samplerState.loginSession.nickname ?? "已登录" : "未登录"}</strong>
-                      <span>
-                        {samplerState.loginSession.expiresAt
-                          ? `有效期：${new Date(samplerState.loginSession.expiresAt).toLocaleString()}`
-                          : "公开视频可直接解析，受限内容请先登录"}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="samplerLoginActions">
-                    {samplerState.loginSession.isLoggedIn ? (
-                      <button type="button" className="pathPickButton" disabled={samplerBusy} onClick={() => void onSamplerLogout()}>
-                        {samplerPendingAction === "logout" ? <Loader2 className="spin" size={15} /> : <LogOut size={15} strokeWidth={1.9} />}
-                        <span>退出</span>
-                      </button>
-                    ) : (
-                      <button type="button" className="pathPickButton" disabled={samplerBusy} onClick={() => void onSamplerStartLogin()}>
-                        {samplerPendingAction === "login" ? <Loader2 className="spin" size={15} /> : samplerQrPayload ? <RefreshCw size={15} strokeWidth={1.9} /> : <LogIn size={15} strokeWidth={1.9} />}
-                        <span>{samplerQrPayload ? "刷新二维码" : "扫码登录"}</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-                {samplerQrPayload && !samplerState.loginSession.isLoggedIn && (
-                  <div className="samplerQrPanel">
-                    <div className="samplerQrBox">
-                      {samplerQrCodeUrl ? <img src={samplerQrCodeUrl} alt="B 站登录二维码" /> : <Loader2 className="spin" size={20} />}
-                    </div>
-                    <span>扫码并在手机确认，软件会自动完成登录。</span>
-                  </div>
-                )}
-              </div>
-
-              <div className="settingsGroup">
-                <div className="settingsGroupTitle">
-                  <Link2 size={16} strokeWidth={1.9} />
-                  <span>视频链接</span>
-                </div>
-                <div className="samplerLinkRow">
-                  <input
-                    value={samplerLink}
-                    placeholder="https://www.bilibili.com/video/BV..."
-                    onChange={(event) => setSamplerLink(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        void onSamplerParseLink();
-                      }
-                    }}
-                  />
-                  <button type="button" className="pathPickButton" disabled={samplerBusy || !samplerLink.trim()} onClick={() => void onSamplerParseLink()}>
-                    {samplerPendingAction === "parse" || samplerState.taskStage === "parsing" ? <Loader2 className="spin" size={15} /> : <Link2 size={15} strokeWidth={1.9} />}
-                    <span>解析</span>
-                  </button>
-                </div>
-              </div>
-
-              {samplerState.parsedLink && (
-                <div className="settingsGroup samplerPreview">
-                  <div className="samplerPreviewHeader">
-                    {samplerState.parsedLink.coverUrl ? (
-                      <img className="samplerCover" src={samplerState.parsedLink.coverUrl} alt="" referrerPolicy="no-referrer" />
-                    ) : (
-                      <div className="samplerCover samplerCoverPlaceholder">
-                        <Link2 size={22} strokeWidth={1.8} />
-                      </div>
-                    )}
-                    <div className="samplerMeta">
-                      <strong>{samplerState.parsedLink.title ?? "B 站视频"}</strong>
-                      <span>{samplerKindLabel(samplerState.parsedLink.kind)} · {formatSamplerItemMeta(samplerSelectedItem)}</span>
-                      <span>{samplerSelectedItem?.title ?? "请选择条目"}</span>
-                    </div>
-                  </div>
-
-                  <label className="settingsField samplerField">
-                    <span>条目</span>
-                    <select
-                      value={samplerState.selection.itemId ?? samplerState.parsedLink.selectedItemId}
-                      disabled={samplerBusy}
-                      onChange={(event) => void onSamplerSelectItem(event.target.value)}
-                    >
-                      {samplerState.parsedLink.items.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {formatSamplerItemMeta(item)} · {item.title}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  {samplerMediaOptions?.selectedVideo && samplerMediaOptions.qnOptions.length > 0 && (
-                    <label className="settingsField samplerField">
-                      <span>视频清晰度</span>
-                      <select
-                        value={samplerMediaOptions.selectedVideo.qn}
-                        disabled={samplerBusy}
-                        onChange={(event) => void onSamplerSelectVideoQuality(Number(event.target.value))}
-                      >
-                        {samplerMediaOptions.qnOptions.map((option) => (
-                          <option key={option.qn} value={option.qn}>
-                            {option.label}{option.selected ? "（当前）" : ""}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-
-                  {samplerState.audioOptionSummary && (
-                    <div className={samplerState.audioOptionSummary.hasAudio ? "samplerAudioStatus ready" : "samplerAudioStatus warning"}>
-                      {samplerState.audioOptionSummary.hasAudio ? <CheckCircle2 size={16} strokeWidth={1.9} /> : <AlertCircle size={16} strokeWidth={1.9} />}
-                      <span>{samplerState.audioOptionSummary.hasAudio ? "音频流可用" : samplerState.audioOptionSummary.disabledReason ?? "没有可用音频流"}</span>
-                    </div>
-                  )}
-
-                  {samplerState.audioOptionSummary && (
-                    <div className={samplerState.audioOptionSummary.hasVideo ? "samplerAudioStatus ready" : "samplerAudioStatus warning"}>
-                      {samplerState.audioOptionSummary.hasVideo ? <CheckCircle2 size={16} strokeWidth={1.9} /> : <AlertCircle size={16} strokeWidth={1.9} />}
-                      <span>
-                        {samplerState.audioOptionSummary.hasVideo
-                          ? `视频流可用：${samplerMediaOptions?.selectedVideo ? formatSamplerVideoQuality(samplerMediaOptions.selectedVideo) : "可下载 MP4"}${samplerMediaOptions?.selectedVideo?.fellBack ? "（已按可用清晰度回退）" : ""}`
-                          : samplerState.audioOptionSummary.videoDisabledReason ?? "没有可用视频流"}
-                      </span>
-                    </div>
-                  )}
-
-                  {samplerExtracting && (
-                    <section className={`samplerDownloadProgress${samplerState.downloadProgress?.percent === null ? " indeterminate" : ""}`} aria-live="polite">
-                      <div className="samplerDownloadProgressHeading">
-                        <span>
-                          <strong>{samplerStageLabel(samplerState.taskStage)}</strong>
-                          <small>{samplerState.downloadProgress?.totalBytes ? `${formatSamplerTransferBytes(samplerState.downloadProgress.receivedBytes)} / ${formatSamplerTransferBytes(samplerState.downloadProgress.totalBytes)}` : "CDN 未提供总大小，仍在持续下载"}</small>
-                        </span>
-                        <strong>{samplerState.downloadProgress?.percent === null || samplerState.downloadProgress?.percent === undefined ? "进行中" : `${samplerState.downloadProgress.percent}%`}</strong>
-                      </div>
-                      <div className="samplerDownloadProgressTrack" role="progressbar" aria-label="B 站下载进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={samplerState.downloadProgress?.percent ?? undefined}>
-                        <span style={{ width: `${samplerState.downloadProgress?.percent ?? 100}%` }} />
-                      </div>
-                      <small className="samplerDownloadProgressMeta">{formatSamplerTransferRate(samplerState.downloadProgress?.bytesPerSecond)}{samplerState.taskStage === "merging" ? " · 正在封装音视频" : ""}</small>
-                    </section>
-                  )}
-
-                  {samplerVideoPreview && (
-                    <section ref={samplerVideoPreviewPanelRef} className="samplerVideoPreview" aria-label="已下载视频预览">
-                      <div className="samplerVideoPreviewHeading">
-                        <div>
-                          <strong>已下载视频</strong>
-                          <span>{samplerVideoPreview.videoQuality ? formatSamplerVideoQuality(samplerVideoPreview.videoQuality) : "MP4"}</span>
-                        </div>
-                        <span className="samplerVideoPreviewTag">本地预览</span>
-                      </div>
-                      <div className="samplerVideoStage">
-                        {samplerVideoPreview.previewUrl ? (
-                          <video
-                            ref={samplerVideoPreviewRef}
-                            controls
-                            preload="metadata"
-                            src={samplerVideoPreview.previewUrl}
-                            onLoadedMetadata={(event) => onSamplerVideoMetadataLoaded(event.currentTarget.duration)}
-                            onTimeUpdate={(event) => setSamplerVideoCurrentTime(event.currentTarget.currentTime)}
-                            onError={() => setSamplerVideoPreviewError("视频无法在软件内解码；文件已保存，可用“打开文件”交给系统播放器。")}
-                          />
-                        ) : (
-                          <div className="samplerVideoUnavailable">当前运行时未提供本地视频预览。</div>
-                        )}
-                      </div>
-                      <section className="samplerClipEditor" aria-label="音频波形选区">
-                        <div className="samplerClipEditorHeading">
-                          <div>
-                            <strong>音频波形选区</strong>
-                            <span>鼠标直接框选范围，滚轮缩放，拖动顶条平移，点击定位试听</span>
-                          </div>
-                          <span className="samplerClipSelectionLength">
-                            {samplerVideoDuration > 0 ? `选中 ${formatSamplerClipSeconds(samplerSelectionEndSeconds - samplerSelectionStartSeconds)} 秒` : "读取时长中"}
-                          </span>
-                        </div>
-                        <AudioWaveform
-                          className="samplerClipWaveform"
-                          peaks={samplerVideoWaveformPeaks}
-                          status={samplerVideoWaveformStatus}
-                          theme={theme}
-                          durationSeconds={samplerVideoDuration}
-                          progressRatio={samplerVideoDuration > 0 ? samplerVideoCurrentTime / samplerVideoDuration : 0}
-                          selectionStartRatio={samplerVideoDuration > 0 ? samplerSelectionStartSeconds / samplerVideoDuration : 0}
-                          selectionEndRatio={samplerVideoDuration > 0 ? samplerSelectionEndSeconds / samplerVideoDuration : 1}
-                          editableSelection={samplerVideoDuration > 0}
-                          onSeekRatio={seekSamplerVideoPreview}
-                          onSelectionChange={updateSamplerVideoSelection}
-                          onSelectionMove={moveSamplerVideoSelection}
-                          onSelectionRangeChange={moveSamplerVideoSelection}
-                          ariaLabel="B 站视频真实音频波形；鼠标直接拖拽框选范围，滚轮缩放，点击波形定位并试听"
-                        />
-                        {samplerVideoDuration > 0 && (
-                          <div className="samplerClipRangeReadout" aria-live="polite">
-                            <span>{formatSamplerClipSeconds(samplerSelectionStartSeconds)} 秒</span>
-                            <span>至</span>
-                            <span>{formatSamplerClipSeconds(samplerSelectionEndSeconds)} 秒</span>
-                            <span>／视频总长 {formatSamplerClipSeconds(samplerVideoDuration)} 秒</span>
-                          </div>
-                        )}
-                      </section>
-                      <div className="samplerVideoPreviewFooter">
-                        <span title={samplerVideoPreview.videoPath}>{samplerVideoPreview.itemTitle ?? samplerVideoPreview.title ?? "B 站视频"}</span>
-                        <div>
-                          <button className="samplerVideoPreviewAction" type="button" onClick={() => void onSamplerOpenDownloadedVideo()}>
-                            <Play size={14} strokeWidth={1.9} />
-                            <span>打开文件</span>
-                          </button>
-                          <button className="samplerVideoPreviewAction" type="button" onClick={() => void onSamplerRevealDownloadedVideo()}>
-                            <FolderOpen size={14} strokeWidth={1.9} />
-                            <span>文件位置</span>
-                          </button>
-                        </div>
-                      </div>
-                      {samplerVideoPreviewError && <p className="samplerVideoPreviewError">{samplerVideoPreviewError}</p>}
-                    </section>
-                  )}
-
-                  <div className="samplerClipFineTune">
-                    {samplerVideoPreview && <p>精确微调（秒）</p>}
-                    <div className="samplerClipGrid">
-                      <label className="settingsField samplerField">
-                        <span>开始秒</span>
-                        <input
-                          type="number"
-                          min={0}
-                          max={samplerVideoDuration > 0 ? Math.max(0, samplerSelectionEndSeconds - SAMPLER_MIN_CLIP_SECONDS) : undefined}
-                          step="0.1"
-                          value={samplerStartSeconds}
-                          placeholder="留空"
-                          onChange={(event) => setSamplerStartSeconds(event.target.value)}
-                        />
-                      </label>
-                      <label className="settingsField samplerField">
-                        <span>结束秒</span>
-                        <input
-                          type="number"
-                          min={samplerVideoDuration > 0 ? Math.min(samplerVideoDuration, samplerSelectionStartSeconds + SAMPLER_MIN_CLIP_SECONDS) : 0}
-                          max={samplerVideoDuration > 0 ? samplerVideoDuration : undefined}
-                          step="0.1"
-                          value={samplerEndSeconds}
-                          placeholder="留空"
-                          onChange={(event) => setSamplerEndSeconds(event.target.value)}
-                        />
-                      </label>
-                    </div>
-                  </div>
-
-                  <label className="settingsField samplerField">
-                    <span>音色名称</span>
-                    <input value={samplerName} maxLength={120} onChange={(event) => setSamplerName(event.target.value)} />
-                  </label>
-
-                  <label className="modelProfileField samplerTextField">
-                    <span>参考文本</span>
-                    <textarea
-                      value={samplerReferenceText}
-                      maxLength={1000}
-                      rows={3}
-                      placeholder="可选，用于极致克隆或后续标注"
-                      onChange={(event) => setSamplerReferenceText(event.target.value)}
-                    />
-                  </label>
-                </div>
-              )}
-            </div>
-
-            {samplerFeedback && (
-              <div role={samplerFeedbackIsError ? "alert" : "status"} aria-live={samplerFeedbackIsError ? "assertive" : "polite"} className={samplerFeedbackIsError ? "settingsFeedback error" : "settingsFeedback"}>
-                {samplerFeedbackIsError ? <AlertCircle size={16} strokeWidth={1.9} /> : <CheckCircle2 size={16} strokeWidth={1.9} />}
-                <span>{samplerFeedback}</span>
-              </div>
-            )}
-
-            <footer className="settingsFooter">
-              <button
-                type="button"
-                className="secondaryAction settingsAction"
-                disabled={samplerBusy && !samplerExtracting}
-                onClick={() => void onSamplerCancel()}
-              >
-                {samplerPendingAction === "cancel-extract" ? <Loader2 className="spin" size={16} /> : <X size={16} strokeWidth={1.9} />}
-                <span>{samplerExtracting ? "取消任务" : "关闭"}</span>
-              </button>
-              <button type="button" className="secondaryAction settingsAction" disabled={!samplerCanDownloadVideo} onClick={() => void onSamplerDownloadVideo()}>
-                {samplerPendingAction === "download-video" ? <Loader2 className="spin" size={16} /> : <Download size={16} strokeWidth={1.9} />}
-                <span>{samplerPendingAction === "download-video" ? "下载中" : "下载 MP4"}</span>
-              </button>
-              <button type="button" className="primaryAction settingsAction" disabled={!samplerCanExtract} onClick={() => void onSamplerExtractAndSave()}>
-                {samplerPendingAction === "extract" ? <Loader2 className="spin" size={16} /> : <Download size={16} strokeWidth={1.9} />}
-                <span>{samplerPendingAction === "extract" ? "取样中" : "取样入库"}</span>
-              </button>
-            </footer>
-          </section>
-        </div>
-      )}
-
       {bgmModalOpen && (
         <BgmAuditionModal
           open={bgmModalOpen}
@@ -10349,10 +8702,42 @@ export function App() {
           savedClips={savedBgmClips}
           loadingSavedClipId={loadingSavedBgmClipId}
           mixSettings={bgmMixSettings}
-          hasGeneratedAudio={Boolean(result && audioUrl)}
-          generatedAudioLabel={result ? `${resultModelName || selectedModelInfo?.display_name || result.model}（${formatDuration(playbackDuration || result.duration_seconds)}）` : ""}
+          hasGeneratedAudio={Boolean(globalBgmTarget || (result && audioUrl))}
+          generatedAudioLabel={
+            globalBgmTarget
+              ? globalBgmTarget.title
+              : result
+                ? `${resultModelName || selectedModelInfo?.display_name || result.model}（${formatDuration(playbackDuration || result.duration_seconds)}）`
+                : ""
+          }
           hasVoiceSample={Boolean(hasSelectedVoice && selectedVoiceReference?.referenceAudio)}
           voiceSampleLabel={hasSelectedVoice ? selectedVoiceInfo.name : ""}
+          externalVoiceTarget={
+            globalBgmTarget
+            ?? (result && audioUrl
+              ? {
+                title: resultModelName || selectedModelInfo?.display_name || result.model,
+                audioUrl: result.audio_url,
+                filePath: result.file_path
+              }
+              : null)
+          }
+          onMixArchived={(mixRes) => {
+            setVoiceMessage(`混音成品已归档至成果中心：${getFileBaseName(mixRes.file_path)}`);
+            void loadAudioAssets();
+            void loadTaskSummaries();
+          }}
+          onSendClipToSeparation={(clip) => {
+            setBgmModalOpen(false);
+            setGlobalBgmTarget(null);
+            const ext = clip.file_path?.split(".").pop() || "mp3";
+            handoffToWorkspace("separation", {
+              fileName: `${clip.name}.${ext}`,
+              audioUrl: toBgmAudioUrl(clip.id),
+              filePath: clip.file_path,
+              label: `来自配乐库：${clip.name}`
+            });
+          }}
           loadVoiceBuffer={loadBgmVoiceBuffer}
           onAddTrack={(track) => {
             setBgmTracks((prev) => [track, ...prev]);
@@ -10386,7 +8771,10 @@ export function App() {
           onRefreshSavedClips={loadSavedBgmClips}
           requestConfirmation={requestConfirmation}
           onChangeMixSettings={setBgmMixSettings}
-          onClose={() => setBgmModalOpen(false)}
+          onClose={() => {
+            setBgmModalOpen(false);
+            setGlobalBgmTarget(null);
+          }}
         />
       )}
 

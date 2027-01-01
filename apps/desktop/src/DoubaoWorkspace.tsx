@@ -17,6 +17,7 @@ import {
   Loader2,
   Lock,
   LogIn,
+  Music,
   Pause,
   Play,
   Plus,
@@ -78,6 +79,7 @@ import type {
   DoubaoVoice,
   SpeechResult
 } from "./types";
+import type { GlobalBgmMixTarget } from "./app-types";
 import type { ConfirmationRequest } from "./ConfirmationDialog";
 import {
   CLOUD_TTS_PROVIDERS,
@@ -92,6 +94,10 @@ type DoubaoWorkspaceProps = {
   onClose: () => void;
   onOpenLlmSettings?: () => void;
   initialTab?: WorkspaceTab;
+  initialTextHandoff?: { nonce: number; text: string } | null;
+  onSendToBatch?: (text: string) => void;
+  onOpenBgmMix?: (target: GlobalBgmMixTarget) => void;
+  onSaveToVoiceLibrary?: (filePath: string, suggestedName: string) => void;
   requestConfirmation: (request: ConfirmationRequest) => Promise<boolean>;
 };
 
@@ -211,6 +217,10 @@ function formatBytes(value?: number | null): string {
 
 export function DoubaoWorkspace({
   initialTab = "synthesis",
+  initialTextHandoff,
+  onSendToBatch,
+  onOpenBgmMix,
+  onSaveToVoiceLibrary,
   requestConfirmation
 }: DoubaoWorkspaceProps) {
   const [selectedProviderId, setSelectedProviderId] = useState<CloudProviderId>("doubao");
@@ -356,6 +366,21 @@ export function DoubaoWorkspace({
       setError(rejected.reason instanceof Error ? rejected.reason.message : "部分云端服务数据加载失败");
     }
   }
+
+  const lastTextHandoffNonceRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (
+      initialTextHandoff
+      && initialTextHandoff.nonce !== lastTextHandoffNonceRef.current
+      && initialTextHandoff.text.trim()
+    ) {
+      lastTextHandoffNonceRef.current = initialTextHandoff.nonce;
+      setTtsText(initialTextHandoff.text.slice(0, 5000));
+      setTab("synthesis");
+      setMessage("已从转写工作台载入文案。");
+    }
+  }, [initialTextHandoff]);
 
   useEffect(() => {
     document.body.classList.add("doubao-workspace-open");
@@ -1062,6 +1087,17 @@ export function DoubaoWorkspace({
                         清空
                       </button>
                     )}
+                    {onSendToBatch && ttsText.trim() && (
+                      <button
+                        type="button"
+                        className="cloudTextClearBtn"
+                        title="将当前文案发送至批量配音工作台分段生成"
+                        onClick={() => onSendToBatch(ttsText)}
+                      >
+                        <Layers size={12} style={{ marginRight: 4, verticalAlign: "-2px" }} />
+                        转入批量
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -1199,6 +1235,37 @@ export function DoubaoWorkspace({
                 </div>
 
                 <div className="cloudPlayerBtns">
+                  {onOpenBgmMix && (
+                    <button
+                      type="button"
+                      className="cloudPlayerIconBtn"
+                      disabled={!speechResult}
+                      title="进入配乐混音台为当前云端配音叠加 BGM"
+                      onClick={() => speechResult && onOpenBgmMix({
+                        title: `云端 · ${selectedVoice?.name || "豆包成品"}`,
+                        audioUrl: speechResult.audio_url,
+                        filePath: speechResult.file_path
+                      })}
+                    >
+                      <Music size={14} />
+                      <span>配乐</span>
+                    </button>
+                  )}
+                  {onSaveToVoiceLibrary && (
+                    <button
+                      type="button"
+                      className="cloudPlayerIconBtn"
+                      disabled={!speechResult}
+                      title="将当前云端合成成品存入本地音色库用于离线克隆"
+                      onClick={() => speechResult && onSaveToVoiceLibrary(
+                        speechResult.file_path,
+                        `豆包-${selectedVoice?.name || "音色"}`
+                      )}
+                    >
+                      <Library size={14} />
+                      <span>入音色库</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="cloudPlayerIconBtn"

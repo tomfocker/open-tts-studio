@@ -19,6 +19,7 @@ import {
   Library,
   Loader2,
   Merge,
+  Music,
   Pause,
   Play,
   Plus,
@@ -59,7 +60,7 @@ import {
   toAudioUrl,
   updateBatchProject
 } from "../api";
-import type { VoicePreset } from "../app-types";
+import type { GlobalBgmMixTarget, VoicePreset } from "../app-types";
 import type { ConfirmationRequest } from "../ConfirmationDialog";
 import type {
   BatchChapterSummary,
@@ -76,7 +77,8 @@ import type {
   BatchSegmentPageResponse,
   DoubaoVoice,
   GlobalLlmSettings,
-  ModelInfo
+  ModelInfo,
+  SavedBgmClip
 } from "../types";
 import {
   batchProjectProgress,
@@ -128,6 +130,7 @@ export type BatchDubbingWorkspaceProps = {
   doubaoVoices: DoubaoVoice[];
   doubaoUsableCookies: number;
   projects: BatchProject[];
+  savedBgmClips?: SavedBgmClip[];
   globalLlmSettings: GlobalLlmSettings;
   preferredModelId?: string;
   preferredVoiceId?: string;
@@ -137,6 +140,8 @@ export type BatchDubbingWorkspaceProps = {
   onOpenCloudAccounts: () => void;
   onOpenLlmSettings: () => void;
   onOpenOutputDirectory: () => void;
+  onOpenBgmMix?: (target: GlobalBgmMixTarget) => void;
+  onOpenAssetCenter?: () => void;
   requestConfirmation: (request: ConfirmationRequest) => Promise<boolean>;
 };
 
@@ -204,6 +209,7 @@ export function BatchDubbingWorkspace({
   doubaoVoices,
   doubaoUsableCookies,
   projects,
+  savedBgmClips = [],
   globalLlmSettings,
   preferredModelId,
   preferredVoiceId,
@@ -213,6 +219,8 @@ export function BatchDubbingWorkspace({
   onOpenCloudAccounts,
   onOpenLlmSettings,
   onOpenOutputDirectory,
+  onOpenBgmMix,
+  onOpenAssetCenter,
   requestConfirmation
 }: BatchDubbingWorkspaceProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -294,6 +302,9 @@ export function BatchDubbingWorkspace({
   const [mergeResult, setMergeResult] = useState<BatchProjectMergeResult | null>(null);
   const [folderExportResult, setFolderExportResult] = useState<BatchProjectExportFolderResult | null>(null);
   const [chapterExportResult, setChapterExportResult] = useState<BatchProjectExportChaptersResult | null>(null);
+  const [mergeBgmClipId, setMergeBgmClipId] = useState<string>("");
+  const [mergeBgmVolumeDb, setMergeBgmVolumeDb] = useState<number>(-14);
+  const [mergeBgmDucking, setMergeBgmDucking] = useState<boolean>(true);
 
   // Inline audio playback state (segment or merged master)
   const [playingKey, setPlayingKey] = useState<string | null>(null);
@@ -1501,11 +1512,15 @@ export function BatchDubbingWorkspace({
         outputFormat: mergeFormat,
         generateSrt: mergeGenerateSrt,
         includeSpeakerInSrt: mergeIncludeSpeakerInSrt,
-        chapterIndex: targetChapter
+        chapterIndex: targetChapter,
+        bgmClipId: mergeBgmClipId || null,
+        bgmVolumeDb: mergeBgmVolumeDb,
+        bgmDuckingEnabled: mergeBgmDucking,
+        bgmDuckingDb: 10
       });
       setMergeResult(res);
       setMessage(
-        `${targetChapter !== null ? "单章" : "整轨"}流式合并完成：共 ${res.segment_count} 段，总长 ${formatDuration(res.duration_seconds)}${res.srt_path ? "，已同步生成精确 SRT 字幕" : ""}。`
+        `${targetChapter !== null ? "单章" : "整轨"}流式合并完成：共 ${res.segment_count} 段，总长 ${formatDuration(res.duration_seconds)}${res.bgm_mixed ? "（已叠自动闪避 BGM）" : ""}${res.srt_path ? "，已同步生成精确 SRT 字幕" : ""}。`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "整轨合并导出失败。");
@@ -1525,7 +1540,11 @@ export function BatchDubbingWorkspace({
         normalizeLoudness: mergeNormalizeLoudness,
         trimSilence: mergeTrimSilence,
         outputFormat: mergeFormat,
-        generateSrt: mergeGenerateSrt
+        generateSrt: mergeGenerateSrt,
+        bgmClipId: mergeBgmClipId || null,
+        bgmVolumeDb: mergeBgmVolumeDb,
+        bgmDuckingEnabled: mergeBgmDucking,
+        bgmDuckingDb: 10
       });
       setChapterExportResult(res);
       setMessage(
@@ -2552,6 +2571,51 @@ export function BatchDubbingWorkspace({
                         </button>
                       ))}
                     </div>
+                    {savedBgmClips.length > 0 && (
+                      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px", width: "100%", marginTop: "4px" }}>
+                        <label className="batchInlineField" style={{ gap: "6px" }}>
+                          <Music size={13} />
+                          <span>叠加 BGM</span>
+                          <select
+                            value={mergeBgmClipId}
+                            onChange={(event) => setMergeBgmClipId(event.target.value)}
+                            style={{ maxWidth: "200px" }}
+                          >
+                            <option value="">不叠加背景音乐</option>
+                            {savedBgmClips.map((clip) => (
+                              <option key={clip.id} value={clip.id}>
+                                {clip.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        {mergeBgmClipId && (
+                          <>
+                            <label className="batchInlineField" style={{ gap: "4px" }}>
+                              <span>音量</span>
+                              <input
+                                type="range"
+                                min={-28}
+                                max={0}
+                                step={1}
+                                value={mergeBgmVolumeDb}
+                                style={{ width: "80px" }}
+                                onChange={(event) => setMergeBgmVolumeDb(Number(event.target.value))}
+                              />
+                              <span>{mergeBgmVolumeDb} dB</span>
+                            </label>
+                            <label className="batchCheckChip">
+                              <input
+                                type="checkbox"
+                                checked={mergeBgmDucking}
+                                onChange={(event) => setMergeBgmDucking(event.target.checked)}
+                              />
+                              <span>人声自动闪避</span>
+                            </label>
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <div className="batchMergeActions">
                     {projectChapterCount > 1 && selectedChapterIndex !== null && (
@@ -2619,6 +2683,31 @@ export function BatchDubbingWorkspace({
                           {playingKey === "merged-master" && audioPlaying ? <Pause size={12} /> : <Play size={12} />}
                           <span>{playingKey === "merged-master" && audioPlaying ? "暂停整轨" : "试听整轨"}</span>
                         </button>
+                        {onOpenBgmMix && (
+                          <button
+                            type="button"
+                            className="batchTinyBtn"
+                            title="在配乐混音台为整轨微调背景音乐与自动闪避"
+                            onClick={() => onOpenBgmMix({
+                              title: `批量整轨 · ${editingProject?.title || title}`,
+                              audioUrl: mergeResult.audio_url,
+                              filePath: mergeResult.file_path
+                            })}
+                          >
+                            <Music size={12} />
+                            <span>配乐混音</span>
+                          </button>
+                        )}
+                        {onOpenAssetCenter && (
+                          <button
+                            type="button"
+                            className="batchTinyBtn"
+                            onClick={onOpenAssetCenter}
+                          >
+                            <Library size={12} />
+                            <span>成果中心</span>
+                          </button>
+                        )}
                         {window.desktopFiles?.revealInFolder && (
                           <button
                             type="button"

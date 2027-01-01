@@ -5,7 +5,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from tts_api.config import Settings, get_settings, save_user_settings
+from tts_api.config import Settings, _SETTINGS_FILE_LOCK, get_settings, save_user_settings
 
 
 class RuntimeType(StrEnum):
@@ -148,12 +148,13 @@ def get_model_instance(model_id: str, settings: Settings | None = None) -> Model
 
 
 def persist_model_instance(instance: ModelInstanceProfile, settings: Settings | None = None) -> ModelInstanceProfile:
-    active_settings = settings or get_settings()
-    existing = dict(active_settings.model_instances)
-    existing[instance.model_id] = instance.serializable()
-    save_user_settings(active_settings.settings_file, {"model_instances": existing})
-    get_settings.cache_clear()
-    return get_model_instance(instance.model_id)
+    with _SETTINGS_FILE_LOCK:
+        active_settings = settings or get_settings()
+        existing = dict(active_settings.model_instances)
+        existing[instance.model_id] = instance.serializable()
+        save_user_settings(active_settings.settings_file, {"model_instances": existing})
+        get_settings.cache_clear()
+        return get_model_instance(instance.model_id)
 
 
 def update_model_instance(model_id: str, values: dict, settings: Settings | None = None) -> ModelInstanceProfile:

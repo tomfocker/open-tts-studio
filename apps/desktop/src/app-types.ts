@@ -27,6 +27,21 @@ import type {
 
 export type PrimaryWorkspace = "creation" | "doubao" | "batch" | "realtime" | "transcription" | "sampler" | "enhancement" | "separation" | "assets";
 
+export type WorkspaceAudioHandoff = {
+  nonce: number;
+  fileName: string;
+  audioUrl?: string;
+  filePath?: string;
+  label?: string;
+  text?: string;
+};
+
+export type GlobalBgmMixTarget = {
+  title: string;
+  audioUrl: string;
+  filePath?: string;
+};
+
 export type TaskCenterResult = TaskResult & {
   task_id: string;
   task_title: string;

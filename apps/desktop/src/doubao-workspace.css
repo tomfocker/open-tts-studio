@@ -4740,17 +4740,41 @@
 
   .cloudStudioGrid {
     grid-template-columns: 236px minmax(0, 1fr);
-    grid-template-rows: minmax(420px, auto) auto;
+    grid-template-rows: max-content auto;
     overflow-y: auto;
+    align-items: start;
   }
 
   .cloudVoiceRail {
-    min-height: 420px;
-    max-height: 460px;
+    min-height: 360px;
+    height: 440px;
+    max-height: 440px;
   }
 
   .cloudCenterStage {
-    min-height: 420px;
+    min-height: max-content;
+    height: auto;
+    overflow: hidden;
+    padding: 12px 14px;
+    gap: 10px;
+  }
+
+  .cloudCenterStage .cloudComposerSection {
+    flex: 0 0 auto;
+    min-height: auto;
+    gap: 8px;
+  }
+
+  .cloudCenterStage .cloudTextArea {
+    flex: 0 0 auto;
+    min-height: 88px;
+    height: 88px;
+  }
+
+  .cloudCenterStage .cloudPlayerDeck {
+    position: relative;
+    z-index: 1;
+    margin-top: 2px;
   }
 
   .cloudStageHero {

@@ -8,6 +8,7 @@ import {
   FolderOpen,
   History,
   Loader2,
+  Music,
   Pause,
   Play,
   RefreshCw,
@@ -17,13 +18,14 @@ import {
   Upload,
   Volume2,
   Wand2,
+  Waves,
   X
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 
 import { AudioWaveform, VIDEO_WAVEFORM_MAX_ANALYSIS_BYTES, decodeWaveformPeaks } from "./components/AudioWaveform";
-import type { AppTheme } from "./app-types";
+import type { AppTheme, WorkspaceAudioHandoff } from "./app-types";
 
 import {
   cleanVocalSample,
@@ -67,8 +69,13 @@ export type MediaSamplerExistingVoice = {
 type Props = {
   onClose: () => void;
   onOpenToolSettings?: () => void;
+  initialHistoryId?: string | null;
   existingVoices?: MediaSamplerExistingVoice[];
   onCreateVoiceFromSample: (sample: MediaSamplerVoiceSample) => Promise<string>;
+  onSaveSelectionToBgmLibrary?: (blob: Blob, name: string, durationSeconds: number) => Promise<void>;
+  onSendToSeparation?: (payload: Omit<WorkspaceAudioHandoff, "nonce">) => void;
+  onSendToEnhancement?: (payload: Omit<WorkspaceAudioHandoff, "nonce">) => void;
+  onSendToTranscription?: (payload: Omit<WorkspaceAudioHandoff, "nonce">) => void;
 };
 
 type PreparedCleanPreview = {
@@ -536,7 +543,17 @@ function BilibiliDownloadPanel({ onClose, onDownloaded }: { onClose: () => void;
   );
 }
 
-export function MediaSamplerWorkspace({ onClose, onOpenToolSettings, existingVoices = [], onCreateVoiceFromSample }: Props) {
+export function MediaSamplerWorkspace({
+  onClose: _onClose,
+  onOpenToolSettings,
+  initialHistoryId = null,
+  existingVoices = [],
+  onCreateVoiceFromSample,
+  onSaveSelectionToBgmLibrary,
+  onSendToSeparation,
+  onSendToEnhancement,
+  onSendToTranscription
+}: Props) {
   const [history, setHistory] = useState<BilibiliMediaHistoryEntry[]>([]);
   const [selected, setSelected] = useState<BilibiliMediaHistoryItem | null>(null);
   const [jobs, setJobs] = useState<TranscriptionJob[]>([]);
@@ -656,6 +673,56 @@ export function MediaSamplerWorkspace({ onClose, onOpenToolSettings, existingVoi
     setStartDraft(range[0].toFixed(1));
     setEndDraft(range[1].toFixed(1));
   }, [range]);
+
+  const lastInitialHistoryIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!initialHistoryId || initialHistoryId === lastInitialHistoryIdRef.current || !history.length) {
+      return;
+    }
+    const target = history.find((entry) => entry.id === initialHistoryId && entry.exists);
+    if (target) {
+      lastInitialHistoryIdRef.current = initialHistoryId;
+      void openHistory(target);
+    }
+  }, [history, initialHistoryId]);
+
+  const saveSelectionToBgmLibrary = async () => {
+    const bridge = window.desktopBilibiliSampler;
+    if (!bridge || !selected || !onSaveSelectionToBgmLibrary || selectedDuration < 0.1) return;
+    setPending("save-bgm");
+    setError(null);
+    try {
+      const extracted = await bridge.extractHistorySample(selected.id, {
+        startSeconds: range[0],
+        endSeconds: range[1],
+        sampleName: (sampleName.trim() || selected.title || "bgm_sample").slice(0, 60),
+        preserveStereo: true,
+        sampleRate: 44100
+      });
+      if (!extracted.success || !extracted.data?.audioPath) {
+        throw new Error(extracted.error ?? "选区音频提取失败");
+      }
+      let blob: Blob;
+      if (extracted.data.previewUrl) {
+        const res = await fetch(extracted.data.previewUrl);
+        if (!res.ok) throw new Error(`读取提取音频失败（HTTP ${res.status}）`);
+        blob = await res.blob();
+      } else if (window.desktopFiles?.readSelectedAudio) {
+        const rawBytes = await window.desktopFiles.readSelectedAudio(extracted.data.audioPath);
+        blob = new Blob([new Uint8Array(rawBytes)], { type: "audio/wav" });
+      } else {
+        throw new Error("当前桌面端不支持读取提取音频");
+      }
+      const clipName = (sampleName.trim() || selected.title || "媒体采样选区").slice(0, 80);
+      await onSaveSelectionToBgmLibrary(blob, clipName, extracted.data.durationSeconds || selectedDuration);
+      setMessage(`已将「${clipName}」选区存入配乐库。`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "存入配乐库失败");
+    } finally {
+      setPending(null);
+    }
+  };
 
   const refresh = async (includeTranscriptions = true) => {
     const bridge = window.desktopBilibiliSampler;
@@ -1426,6 +1493,11 @@ export function MediaSamplerWorkspace({ onClose, onOpenToolSettings, existingVoi
                     <button type="button" disabled={Boolean(pending) || selectedDuration < 0.1} onClick={previewSelection}>
                       <Play size={15} />试听选区
                     </button>
+                    {onSaveSelectionToBgmLibrary && (
+                      <button type="button" disabled={Boolean(pending) || selectedDuration < 0.1} onClick={() => void saveSelectionToBgmLibrary()}>
+                        {pending === "save-bgm" ? <Loader2 className="spin" size={15} /> : <Music size={15} />}存入配乐库
+                      </button>
+                    )}
                     <button
                       className="primary"
                       type="button"
@@ -1438,6 +1510,37 @@ export function MediaSamplerWorkspace({ onClose, onOpenToolSettings, existingVoi
                         : "提取并入库"}
                     </button>
                   </div>
+                  {(onSendToSeparation || onSendToEnhancement || onSendToTranscription) && selected?.previewUrl && (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "8px" }}>
+                      {onSendToSeparation && (
+                        <button
+                          type="button"
+                          disabled={Boolean(pending)}
+                          onClick={() => onSendToSeparation({ fileName: `${safeSampleName(selected.title)}.wav`, audioUrl: selected.previewUrl })}
+                        >
+                          <Waves size={14} />送去音频分轨
+                        </button>
+                      )}
+                      {onSendToEnhancement && (
+                        <button
+                          type="button"
+                          disabled={Boolean(pending)}
+                          onClick={() => onSendToEnhancement({ fileName: `${safeSampleName(selected.title)}.wav`, audioUrl: selected.previewUrl })}
+                        >
+                          <Sparkles size={14} />送去语音增强
+                        </button>
+                      )}
+                      {onSendToTranscription && (
+                        <button
+                          type="button"
+                          disabled={Boolean(pending)}
+                          onClick={() => onSendToTranscription({ fileName: `${safeSampleName(selected.title)}.wav`, audioUrl: selected.previewUrl })}
+                        >
+                          <FileText size={14} />在转写工作台打开
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </>
               ) : (
                 <p>请先载入媒体</p>

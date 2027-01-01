@@ -334,7 +334,69 @@ def list_tasks() -> dict:
         for job in get_audio_separation_store().list()
     ]
     tasks = sorted([*speech_tasks, *alignment_tasks, *batch_tasks, *transcription_tasks, *enhancement_tasks, *separation_tasks], key=lambda task: task.updated_at, reverse=True)
-    return {"tasks": [task.model_dump(mode="json") for task in tasks]}
+    # Include model provisioning jobs and Doubao Legado ebook prefetch jobs for full task visibility.
+    provision_tasks: list[TaskSummary] = []
+    try:
+        from tts_api.model_provisioner import get_provision_store
+
+        for pjob in get_provision_store().list(limit=30):
+            provision_tasks.append(
+                TaskSummary(
+                    id=f"provision:{pjob.id}",
+                    source="model_provision",
+                    title=f"模型安装 · {pjob.model_id}",
+                    status=pjob.status.value if hasattr(pjob.status, "value") else str(pjob.status),
+                    stage=getattr(pjob, "stage", None) or getattr(pjob, "message", None),
+                    progress_percent=int(getattr(pjob, "progress_percent", 0) or 0),
+                    created_at=pjob.created_at,
+                    updated_at=getattr(pjob, "completed_at", None) or getattr(pjob, "started_at", None) or pjob.created_at,
+                    started_at=getattr(pjob, "started_at", None),
+                    completed_at=getattr(pjob, "completed_at", None),
+                    error=getattr(pjob, "error", None),
+                    retryable=False,
+                    cancelable=str(getattr(pjob.status, "value", pjob.status)).lower() in {"queued", "running"},
+                    events=[],
+                    results=[],
+                )
+            )
+    except Exception:
+        pass
+
+    ebook_tasks: list[TaskSummary] = []
+    try:
+        from tts_api.routes.legado import get_legado_services
+        from tts_api.schemas import utc_now
+
+        for etask in get_legado_services().prefetch.list():
+            raw_id = str(etask.get("taskId") or etask.get("id") or "").strip()
+            if not raw_id:
+                continue
+            raw_status = str(etask.get("status") or "completed").lower()
+            book_name = str(etask.get("bookName") or etask.get("title") or "电子书预制")
+            created_at = etask.get("createdAt") or etask.get("updatedAt") or utc_now()
+            updated_at = etask.get("updatedAt") or created_at
+            ebook_tasks.append(
+                TaskSummary(
+                    id=f"ebook:{raw_id}",
+                    source="ebook_prefetch",
+                    title=f"电子书预制 · {book_name}",
+                    status=raw_status,
+                    stage=str(etask.get("stage") or raw_status),
+                    progress_percent=int(etask.get("progress") or 0),
+                    created_at=created_at,
+                    updated_at=updated_at,
+                    error=etask.get("error"),
+                    retryable=False,
+                    cancelable=raw_status in ACTIVE_TASK_STATUSES,
+                    events=[],
+                    results=[],
+                )
+            )
+    except Exception:
+        pass
+
+    all_tasks = sorted([*tasks, *provision_tasks, *ebook_tasks], key=lambda task: task.updated_at, reverse=True)
+    return {"tasks": [task.model_dump(mode="json") for task in all_tasks]}
 
 
 def _delete_single_task_record(task_id: str) -> dict[str, int | str]:

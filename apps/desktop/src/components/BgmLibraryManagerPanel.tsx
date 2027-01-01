@@ -72,6 +72,7 @@ export type BgmLibraryManagerPanelProps = {
   onBatchDeleteClips: (clipIds: string[]) => Promise<void>;
   onRefreshLibrary: () => Promise<void>;
   onRegisterSavedClip?: (clip: SavedBgmClip) => void;
+  onSendClipToSeparation?: (clip: SavedBgmClip) => void;
   requestConfirmation?: (request: ConfirmationRequest) => Promise<boolean>;
 };
 
@@ -159,6 +160,7 @@ export function BgmLibraryManagerPanel({
   onBatchDeleteClips,
   onRefreshLibrary,
   onRegisterSavedClip,
+  onSendClipToSeparation,
   requestConfirmation
 }: BgmLibraryManagerPanelProps) {
   const importAudioInputRef = useRef<HTMLInputElement | null>(null);
@@ -175,6 +177,7 @@ export function BgmLibraryManagerPanel({
   const [selectedId, setSelectedId] = useState<string | null>(() => activeClipId ?? savedClips[0]?.id ?? null);
   const [multiSelectMode, setMultiSelectMode] = useState(false);
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
+  const [batchTagInput, setBatchTagInput] = useState("");
   const [duplicateStrategy, setDuplicateStrategy] = useState<BgmBackupDuplicateStrategy>("skip");
 
   // Draft editor state for currently selected clip
@@ -967,12 +970,43 @@ export function BgmLibraryManagerPanel({
             </div>
 
             {multiSelectMode && (
-              <div className="bgmMgrBatchBar">
+              <div className="bgmMgrBatchBar" style={{ flexWrap: "wrap", gap: "6px" }}>
                 <button type="button" className="bgmSmallBtn" onClick={toggleSelectAllFiltered}>
                   {allFilteredChecked ? <CheckSquare size={12} /> : <Square size={12} />}
                   <span>{allFilteredChecked ? "取消全选" : "全选当前"}</span>
                 </button>
                 <span className="bgmMgrBatchCount">已选 {checkedIds.size} 首</span>
+                <input
+                  type="text"
+                  value={batchTagInput}
+                  onChange={(event) => setBatchTagInput(event.target.value)}
+                  placeholder="输入标签名"
+                  style={{ width: "92px", padding: "3px 6px", fontSize: "12px", borderRadius: "6px", border: "1px solid var(--border)" }}
+                />
+                <button
+                  type="button"
+                  className="bgmSmallBtn"
+                  disabled={checkedIds.size === 0 || !batchTagInput.trim() || busyAction !== null}
+                  onClick={async () => {
+                    const nextTag = batchTagInput.trim();
+                    if (!nextTag || checkedIds.size === 0) return;
+                    setBusyAction("batch-tag");
+                    try {
+                      for (const id of Array.from(checkedIds)) {
+                        const target = savedClips.find((c) => c.id === id);
+                        if (!target) continue;
+                        const merged = Array.from(new Set([...(target.tags || []), nextTag])).slice(0, 12);
+                        await onUpdateClip(id, { tags: merged });
+                      }
+                      setBatchTagInput("");
+                    } finally {
+                      setBusyAction(null);
+                    }
+                  }}
+                >
+                  <Tag size={12} />
+                  <span>批量打标</span>
+                </button>
                 <button
                   type="button"
                   className="bgmSmallBtn danger"
@@ -1190,6 +1224,17 @@ export function BgmLibraryManagerPanel({
                     <Download size={12} />
                     <span>导出音频</span>
                   </button>
+                  {onSendClipToSeparation && (
+                    <button
+                      type="button"
+                      className="bgmSmallBtn"
+                      title="送去音频分轨去除原唱人声，提取纯伴奏 BGM"
+                      onClick={() => onSendClipToSeparation(selectedClip)}
+                    >
+                      <Waves size={12} />
+                      <span>去人声分轨</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="bgmSmallBtn"

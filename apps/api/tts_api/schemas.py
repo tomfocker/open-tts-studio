@@ -742,6 +742,12 @@ class BatchProjectMergeRequest(BaseModel):
     generate_srt: bool = True
     include_speaker_in_srt: bool = False
     chapter_index: int | None = Field(default=None, ge=0)
+    bgm_clip_id: str | None = Field(default=None, max_length=120)
+    bgm_volume_db: float = Field(default=-12.0, ge=-36.0, le=6.0)
+    bgm_ducking_enabled: bool = True
+    bgm_ducking_db: float = Field(default=10.0, ge=0.0, le=24.0)
+    bgm_fade_in_ms: int = Field(default=600, ge=0, le=10000)
+    bgm_fade_out_ms: int = Field(default=1000, ge=0, le=10000)
 
 
 class BatchProjectMergeResult(BaseModel):
@@ -752,6 +758,7 @@ class BatchProjectMergeResult(BaseModel):
     sample_rate: int
     segment_count: int
     output_format: Literal["wav", "mp3"]
+    bgm_mixed: bool = False
 
 
 class BatchExportedChapterItem(BaseModel):
@@ -770,6 +777,12 @@ class BatchProjectExportChaptersRequest(BaseModel):
     output_format: Literal["wav", "mp3"] = "mp3"
     generate_srt: bool = True
     include_speaker_in_srt: bool = False
+    bgm_clip_id: str | None = Field(default=None, max_length=120)
+    bgm_volume_db: float = Field(default=-12.0, ge=-36.0, le=6.0)
+    bgm_ducking_enabled: bool = True
+    bgm_ducking_db: float = Field(default=10.0, ge=0.0, le=24.0)
+    bgm_fade_in_ms: int = Field(default=600, ge=0, le=10000)
+    bgm_fade_out_ms: int = Field(default=1000, ge=0, le=10000)
 
 
 class BatchProjectExportChaptersResult(BaseModel):
