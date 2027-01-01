@@ -21,6 +21,8 @@ from zipfile import BadZipFile, ZipFile
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
+from tts_api.batch_book import parse_docx_chapters, parse_epub_chapters_safe
+
 
 router = APIRouter(prefix="/v1/doubao/books", tags=["doubao-books"])
 
@@ -124,53 +126,13 @@ def _find_epub_opf(archive: ZipFile) -> str:
 
 
 def _parse_epub(data: bytes, fallback_title: str) -> list[tuple[str, str]]:
-    try:
-        with ZipFile(BytesIO(data)) as archive:
-            infos = archive.infolist()
-            extracted = sum(info.file_size for info in infos)
-            if extracted > MAX_EXTRACTED_BYTES:
-                raise ValueError("EPUB 解压后的正文过大（上限 40 MB）。")
-            opf_path = _find_epub_opf(archive)
-            try:
-                package = ElementTree.fromstring(archive.read(opf_path))
-            except (KeyError, ElementTree.ParseError) as exc:
-                raise ValueError("该 EPUB 的 OPF 书籍目录无法解析。") from exc
-            manifest = {
-                item.get("id", ""): item.get("href", "")
-                for item in package.findall(".//{*}manifest/{*}item")
-                if item.get("id") and item.get("href")
-            }
-            spine = [item.get("idref", "") for item in package.findall(".//{*}spine/{*}itemref")]
-            if not spine:
-                raise ValueError("该 EPUB 没有可读取的正文目录。")
-            base = PurePosixPath(opf_path).parent
-            chapters: list[tuple[str, str]] = []
-            for position, item_id in enumerate(spine, start=1):
-                href = manifest.get(item_id)
-                if not href:
-                    continue
-                clean_href = unquote(href.split("#", 1)[0].split("?", 1)[0])
-                path = str((base / clean_href).as_posix())
-                try:
-                    raw = archive.read(path)
-                except KeyError:
-                    continue
-                extractor = _TextExtractor()
-                extractor.feed(_decode_text(raw))
-                text = _normalise_text(extractor.text())
-                if not text:
-                    continue
-                rows = text.splitlines()
-                title = rows[0] if rows and (_CHAPTER_HEADING.match(rows[0]) or len(rows[0]) <= 80) else f"第 {position} 章"
-                body = "\n".join(rows[1:]) if title == rows[0] and len(rows) > 1 else text
-                chapters.append((title[:160] or f"第 {position} 章", body[:MAX_CHAPTER_TEXT_LENGTH]))
-                if len(chapters) >= MAX_CHAPTERS:
-                    break
-    except BadZipFile as exc:
-        raise ValueError("EPUB 文件损坏或不是有效的 ZIP 文件。") from exc
-    if not chapters:
-        raise ValueError("未能从该 EPUB 读取到正文。")
-    return chapters
+    chapters = parse_epub_chapters_safe(
+        data,
+        fallback_title,
+        max_extracted_bytes=MAX_EXTRACTED_BYTES,
+        max_chapters=MAX_CHAPTERS,
+    )
+    return [(title[:160] or fallback_title, body[:MAX_CHAPTER_TEXT_LENGTH]) for title, body in chapters]
 
 
 def _import_book(filename: str, data: bytes) -> dict:
@@ -181,8 +143,10 @@ def _import_book(filename: str, data: bytes) -> dict:
         chapters = _split_txt_chapters(_decode_text(data), title)
     elif suffix == ".epub":
         chapters = _parse_epub(data, title)
+    elif suffix == ".docx":
+        chapters = parse_docx_chapters(data, title)
     else:
-        raise ValueError("目前支持 TXT 和 EPUB 文件。")
+        raise ValueError("目前支持 TXT、EPUB 和 DOCX 文件。")
     content_fingerprint = hashlib.sha256(data).hexdigest()[:16]
     book_id = f"local-{content_fingerprint}"
     book_url = f"local://{book_id}"
@@ -229,8 +193,8 @@ def _import_book(filename: str, data: bytes) -> dict:
 @router.post("/import")
 async def import_doubao_ebook(file: UploadFile = File(...)) -> dict:
     filename = file.filename or ""
-    if PurePosixPath(filename).suffix.casefold() not in {".txt", ".epub"}:
-        raise HTTPException(status_code=400, detail="请选择 TXT 或 EPUB 电子书。")
+    if PurePosixPath(filename).suffix.casefold() not in {".txt", ".epub", ".docx"}:
+        raise HTTPException(status_code=400, detail="请选择 TXT、EPUB 或 DOCX 电子书。")
     data = await file.read(MAX_UPLOAD_BYTES + 1)
     if not data:
         raise HTTPException(status_code=400, detail="上传文件为空。")

@@ -818,6 +818,11 @@ class BatchProjectRegenerateFlaggedRequest(BaseModel):
     include_warnings: bool = False
 
 
+class BatchProjectRunRequest(BaseModel):
+    chapter_indices: list[int] | None = Field(default=None, max_length=200)
+    segment_ids: list[str] | None = Field(default=None, max_length=500)
+
+
 class BatchProjectCreate(BaseModel):
     title: str = Field(min_length=1, max_length=120)
     model: str = Field(min_length=1)
@@ -827,6 +832,7 @@ class BatchProjectCreate(BaseModel):
     reference_audio: str | None = None
     reference_text: str | None = None
     emotion: str | None = None
+    voice_prompt: str | None = Field(default=None, max_length=500)
     voice: str | None = None
     pitch: int = Field(default=0, ge=-12, le=12)
     response_format: str = "wav"
@@ -856,6 +862,7 @@ class BatchProjectUpdate(BaseModel):
     reference_audio: str | None = None
     reference_text: str | None = None
     emotion: str | None = None
+    voice_prompt: str | None = Field(default=None, max_length=500)
     voice: str | None = None
     pitch: int | None = Field(default=None, ge=-12, le=12)
     response_format: str | None = None
@@ -886,6 +893,7 @@ class BatchProject(BaseModel):
     reference_audio: str | None = None
     reference_text: str | None = None
     emotion: str | None = None
+    voice_prompt: str | None = None
     voice: str | None = None
     pitch: int = 0
     response_format: str = "wav"
@@ -927,6 +935,7 @@ class BatchProjectSummary(BaseModel):
     reference_audio: str | None = None
     reference_text: str | None = None
     emotion: str | None = None
+    voice_prompt: str | None = None
     voice: str | None = None
     pitch: int = 0
     response_format: str = "wav"
@@ -973,3 +982,5 @@ class BatchProjectImportFileResponse(BaseModel):
     total_chars: int
     truncated: bool = False
     warnings: list[str] = Field(default_factory=list)
+    project_mode: Literal["narration", "drama"] = "narration"
+    roles: list[str] = Field(default_factory=list)

@@ -1572,7 +1572,7 @@ export function BatchDubbingWorkspace({
         await resumeBatchProject(project.id);
         setMessage(`「${project.title}」已从断点继续生成。`);
       } else if (action === "delete") {
-        await deleteBatchProject(project.id);
+        await deleteBatchProject(project.id, false);
         if (editingProjectId === project.id) {
           handleNewProject();
         }
@@ -1581,6 +1581,48 @@ export function BatchDubbingWorkspace({
       await onRefreshProjects();
     } catch (err) {
       setError(err instanceof Error ? err.message : "操作批量项目失败。");
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleTrialRunSelectedChapter = async () => {
+    if (!editingProject || selectedChapterIndex === null) return;
+    setBusyAction(`trial:${editingProject.id}:${selectedChapterIndex}`);
+    setError(null);
+    setMessage(null);
+    try {
+      await runBatchProject(editingProject.id, { chapter_indices: [selectedChapterIndex] });
+      const ch = chaptersList.find((c) => c.chapter_index === selectedChapterIndex);
+      setMessage(`已提交试跑「${ch?.chapter_title ?? `第 ${selectedChapterIndex + 1} 章`}」，完成后可试听验收再跑全本。`);
+      await onRefreshProjects();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "按章节试跑失败。");
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleDeleteProjectWithFiles = async (project: BatchProject) => {
+    const confirmed = await requestConfirmation({
+      title: "删除项目并清理已生成音频？",
+      message: `将永久移除项目「${project.title}」及其在输出目录中已生成的全部音频片段文件，无法恢复。`,
+      confirmLabel: "删除记录并清盘",
+      tone: "danger"
+    });
+    if (!confirmed) return;
+    setBusyAction(`delete-files:${project.id}`);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await deleteBatchProject(project.id, true);
+      if (editingProjectId === project.id) {
+        handleNewProject();
+      }
+      setMessage(`已删除「${project.title}」并清理 ${res.deleted_files ?? 0} 个音频文件。`);
+      await onRefreshProjects();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "清理批量项目失败。");
     } finally {
       setBusyAction(null);
     }
@@ -3189,6 +3231,19 @@ export function BatchDubbingWorkspace({
                     </select>
                   )}
 
+                  {chaptersList.length > 1 && selectedChapterIndex !== null && !["queued", "running", "cancelling"].includes(editingProject.status) && (
+                    <button
+                      type="button"
+                      className="batchMiniBtn primary"
+                      disabled={busyAction !== null}
+                      title="仅生成当前选中的这一章，方便长篇有声书先试听音色与节奏"
+                      onClick={() => void handleTrialRunSelectedChapter()}
+                    >
+                      <Play size={12} />
+                      <span>试跑本章</span>
+                    </button>
+                  )}
+
                   <div className="batchFilterPills" role="group" aria-label="按状态筛选段落">
                     {(
                       [
@@ -4007,15 +4062,28 @@ export function BatchDubbingWorkspace({
                       </button>
 
                       {!isBusyThis && (
-                        <button
-                          type="button"
-                          className="batchTinyBtn danger"
-                          title="删除项目记录（不删除已生成音频）"
-                          disabled={Boolean(busyAction)}
-                          onClick={() => void handleRunProjectAction(project, "delete")}
-                        >
-                          <Trash2 size={12} />
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            className="batchTinyBtn danger"
+                            title="仅删除项目记录（保留已生成音频文件）"
+                            disabled={Boolean(busyAction)}
+                            onClick={() => void handleRunProjectAction(project, "delete")}
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                          {project.segments.some((seg) => Boolean(seg.result?.file_path)) && (
+                            <button
+                              type="button"
+                              className="batchTinyBtn danger"
+                              title="删除项目记录并同步清理输出目录中的已生成音频文件"
+                              disabled={Boolean(busyAction)}
+                              onClick={() => void handleDeleteProjectWithFiles(project)}
+                            >
+                              <span>清盘</span>
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
                   </div>

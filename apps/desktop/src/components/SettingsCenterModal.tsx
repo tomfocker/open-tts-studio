@@ -3,11 +3,13 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Copy,
   Cpu,
   Download,
   FolderOpen,
   HardDrive,
   Info,
+  Keyboard,
   Loader2,
   Mic2,
   Moon,
@@ -23,13 +25,18 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sun,
+  Trash2,
   Upload,
   Wand2,
   Waves,
   Wifi,
+  Wrench,
   X
 } from "lucide-react";
-import { type CSSProperties, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { type CSSProperties, type Dispatch, type RefObject, type SetStateAction, useCallback, useEffect, useState } from "react";
+
+import { cleanupTempCache, fetchTempCacheSummary } from "../api";
+import type { TempCacheSummary } from "../types";
 
 import type {
   AccentTheme,
@@ -204,6 +211,121 @@ export function SettingsCenterModal(props: SettingsCenterModalProps) {
   const anyDirty = settingsDirty || globalLlmDirty;
   const settingsHydrating = appSettingsLoading && !appSettings;
   const hasDesktopStorage = Boolean(window.desktopStorage);
+
+  const [tempCache, setTempCache] = useState<TempCacheSummary | null>(null);
+  const [tempCacheLoading, setTempCacheLoading] = useState(false);
+  const [tempCacheCleaning, setTempCacheCleaning] = useState(false);
+  const [opsFeedback, setOpsFeedback] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  const [backendRestarting, setBackendRestarting] = useState(false);
+
+  const refreshTempCache = useCallback(async () => {
+    setTempCacheLoading(true);
+    try {
+      const summary = await fetchTempCacheSummary(false);
+      setTempCache(summary);
+    } catch {
+      // ignore if offline
+    } finally {
+      setTempCacheLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (settingsSection === "system" && online) {
+      void refreshTempCache();
+    }
+  }, [online, refreshTempCache, settingsSection]);
+
+  const formatCacheBytes = (bytes: number) => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  };
+
+  const handleCleanupTempCache = async (orphansOnly: boolean) => {
+    setTempCacheCleaning(true);
+    setOpsFeedback(null);
+    try {
+      const result = await cleanupTempCache(orphansOnly);
+      setOpsFeedback({
+        tone: "ok",
+        text: `已清理 ${result.deleted_files} 个临时缓存文件，释放 ${formatCacheBytes(result.freed_bytes)}。`
+      });
+      await refreshTempCache();
+    } catch (err) {
+      setOpsFeedback({ tone: "error", text: err instanceof Error ? err.message : "清理临时缓存失败。" });
+    } finally {
+      setTempCacheCleaning(false);
+    }
+  };
+
+  const handleOpenLogsDir = async () => {
+    setOpsFeedback(null);
+    try {
+      if (window.desktopSystem?.openLogsDir) {
+        const opened = await window.desktopSystem.openLogsDir();
+        setOpsFeedback({ tone: "ok", text: `已打开日志目录：${opened}` });
+      } else {
+        setOpsFeedback({ tone: "error", text: "浏览器预览模式不支持打开本机日志目录，请在桌面客户端操作。" });
+      }
+    } catch (err) {
+      setOpsFeedback({ tone: "error", text: err instanceof Error ? err.message : "打开日志目录失败。" });
+    }
+  };
+
+  const handleRestartBackend = async () => {
+    setBackendRestarting(true);
+    setOpsFeedback(null);
+    try {
+      if (window.desktopBackend?.restart) {
+        const res = await window.desktopBackend.restart();
+        setOpsFeedback({
+          tone: res.ready ? "ok" : "error",
+          text: res.ready ? "本地后端已重启并恢复在线。" : res.message ?? "后端重启未就绪，请查看日志。"
+        });
+      } else {
+        setOpsFeedback({ tone: "error", text: "当前未运行在 Electron 托管后端模式下，无法一键重启。" });
+      }
+    } catch (err) {
+      setOpsFeedback({ tone: "error", text: err instanceof Error ? err.message : "重启后端失败。" });
+    } finally {
+      setBackendRestarting(false);
+    }
+  };
+
+  const handleCopyDiagnosticSummary = async () => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      appVersion: appUpdate?.currentVersion ?? "dev",
+      online,
+      apiBase: apiBaseLabel,
+      storageRoot: currentStorageRoot,
+      modelStoreRoot: currentModelStoreRoot,
+      defaultModel: settingsDraft.default_model_id,
+      models: modelInstances.map((item) => ({
+        id: item.model_id,
+        status: item.status,
+        enabled: item.enabled,
+        lastError: item.last_error ?? null
+      })),
+      tempCache: tempCache
+        ? { fileCount: tempCache.file_count, totalBytes: tempCache.total_bytes }
+        : null,
+      gpu: systemStatus?.gpu ?? null
+    };
+    const text = JSON.stringify(payload, null, 2);
+    try {
+      if (window.desktopClipboard?.writeText) {
+        await window.desktopClipboard.writeText(text);
+      } else {
+        await navigator.clipboard.writeText(text);
+      }
+      setOpsFeedback({ tone: "ok", text: "已复制系统诊断摘要（不含 API Key 与 Cookie）到剪贴板。" });
+    } catch {
+      setOpsFeedback({ tone: "error", text: "复制诊断摘要失败，请检查剪贴板权限。" });
+    }
+  };
 
   const currentStorageRoot = storageInfo?.currentRoot ?? appSettings?.storage_root ?? "";
   const currentModelStoreRoot =
@@ -1168,6 +1290,174 @@ export function SettingsCenterModal(props: SettingsCenterModalProps) {
                     {settingsMigrationAction === "import" ? <Loader2 className="spin" size={15} /> : <Upload size={15} />}
                     <span>{settingsMigrationAction === "import" ? "导入中…" : "导入配置备份"}</span>
                   </button>
+                </div>
+              </section>
+
+              <section className="scCard" id="settings-ops-diagnostics">
+                <div className="scCardHeader">
+                  <div className="scCardTitleWrap">
+                    <span className="scCardIcon"><Wrench size={16} strokeWidth={2} /></span>
+                    <div>
+                      <strong>运维诊断与临时缓存清理</strong>
+                      <span>快速定位日志、重启本地服务与清理转写/分轨/听书临时媒体缓存（不删除成果中心成品）</span>
+                    </div>
+                  </div>
+                  <span className={online ? "scBadge ready" : "scBadge warn"}>
+                    {online ? "后端在线" : "后端离线"}
+                  </span>
+                </div>
+
+                <div className="scActionRow" style={{ flexWrap: "wrap", gap: "8px" }}>
+                  <button
+                    type="button"
+                    className="secondaryAction settingsAction"
+                    disabled={!window.desktopSystem?.openLogsDir}
+                    title={window.desktopSystem?.openLogsDir ? "在资源管理器打开桌面端与 API 日志目录" : "仅桌面客户端支持"}
+                    onClick={() => void handleOpenLogsDir()}
+                  >
+                    <FolderOpen size={15} />
+                    <span>打开日志目录</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="secondaryAction settingsAction"
+                    onClick={() => void handleCopyDiagnosticSummary()}
+                  >
+                    <Copy size={15} />
+                    <span>复制诊断摘要</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="secondaryAction settingsAction"
+                    disabled={!window.desktopBackend?.restart || backendRestarting}
+                    title={window.desktopBackend?.restart ? "安全重启本地托管 Python API 后端" : "仅 Electron 托管模式支持"}
+                    onClick={() => void handleRestartBackend()}
+                  >
+                    {backendRestarting ? <Loader2 className="spin" size={15} /> : <RefreshCw size={15} />}
+                    <span>{backendRestarting ? "重启中…" : "重启本地后端"}</span>
+                  </button>
+                </div>
+
+                <div
+                  style={{
+                    marginTop: "10px",
+                    padding: "10px 12px",
+                    borderRadius: "10px",
+                    border: "1px solid var(--line)",
+                    background: "var(--surface-well)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "12px",
+                    flexWrap: "wrap"
+                  }}
+                >
+                  <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                    <strong style={{ fontSize: "13px" }}>
+                      临时媒体缓存：{tempCacheLoading ? "扫描中…" : tempCache ? `${formatCacheBytes(tempCache.total_bytes)}（${tempCache.file_count} 个文件）` : "—"}
+                    </strong>
+                    <small style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>
+                      包含旧任务上传的临时音视频副本与听书切片；清理不影响音色库与成果中心。
+                    </small>
+                  </div>
+                  <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      className="pathPickButton"
+                      disabled={tempCacheLoading || tempCacheCleaning || !online}
+                      onClick={() => void refreshTempCache()}
+                    >
+                      <RefreshCw className={tempCacheLoading ? "spin" : undefined} size={13} />
+                      <span>刷新统计</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="pathPickButton"
+                      disabled={tempCacheCleaning || !online || !tempCache || tempCache.file_count === 0}
+                      onClick={() => void handleCleanupTempCache(true)}
+                    >
+                      <Trash2 size={13} />
+                      <span>仅清孤立缓存</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="secondaryAction settingsAction"
+                      disabled={tempCacheCleaning || !online || !tempCache || tempCache.file_count === 0}
+                      onClick={() => void handleCleanupTempCache(false)}
+                    >
+                      {tempCacheCleaning ? <Loader2 className="spin" size={14} /> : <Trash2 size={14} />}
+                      <span>一键清理缓存</span>
+                    </button>
+                  </div>
+                </div>
+
+                {opsFeedback && (
+                  <div
+                    role={opsFeedback.tone === "error" ? "alert" : "status"}
+                    className={opsFeedback.tone === "error" ? "settingsFeedback error" : "settingsFeedback"}
+                    style={{ marginTop: "8px" }}
+                  >
+                    {opsFeedback.tone === "error" ? <AlertCircle size={15} /> : <CheckCircle2 size={15} />}
+                    <span>{opsFeedback.text}</span>
+                  </div>
+                )}
+              </section>
+
+              <section className="scCard" id="settings-shortcuts-cheatsheet">
+                <div className="scCardHeader">
+                  <div className="scCardTitleWrap">
+                    <span className="scCardIcon"><Keyboard size={16} strokeWidth={2} /></span>
+                    <div>
+                      <strong>快捷键速查表</strong>
+                      <span>输入框聚焦时自动避让字母键与空格，不会误触</span>
+                    </div>
+                  </div>
+                </div>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+                    gap: "8px",
+                    fontSize: "12.5px"
+                  }}
+                >
+                  {[
+                    ["Ctrl + 1 ~ 9", "快速切换 9 大工作台"],
+                    ["Ctrl + ,", "打开 / 关闭设置中心"],
+                    ["Ctrl + Enter", "创作台立即开始生成语音"],
+                    ["Space", "播放 / 暂停当前试听（非输入态）"],
+                    ["I / O / L", "媒体采样：设起点 / 设终点 / 循环选区"],
+                    ["Esc", "仅关闭当前弹窗或抽屉（不误退工作台）"]
+                  ].map(([keys, desc]) => (
+                    <div
+                      key={keys}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "8px",
+                        padding: "7px 10px",
+                        borderRadius: "8px",
+                        border: "1px solid var(--line)",
+                        background: "var(--surface-well)"
+                      }}
+                    >
+                      <kbd
+                        style={{
+                          fontFamily: "JetBrains Mono, Consolas, monospace",
+                          fontSize: "11.5px",
+                          padding: "2px 6px",
+                          borderRadius: "5px",
+                          border: "1px solid var(--line)",
+                          background: "var(--surface-card)",
+                          whiteSpace: "nowrap"
+                        }}
+                      >
+                        {keys}
+                      </kbd>
+                      <span style={{ color: "var(--muted)", textAlign: "right" }}>{desc}</span>
+                    </div>
+                  ))}
                 </div>
               </section>
 

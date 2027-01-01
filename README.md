@@ -1,51 +1,59 @@
 # OpenTTS Studio
 
-OpenTTS Studio 是一个 Windows 桌面端本地 TTS 工作台：统一管理可用的开源模型包，提供桌面生成界面和本地 HTTP API，并让音色、模型目录、运行时状态和生成结果可追踪。
+OpenTTS Studio 是一个面向 Windows 桌面端的本地与云端一体化语音创作工作台：统一管理开源本地语音模型包与云端适配器，提供 **9 大专业工作台**、桌面级流式实时语音对话、自动闪避配乐混音、长篇有声书/多角色广播剧批量配音、本地 HTTP API 及原生 MCP Server。
 
-## 当前能力
+---
 
-- 当前提供的语音引擎：IndexTTS2、VoxCPM2、Breeze TTS 2，以及独立维护的豆包 Web TTS 适配器。
-- 模型包统一放在项目根目录的 [`models`](models/README.md)；运行时、权重与懒人包文件均留在本机，不进入 Git。
-- 模型中心与一键安装适配：支持目录登记、健康检查、稳定包标记与维护备注；新增跨环境一键模型安装器（已支持 **VoxCPM2**、**IndexTTS 2.5** 与 **Breeze TTS 2** 自管 `.venv`、官方源码/权重与离线辅助缓存下载、国内镜像自动回退、SHA-256 完整性校验与首次合成冒烟验证，同时向下兼容旧版 2.0 懒人包且自动避让不覆盖）。
-- 运行时管理：按需启动、显示运行状态、空闲自动释放显存、手动停止；不会终止外部懒人包自行启动的服务。
-- 本地语音增强对比：DeepFilterNet3 与 MossFormer2_SE_48K 使用可选的独立 Python 运行时，串行清理同一条音视频素材并保留原文件；不上传媒体或自动下载模型。
-- 桌面端音色库：可将本地参考音频或生成结果一键加入音色库。
-- 参考音频导入后会立即在后台识别原文；识别完成后自动恢复当前语音模型预热，减少首次生成等待。
-- Qwen3-ASR 与最终音频强制对齐优先使用独立的 NVIDIA CUDA 运行时；未安装时自动回退 DirectML/Vulkan，再回退 CPU，不影响任何 TTS 模型的加载。
-- 便携音色包：参考音频与对应文本可导出为 ZIP，在其他生产环境一键导入。
-- B 站取样：桌面端扫码登录、视频/番剧解析、分 P/剧集选择、音频下载、FFmpeg 转 WAV/裁剪、取消任务，并直接入库。
-- 豆包工作台：29 个原版音色、语速/音调、MP3/WAV、扫码登录、Cookie 加密池、账号轮换/验证/限次，以及 OpenAI 兼容语音接口。
-- 阅读集成：连接“阅读”Web 服务、生成实时/预制朗读配置、缓存整本正文、批量预制章节音频，并管理可暂停/恢复/取消/重试的持久任务。
-- 主动模型预热：手动切换模型后立即安全释放冲突显存并等待新模型就绪；IndexTTS2 提供温度、Top-P、Top-K、束搜索、重复惩罚和最大音频 Token 参数。
-- 本地 API：`/v1/audio/speech`、`/v1/tts/speech` 与标准 OpenAI 音频流入口 `/v1/openai/audio/speech`（以及 `/v1/audio/speech` 的 `stream: true` / `Accept: audio/*` / `?raw_audio=true`）；豆包支持自动解析 `style_id`、目录数字 ID 与音色名，并对 MP3/WAV 实测时长。
-- 原生本地 MCP Server：挂载在 `/mcp/`（Streamable HTTP JSON-RPC 2.0），直接向 Antigravity、Claude Code、Cursor 等 Agent 暴露语音合成（含后台异步任务与已授权角色服务端路由）、强制对齐、本地转写、语音增强、音频分轨、系统显存状态查询，以及跨环境本地模型一键安装（`list_installable_models` / `install_local_model`）。
-- 实时语音交互：桌面端“实时”工作台通过 `/v1/realtime` WebSocket 串接 Silero VAD、VoxCPM2 ASR、OpenAI 兼容 LLM 和 VoxCPM2 语音回复；支持文字输入、麦克风、逐句播放、上下文清除和开口打断。
+## 九大工作台与核心能力
 
-## 实时语音交互
+1. **本地 TTS 创作台**：
+   - 统一调度 **VoxCPM2**（48 kHz 文本生成/音色设计/可控克隆/极致克隆）、**IndexTTS 2.5**（情绪控制、原生语速 `speed`、温度/Top-P/Top-K/束搜索）与 **Breeze TTS 2**（24 kHz 克隆/风格控制/原生 TATA 声学续接）。
+   - 左侧音色库支持快速搜索、`★` 收藏置顶/筛选、多参考片段管理、内置波形裁切、自动识别参考台词与「提取干净人声」；创作台内置草稿防抖自动快照与全局快捷键（`Ctrl+1..9`、`Ctrl+,`、`Ctrl+Enter`、`Space`）。
+2. **云端 TTS（豆包 Web TTS）**：
+   - 29 个原版音色、语速/音调、MP3/WAV 输出、桌面端扫码登录、DPAPI 加密多账号 Cookie 池与自动轮换；支持一键入音色库、拆入批量配音与全局配乐混音。
+3. **批量配音（有声书 / 多角色广播剧）**：
+   - 支持直接导入 **TXT / EPUB / DOCX / MD / SRT / VTT**，自动分章与智能平衡分段（修复 EPUB `../` 相对路径与短首行误吞）；自动识别 `角色（情绪）：台词` 多角色广播剧剧本并构建角色选角表。
+   - 后端采用 **单项目独立分文件存储**（`projects-index.json` + `data/projects/<id>.json`）与 **本地 GPU / 云端双执行器解耦队列**（豆包云端长篇与本地模型并行不互卡）；支持 **按章节试跑**、音色一致度检测与自动重抽、Breeze TATA 按角色跨句续接、从任意段连续试听（`0.75x–2x`）、单段直改、整轨/按章导出并叠加 **自动闪避 BGM**，以及删除联动清盘。
+4. **实时对话（本地流式 + 云端零显存）**：
+   - **本地流式实时**：通过 `/v1/realtime` WebSocket 串接 **Silero VAD + Smart Turn v3**、**CPU 零显存 SenseVoiceSmall ASR**、OpenAI 兼容 LLM，以及 **Breeze TTS 2** / **VoxCPM2** 流式发声；支持 Siri 液态光球舞台、压音插言（Ducking Barge-in）、耳机/音箱输出设备切换（`setSinkId`）与多会话归档/导出 Markdown & TXT。
+   - **云端零显存实时**：同样配备 Siri 光球、4 套人设预设、CPU 拾音 + 豆包云端语音通话、`AbortController` 一键中止、失败消息隔离重试与会话归档。
+5. **转写文字**：
+   - 支持 **SenseVoiceSmall** 与 **Qwen3-ASR 1.7B + 强制对齐**，放开多语种识别（`auto / zh / en / ja / ko / yue`）与多语种翻译（含中文/自定义目标语）；提供可滚动逐句编辑的 SRT 字幕表、点击跳播原音、草稿保护、导出校对后 SRT，以及一键发送到本地 TTS / 云端 TTS / 批量配音。
+6. **媒体采样**：
+   - 支持本地音视频与 B 站扫码解析/分 P/仅提取音频/取消下载；内置 `AudioWaveform` 波形剪辑（前置大文件体积保护防 OOM）、`Space` 播停 / `I` `O` 打点 / `L` 循环选区；选区可直接存音色库、存配乐库或送去分轨/增强/转写。
+7. **语音增强**：
+   - 集成 **DeepFilterNet3**（随包自带原生免 Python 极速版）与 **MossFormer2_SE_48K**；支持原声（A）与增强结果（B/C）**同步时间轴盲测 A/B 切换**与真实波形对照，成品一键入音色库或转入转写/分轨。
+8. **音频分轨**：
+   - 基于 **MDX-Net（Vocals FT / MDX23C HQ / Karaoke 2）** 分离干声与伴奏；人声轨一键存入音色库或送去增强/采样/转写，伴奏轨一键存入配乐库或直接打开配乐混音台。
+9. **成果中心 + 全局 BGM 自动闪避混音台**：
+   - 统一检索本地/云端/批量/增强/分轨/转写产物，支持真实音频波形定位试听、按时间/体积/时长/名称排序、安全重命名与跨工作台流转。
+   - 全局配乐混音台（`POST /v1/bgm/mix`）支持本地上传、网易云/抖音收藏自动同步、循环/淡入淡出，以及 **FFmpeg `sidechaincompress` + 纯 NumPy RMS 包络降级**人声自动闪避混音，一步直出归档。
 
-在“实时”工作台填入 OpenAI 兼容 LLM 地址和模型名后即可使用；例如本机 Ollama 的地址通常是 `http://127.0.0.1:11434/v1`。API Key 只保留在当前前端会话内存，不写入本地配置。
+---
 
-首次语音交互需在“设置 → 本地模型”确认 VoxCPM2 已启用且健康。实时模块会使用同一 GPU 串行槽位，不会与普通 TTS/批量任务同时抢占显存。Silero VAD 随桌面包一同提供，无需额外下载；LLM 与 VoxCPM2 权重仍由用户在本机准备。
+## 进阶基础能力
 
-默认的“Whispera 流式（自动回退）”会在不改动用户 VoxCPM2 模型包的前提下，启动 Whispera 原有的 `voxcpm.streaming_service`，直接使用其 `generate_streaming` 输出 PCM 首块。现有 VoxCPM2 HTTP `/tts` 接口保留为兼容回退，用户也可以在实时工作台明确切换到该模式。
+- **多音字 / 专有名词发音词典**（`data/config/lexicon.json`）：在设置中心「常规偏好」维护全局与批量项目级词条/正则替换，支持按引擎作用域过滤与实时预览，自动作用于本地与云端合成前处理。
+- **跨环境模型一键安装与运维体检**：
+  - 自动探测 NVIDIA GPU / CUDA / `uv` 与磁盘空间，为 **VoxCPM2 / IndexTTS 2.5 / Breeze TTS 2** 及 ASR / 增强 / 分轨工具自动创建隔离 `.venv` 并断点下载权重（自动避让受保护旧版懒人包）。
+  - 展示已安装模型实占体积并支持安全清理 `.cache`/`.part` 下载缓存；设置中心「外观与系统」提供一键打开日志目录、复制脱敏诊断摘要、一键重启托管后端、临时媒体缓存统计清理与快捷键速查表。
+- **桌面端稳定守护（Electron）**：单实例锁、运行中批量/合成任务防误关二次确认、暗色主题启动背景持久化防闪白、渲染崩溃/无响应恢复、`ErrorBoundary` 局部兜底与 10 MB 日志轮转。
+- **本地 HTTP API & 19 项原生 MCP 工具**：
+  - 语音接口：`/v1/audio/speech`、`/v1/tts/speech`、OpenAI 兼容流 `/v1/openai/audio/speech`、`/v1/bgm/mix`、`/v1/lexicon/*`、`/v1/realtime`、`/v1/realtime/sessions`。
+  - 原生 MCP Server（挂载 `/mcp/`，Streamable HTTP JSON-RPC 2.0，线程池非阻塞执行）：暴露 **19 项生产工具**，涵盖语音合成、显存释放（`release_model_runtime`）、任务查询/取消/重试、批量有声书创建与合并、音色干声净化质检、BGM 列表与自动闪避混音、强制对齐、转写、增强、分轨及模型一键安装。
 
-流式服务与普通 VoxCPM2 服务共享 OpenTTS 的 GPU 串行槽位：启动流式服务前会释放普通服务，反之亦然。首次启动需要加载 VoxCPM2 权重；同一会话内的后续句子会复用已加载的流式模型。上游 WebSocket 服务、PCM 首块和 `tts.interrupt` 均已在本机 VoxCPM2 运行时实际验证。
+---
 
-当用户开口打断时，OpenTTS 会先发送上游 `tts.interrupt`；为避免正在执行的 CUDA step 与下一轮 ASR 争用显存，受 OpenTTS 管理的流式子进程会被安全停止。下一轮需要流式 TTS 时会重新加载模型。这是当前上游模型推理不可抢占时优先保证稳定性的取舍。
+## 豆包 Web TTS 与 B 站取样边界
 
-## 豆包 Web TTS 边界
+- 豆包适配器使用豆包网页端内部协议，需用户自行登录个人账号；Cookie 在 Windows 上使用 DPAPI 加密保存于本机并被 Git 忽略。架构与维护见 [`docs/doubao-maintenance.md`](docs/doubao-maintenance.md)。
+- B 站取样仅用于已获授权或可合法使用的素材，入库前需确认授权状态；下载与缓存均留在本机。
 
-豆包适配器使用豆包网页端内部 WebSocket，而不是火山引擎官方 API。它需要用户自己的豆包登录 Cookie，接口地址和协议可能随上游网页版本变化，不提供官方稳定性或商业 SLA。Cookie 在 Windows 上使用 DPAPI 加密，仅当前 Windows 用户可解密；扫码会话、Cookie、阅读正文缓存和预制音频都保存在本机并被 Git 忽略。
+---
 
-原项目的语音、账号、阅读、缓存、设置和本地文档能力已用 Python/React 重写。远程公告、远程文档和上传 ZIP 覆盖运行程序不会恢复：公告改为本地空结果，文档读取当前项目文件，更新统一使用 Electron 更新流程。架构、接口、数据目录和维护方法见 [`docs/doubao-maintenance.md`](docs/doubao-maintenance.md)。
+## 开发运行与测试
 
-## B 站取样边界
-
-取样仅应使用已获得授权、拥有权利或可合法使用的内容。入库时需由用户确认授权状态；下载音频、登录会话和生成结果均为本机数据，不会提交到版本库。
-
-## 开发运行
-
-后端：
+后端 API：
 
 ```powershell
 cd apps/api
@@ -59,54 +67,29 @@ cd apps/desktop
 npm run desktop
 ```
 
-## Windows 客户端与更新
+自动化验证：
 
 ```powershell
-cd apps/desktop
-npm run package:win
-```
-
-构建输出在 `apps/desktop/release`：`Setup` 是安装版，`Portable` 是免安装版。安装包会携带 Electron、本地 API、独立 Python 运行时和豆包 AAC 转码所需的 FFmpeg；不会包含大体积模型权重。首次启动后，请在“设置 → 本地模型”中登记或下载模型目录。
-
-正式安装版会在启动后从 GitHub Releases 检查更新，也可在“设置 → 应用更新”手动检查、下载并重启安装。发布新版本时，上传 `Setup`、对应 `.blockmap` 和 `latest.yml` 到同一个 GitHub Release；便携版可作为额外下载项。
-
-### 日常本地打包
-
-本地调试或需要快速分发测试包时，继续使用：
-
-```powershell
-cd apps/desktop
-npm run package:win
-```
-
-这会在 `apps/desktop/release` 生成安装版、便携版、`latest.yml`、安装版 `.blockmap` 与 SHA-256 校验清单。本地构建不会自动创建 GitHub Release。
-
-### 正式发布
-
-正式版本由 GitHub Actions 在 Windows 环境中完成，避免依赖某一台开发电脑。发布前先将 `apps/desktop/package.json` 的 `version` 更新为目标版本并推送该提交；随后创建名称完全一致的 `v` 前缀标签：
-
-```powershell
-git tag v0.1.3
-git push origin v0.1.3
-```
-
-工作流会创建 API 虚拟环境、运行 API 与 Electron 测试、打包安装版与便携版，校验更新元数据与产物版本，并创建对应的 GitHub Release，自动上传 `Setup`、`.blockmap`、`latest.yml`、SHA-256 校验清单和便携版。同时会保留 14 天构建诊断包，便于排查发版失败。标签与 `apps/desktop/package.json` 的版本不一致时会直接失败，避免客户端读取到错误更新元数据。带连字符的标签（例如 `v0.1.3-rc.1`）会发布为预发行版。
-
-如需手动校验已下载的文件，可将其 SHA-256 与同版本 Release 中的 `OpenTTS-Studio-<版本>-checksums.txt` 对照：
-
-```powershell
-Get-FileHash .\OpenTTS-Studio-Setup-0.1.3-x64.exe -Algorithm SHA256
-```
-
-当前尚未配置 Windows 代码签名；它不影响安装或自动更新，但首次安装仍可能出现 SmartScreen 提示。
-
-## 验证
-
-```powershell
+# 后端单测
 cd apps/api
 .\.venv\Scripts\python.exe -m pytest -q
 
+# 桌面端类型检查、构建与 Electron 测试
 cd ..\desktop
+npx tsc --noEmit
 npm run build
 npm run test:electron
 ```
+
+## Windows 打包与正式发布
+
+本地构建安装包与便携版（输出位于 `apps/desktop/release`）：
+
+```powershell
+cd apps/desktop
+npm run package:win
+```
+
+正式版本通过 GitHub Actions 在 Windows runner 上发布：更新 `apps/desktop/package.json` 版本号并推送提交后，推送同名 `v` 前缀标签（如 `git tag v0.18.0 && git push origin v0.18.0`），流水线会自动执行测试、打包并上传 `Setup`、`.blockmap`、`latest.yml`、`checksums.txt` 与便携版至 GitHub Releases。
+
+项目长期 AI 自迭代台账与后续演进路线见 [`docs/ai-iteration-backlog.md`](docs/ai-iteration-backlog.md)。

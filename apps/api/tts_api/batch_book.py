@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from io import BytesIO
 from pathlib import PurePosixPath
+import posixpath
 import re
 from typing import Literal
 from urllib.parse import unquote
@@ -27,6 +28,26 @@ _MEDIUM_END_CHARS = set("；;")
 _SOFT_END_CHARS = set("，,、：:")
 _HAS_ENDING_PUNCT_RE = re.compile(r'[。！？!?；;…，,、：:"\'”’」』）】》]$')
 _SUBTITLE_ARROW_RE = re.compile(r"\d{1,2}:\d{2}:\d{2}[,.]\d{3}\s+-->")
+_DRAMA_LINE_RE = re.compile(
+    r"^\s*(?P<speaker>[^：:()（）\[\]【】\s]{1,16})(?:[（(](?P<emotion>[^）)]{1,28})[）)])?\s*[：:]\s*(?P<line>.+?)\s*$"
+)
+_NON_SPEAKER_PREFIXES = {
+    "http",
+    "https",
+    "ftp",
+    "file",
+    "备注",
+    "说明",
+    "注意",
+    "时间",
+    "地点",
+    "场景",
+    "背景",
+    "音效",
+    "bgm",
+    "chapter",
+    "part",
+}
 
 
 @dataclass
@@ -34,6 +55,8 @@ class ParsedBookSegment:
     text: str
     chapter_index: int
     chapter_title: str
+    speaker_name: str | None = None
+    emotion: str | None = None
 
 
 @dataclass
@@ -46,16 +69,22 @@ class ParsedBookResult:
     truncated: bool
     warnings: list[str]
     segments: list[ParsedBookSegment]
+    project_mode: Literal["narration", "drama"] = "narration"
+    roles: list[str] = field(default_factory=list)
 
 
 class _EpubHtmlTextExtractor(HTMLParser):
     _block_tags = {"p", "div", "br", "li", "h1", "h2", "h3", "h4", "h5", "h6", "section", "article"}
+    _heading_tags = {"h1", "h2", "h3"}
     _ignored_tags = {"script", "style", "head", "title", "svg"}
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self._ignored_depth = 0
+        self._heading_depth = 0
+        self._heading_buf: list[str] = []
+        self.first_heading: str | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         lowered = tag.casefold()
@@ -63,17 +92,30 @@ class _EpubHtmlTextExtractor(HTMLParser):
             self._ignored_depth += 1
         if not self._ignored_depth and lowered in self._block_tags:
             self.parts.append("\n")
+        if not self._ignored_depth and lowered in self._heading_tags:
+            self._heading_depth += 1
+            if self.first_heading is None:
+                self._heading_buf = []
 
     def handle_endtag(self, tag: str) -> None:
         lowered = tag.casefold()
         if lowered in self._ignored_tags and self._ignored_depth:
             self._ignored_depth -= 1
+        if not self._ignored_depth and lowered in self._heading_tags and self._heading_depth:
+            self._heading_depth -= 1
+            if self._heading_depth == 0 and self.first_heading is None:
+                candidate = re.sub(r"[ \t]+", " ", "".join(self._heading_buf)).strip()
+                if candidate:
+                    self.first_heading = candidate
+                self._heading_buf = []
         if not self._ignored_depth and lowered in self._block_tags:
             self.parts.append("\n")
 
     def handle_data(self, data: str) -> None:
         if not self._ignored_depth:
             self.parts.append(data)
+            if self._heading_depth > 0 and self.first_heading is None:
+                self._heading_buf.append(data)
 
     def get_text(self) -> str:
         rows = [re.sub(r"[ \t]+", " ", row).strip() for row in "".join(self.parts).splitlines()]
@@ -316,12 +358,39 @@ def _split_txt_into_chapters(text: str, fallback_title: str) -> list[tuple[str, 
     return cleaned or [(fallback_title, normalized)]
 
 
-def _parse_epub_chapters(data: bytes, fallback_title: str) -> list[tuple[str, str]]:
+def _resolve_epub_member_path(opf_path: str, href: str, available_names: set[str]) -> str | None:
+    clean_href = unquote(href.split("#", 1)[0].split("?", 1)[0]).replace("\\", "/").strip()
+    if not clean_href:
+        return None
+    base_dir = PurePosixPath(opf_path.replace("\\", "/")).parent.as_posix()
+    joined = clean_href if base_dir in {"", "."} else posixpath.join(base_dir, clean_href)
+    normalized = posixpath.normpath(joined).lstrip("/")
+    if normalized.startswith("./"):
+        normalized = normalized[2:]
+    if normalized in available_names:
+        return normalized
+    lowered = normalized.casefold()
+    for candidate in available_names:
+        if candidate.casefold() == lowered:
+            return candidate
+    return None
+
+
+def parse_epub_chapters_safe(
+    data: bytes,
+    fallback_title: str,
+    *,
+    max_extracted_bytes: int = MAX_EPUB_EXTRACTED_BYTES,
+    max_chapters: int = MAX_BOOK_CHAPTERS,
+) -> list[tuple[str, str]]:
     try:
         with ZipFile(BytesIO(data)) as archive:
-            extracted_total = sum(info.file_size for info in archive.infolist())
-            if extracted_total > MAX_EPUB_EXTRACTED_BYTES:
-                raise ValueError("EPUB 解压后正文超过 60 MB 上限，请分册导入。")
+            infos = archive.infolist()
+            extracted_total = sum(info.file_size for info in infos)
+            if extracted_total > max_extracted_bytes:
+                limit_mb = max(1, max_extracted_bytes // (1024 * 1024))
+                raise ValueError(f"EPUB 解压后正文超过 {limit_mb} MB 上限，请分册导入。")
+            available_names = {info.filename for info in infos}
             try:
                 container = ElementTree.fromstring(archive.read("META-INF/container.xml"))
             except (KeyError, ElementTree.ParseError) as exc:
@@ -342,14 +411,14 @@ def _parse_epub_chapters(data: bytes, fallback_title: str) -> list[tuple[str, st
             spine = [item.get("idref", "") for item in package.findall(".//{*}spine/{*}itemref")]
             if not spine:
                 raise ValueError("该 EPUB 没有可读取的正文目录。")
-            base = PurePosixPath(opf_path).parent
             chapters: list[tuple[str, str]] = []
             for pos, item_id in enumerate(spine, start=1):
                 href = manifest.get(item_id)
                 if not href:
                     continue
-                clean_href = unquote(href.split("#", 1)[0].split("?", 1)[0])
-                member_path = str((base / clean_href).as_posix())
+                member_path = _resolve_epub_member_path(opf_path, href, available_names)
+                if not member_path:
+                    continue
                 try:
                     raw = archive.read(member_path)
                 except KeyError:
@@ -361,17 +430,185 @@ def _parse_epub_chapters(data: bytes, fallback_title: str) -> list[tuple[str, st
                 if not text:
                     continue
                 rows = text.splitlines()
-                title = rows[0][:80] if rows and (_CHAPTER_HEADING_RE.match(rows[0]) or len(rows[0]) <= 50) else f"第 {pos} 章"
-                body = "\n".join(rows[1:]).strip() if title == rows[0][:80] and len(rows) > 1 else text
+                first_row = rows[0] if rows else ""
+                has_explicit_heading = bool(
+                    first_row
+                    and (
+                        (extractor.first_heading and first_row == extractor.first_heading)
+                        or _CHAPTER_HEADING_RE.match(first_row)
+                    )
+                )
+                if has_explicit_heading:
+                    title = first_row[:80]
+                    body = "\n".join(rows[1:]).strip() if len(rows) > 1 else first_row
+                else:
+                    title = f"第 {pos} 章"
+                    body = text
                 if body:
                     chapters.append((title, body))
-                if len(chapters) >= MAX_BOOK_CHAPTERS:
+                if len(chapters) >= max_chapters:
                     break
     except BadZipFile as exc:
         raise ValueError("EPUB 文件已损坏或不是有效的 ZIP 格式。") from exc
     if not chapters:
         raise ValueError("未能从该 EPUB 中提取到正文。")
     return chapters
+
+
+def _parse_epub_chapters(data: bytes, fallback_title: str) -> list[tuple[str, str]]:
+    return parse_epub_chapters_safe(
+        data,
+        fallback_title,
+        max_extracted_bytes=MAX_EPUB_EXTRACTED_BYTES,
+        max_chapters=MAX_BOOK_CHAPTERS,
+    )
+
+
+def parse_docx_chapters(data: bytes, fallback_title: str) -> list[tuple[str, str]]:
+    """Dependency-free DOCX reader using stdlib zipfile + ElementTree."""
+    try:
+        with ZipFile(BytesIO(data)) as archive:
+            extracted_total = sum(info.file_size for info in archive.infolist())
+            if extracted_total > MAX_EPUB_EXTRACTED_BYTES:
+                raise ValueError("DOCX 解压后体积超过 60 MB 上限，请拆分后导入。")
+            try:
+                doc_xml = archive.read("word/document.xml")
+            except KeyError as exc:
+                raise ValueError("该 DOCX 缺少有效的 word/document.xml 正文。") from exc
+    except BadZipFile as exc:
+        raise ValueError("DOCX 文件已损坏或不是有效的 Word 文档。") from exc
+
+    try:
+        root = ElementTree.fromstring(doc_xml)
+    except ElementTree.ParseError as exc:
+        raise ValueError("DOCX 正文 XML 解析失败。") from exc
+
+    paragraphs: list[tuple[bool, str]] = []
+    for p_el in root.iter():
+        if not p_el.tag.endswith("}p") and p_el.tag != "p":
+            continue
+        is_heading = False
+        for style_el in p_el.iter():
+            if style_el.tag.endswith("}pStyle") or style_el.tag == "pStyle":
+                style_val = ""
+                for attr_k, attr_v in style_el.attrib.items():
+                    if attr_k.endswith("}val") or attr_k == "val":
+                        style_val = (attr_v or "").casefold()
+                        break
+                if any(tok in style_val for tok in ("heading1", "heading2", "heading3", "标题", "title", "heading")):
+                    is_heading = True
+                    break
+        parts: list[str] = []
+        for node in p_el.iter():
+            local = node.tag.rsplit("}", 1)[-1]
+            if local == "t" and node.text:
+                parts.append(node.text)
+            elif local == "tab":
+                parts.append(" ")
+            elif local in {"br", "cr"}:
+                parts.append("\n")
+        line = re.sub(r"[ \t]+", " ", "".join(parts)).strip()
+        if line:
+            paragraphs.append((is_heading, line))
+
+    if not paragraphs:
+        raise ValueError("未能从该 DOCX 中提取到正文。")
+
+    chapters: list[tuple[str, list[str]]] = []
+    current_title = fallback_title
+    current_lines: list[str] = []
+    saw_heading = False
+    for is_heading, text in paragraphs:
+        is_chapter_mark = (is_heading and len(text) <= 80) or (len(text) <= 68 and bool(_CHAPTER_HEADING_RE.match(text)))
+        if is_chapter_mark:
+            saw_heading = True
+            if current_lines:
+                chapters.append((current_title, current_lines))
+                current_lines = []
+            current_title = text[:80]
+        else:
+            current_lines.append(text)
+    if current_lines:
+        chapters.append((current_title, current_lines))
+
+    if not saw_heading:
+        return [(fallback_title, "\n\n".join(text for _, text in paragraphs))]
+
+    cleaned: list[tuple[str, str]] = []
+    for title, lines in chapters[:MAX_BOOK_CHAPTERS]:
+        body = "\n\n".join(lines).strip()
+        if body:
+            cleaned.append((title, body))
+    return cleaned or [(fallback_title, "\n\n".join(text for _, text in paragraphs))]
+
+
+def _parse_drama_chapters(
+    chapters: list[tuple[str, str]],
+    *,
+    force_drama: bool = False,
+) -> tuple[list[ParsedBookSegment], list[str]] | None:
+    """Detect and parse multi-role drama script lines: 角色（情绪）：台词."""
+    total_candidate_lines = 0
+    matched_lines = 0
+    speakers_order: list[str] = []
+    speaker_set: set[str] = set()
+    parsed_rows: list[tuple[int, str, str | None, str | None, str]] = []
+
+    for ch_idx, (ch_title, ch_body) in enumerate(chapters):
+        for raw_line in ch_body.replace("\r\n", "\n").replace("\r", "\n").splitlines():
+            stripped = raw_line.strip()
+            if not stripped:
+                continue
+            if _CHAPTER_HEADING_RE.match(stripped):
+                continue
+            total_candidate_lines += 1
+            m = _DRAMA_LINE_RE.match(stripped)
+            if m:
+                speaker = m.group("speaker").strip()
+                emotion = (m.group("emotion") or "").strip() or None
+                line = m.group("line").strip()
+                if (
+                    speaker
+                    and line
+                    and speaker.casefold() not in _NON_SPEAKER_PREFIXES
+                    and not speaker.isdigit()
+                    and not _CHAPTER_HEADING_RE.match(speaker)
+                ):
+                    matched_lines += 1
+                    if speaker not in speaker_set:
+                        speaker_set.add(speaker)
+                        speakers_order.append(speaker)
+                    parsed_rows.append((ch_idx, ch_title, speaker, emotion, line))
+                    continue
+            parsed_rows.append((ch_idx, ch_title, None, None, stripped))
+
+    if not force_drama:
+        if total_candidate_lines < 3 or matched_lines < 3:
+            return None
+        if len(speakers_order) < 2:
+            return None
+        if matched_lines / max(1, total_candidate_lines) < 0.6:
+            return None
+    else:
+        if matched_lines == 0:
+            return None
+
+    segments: list[ParsedBookSegment] = []
+    for ch_idx, ch_title, speaker, emotion, line in parsed_rows:
+        eff_speaker = speaker or ("旁白" if "旁白" in speaker_set or force_drama else None)
+        if eff_speaker and eff_speaker not in speaker_set:
+            speaker_set.add(eff_speaker)
+            speakers_order.append(eff_speaker)
+        segments.append(
+            ParsedBookSegment(
+                text=line[:5000],
+                chapter_index=ch_idx,
+                chapter_title=ch_title[:80],
+                speaker_name=eff_speaker,
+                emotion=emotion,
+            )
+        )
+    return segments, speakers_order[:24]
 
 
 def parse_batch_source_file(
@@ -382,6 +619,7 @@ def parse_batch_source_file(
     is_cloud: bool = False,
     include_chapter_heading_in_speech: bool = True,
     max_segments: int = MAX_BATCH_SEGMENTS,
+    project_mode: Literal["auto", "narration", "drama"] = "auto",
 ) -> ParsedBookResult:
     if not data:
         raise ValueError("上传的文本文件为空。")
@@ -398,6 +636,11 @@ def parse_batch_source_file(
         encoding = "epub"
         is_subtitle = False
         subtitle_cues: list[str] | None = None
+    elif suffix == ".docx":
+        chapters = parse_docx_chapters(data, book_title)
+        encoding = "docx"
+        is_subtitle = False
+        subtitle_cues = None
     elif suffix in {".txt", ".md", ".srt", ".vtt", ""}:
         decoded, encoding = decode_text_bytes(data)
         if encoding == "utf-8-lossy":
@@ -423,7 +666,29 @@ def parse_batch_source_file(
             subtitle_cues = None
             chapters = _split_txt_into_chapters(decoded, book_title)
     else:
-        raise ValueError("支持导入 TXT、EPUB、MD、SRT、VTT 文件。")
+        raise ValueError("支持导入 TXT、EPUB、DOCX、MD、SRT、VTT 文件。")
+
+    if not is_subtitle and project_mode in {"auto", "drama"}:
+        drama_parsed = _parse_drama_chapters(chapters, force_drama=(project_mode == "drama"))
+        if drama_parsed is not None:
+            drama_segments, drama_roles = drama_parsed
+            truncated = len(drama_segments) > max_segments
+            if truncated:
+                drama_segments = drama_segments[:max_segments]
+                warnings.append(f"剧本超过单项目上限 {max_segments} 句，已自动截取前 {max_segments} 句。")
+            chapter_indices = {s.chapter_index for s in drama_segments}
+            return ParsedBookResult(
+                title=book_title,
+                source_name=source_name,
+                encoding=encoding,
+                chapter_count=max(1, len(chapter_indices)),
+                total_chars=sum(len(s.text) for s in drama_segments),
+                truncated=truncated,
+                warnings=warnings,
+                segments=drama_segments,
+                project_mode="drama",
+                roles=drama_roles,
+            )
 
     segments: list[ParsedBookSegment] = []
     truncated = False
@@ -473,4 +738,6 @@ def parse_batch_source_file(
         truncated=truncated,
         warnings=warnings,
         segments=segments,
+        project_mode="narration",
+        roles=[],
     )

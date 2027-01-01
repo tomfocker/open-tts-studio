@@ -1,6 +1,6 @@
 from typing import Literal
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Body, File, Form, HTTPException, Query, UploadFile
 
 from tts_api.batch_audio import (
     evaluate_project_timbre_consistency,
@@ -11,6 +11,7 @@ from tts_api.batch_audio import (
 from tts_api.batch_book import MAX_BOOK_UPLOAD_BYTES, parse_batch_source_file
 from tts_api.config import get_settings
 from tts_api.projects import build_project_summary, get_project_runner, get_project_store
+from tts_api.registry import ModelRegistry
 from tts_api.schemas import (
     BatchProject,
     BatchProjectCreate,
@@ -22,8 +23,10 @@ from tts_api.schemas import (
     BatchProjectMergeRequest,
     BatchProjectMergeResult,
     BatchProjectRegenerateFlaggedRequest,
+    BatchProjectRunRequest,
     BatchProjectSummary,
     BatchProjectUpdate,
+    BatchRoleVoiceConfig,
     BatchSegment,
     BatchSegmentDraft,
     BatchSegmentPageResponse,
@@ -57,16 +60,49 @@ def list_project_summaries() -> list[BatchProjectSummary]:
     return get_project_store().list_summaries()
 
 
-def _validate_project_model_parameters(model_id: str, cfg: float | None) -> None:
+def _validate_project_model_parameters(
+    model_id: str,
+    cfg: float | None,
+    *,
+    voice_prompt: str | None = None,
+    pitch: int = 0,
+    response_format: str | None = None,
+) -> None:
     if model_id == "voxcpm2" and cfg is not None and cfg > 3.0:
         raise HTTPException(status_code=422, detail="VoxCPM2 的 cfg 必须小于或等于 3.0。")
+    try:
+        model = ModelRegistry(get_settings().model_registry_path).get_model(model_id)
+    except (KeyError, OSError):
+        return
+    if model.adapter == "mock":
+        return
+    caps = set(model.request_capabilities)
+    if voice_prompt and voice_prompt.strip() and "voice_prompt" not in caps:
+        raise HTTPException(status_code=422, detail=f"{model.display_name} 当前不支持 voice_prompt 参数。")
+    if cfg is not None and "cfg" not in caps:
+        raise HTTPException(status_code=422, detail=f"{model.display_name} 当前不支持 cfg 参数。")
+    if pitch and pitch != 0 and "pitch" not in caps:
+        raise HTTPException(status_code=422, detail=f"{model.display_name} 当前不支持 pitch 音调参数。")
+    if response_format:
+        supported = {"wav", "mp3"} if model.adapter == "doubao_web" else {"wav"}
+        if response_format.lower() not in supported:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{model.display_name} 只支持 {', '.join(sorted(supported)).upper()} 输出格式。",
+            )
 
 
 @router.post("/v1/projects", response_model=BatchProject)
 def create_project(payload: BatchProjectCreate) -> BatchProject:
     if not any(segment.text.strip() for segment in payload.segments):
         raise HTTPException(status_code=422, detail="项目至少需要一个非空片段。")
-    _validate_project_model_parameters(payload.model, payload.cfg)
+    _validate_project_model_parameters(
+        payload.model,
+        payload.cfg,
+        voice_prompt=payload.voice_prompt,
+        pitch=payload.pitch,
+        response_format=payload.response_format,
+    )
     project = get_project_store().create(payload)
     return project
 
@@ -76,6 +112,7 @@ async def import_project_file(
     file: UploadFile = File(...),
     title: str | None = Form(default=None),
     model: str = Form(default="voxcpm2"),
+    project_mode: Literal["auto", "narration", "drama"] = Form(default="auto"),
     split_preset: Literal["paragraph_balanced", "paragraph_long", "paragraph_strict", "subtitle_lines"] = Form(
         default="paragraph_balanced"
     ),
@@ -83,6 +120,7 @@ async def import_project_file(
     reference_audio: str | None = Form(default=None),
     reference_text: str | None = Form(default=None),
     emotion: str | None = Form(default=None),
+    voice_prompt: str | None = Form(default=None),
     speed: float = Form(default=1.0),
     pitch: int = Form(default=0),
     response_format: str = Form(default="wav"),
@@ -96,7 +134,14 @@ async def import_project_file(
     include_chapter_heading: bool = Form(default=True),
     auto_run: bool = Form(default=False),
 ) -> BatchProjectImportFileResponse:
-    _validate_project_model_parameters(model, cfg)
+    eff_format = (response_format or ("mp3" if model == "doubao-web" else "wav")).strip()
+    _validate_project_model_parameters(
+        model,
+        cfg,
+        voice_prompt=_clean_optional_form_str(voice_prompt),
+        pitch=pitch,
+        response_format=eff_format,
+    )
     raw_bytes = await file.read(MAX_BOOK_UPLOAD_BYTES + 1)
     if len(raw_bytes) > MAX_BOOK_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="文件超过 25 MB 限制，请分卷后再导入。")
@@ -110,6 +155,7 @@ async def import_project_file(
             preset=split_preset,
             is_cloud=(model == "doubao-web"),
             include_chapter_heading_in_speech=include_chapter_heading,
+            project_mode=project_mode,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -118,11 +164,15 @@ async def import_project_file(
     payload = BatchProjectCreate(
         title=clean_title,
         model=model,
+        project_mode=parsed.project_mode,
+        roles=[BatchRoleVoiceConfig(role_name=role_name) for role_name in parsed.roles],
         segments=[
             BatchSegmentDraft(
                 text=seg.text,
                 chapter_index=seg.chapter_index,
                 chapter_title=seg.chapter_title,
+                speaker_name=seg.speaker_name,
+                emotion=seg.emotion,
             )
             for seg in parsed.segments
         ],
@@ -130,9 +180,10 @@ async def import_project_file(
         reference_audio=_clean_optional_form_str(reference_audio),
         reference_text=_clean_optional_form_str(reference_text),
         emotion=_clean_optional_form_str(emotion),
+        voice_prompt=_clean_optional_form_str(voice_prompt),
         speed=max(0.25, min(4.0, float(speed))),
         pitch=max(-12, min(12, int(pitch))),
-        response_format=(response_format or ("mp3" if model == "doubao-web" else "wav")).strip(),
+        response_format=eff_format,
         cfg=cfg,
         inference_steps=inference_steps,
         normalize=normalize,
@@ -154,6 +205,8 @@ async def import_project_file(
         total_chars=parsed.total_chars,
         truncated=parsed.truncated,
         warnings=parsed.warnings,
+        project_mode=parsed.project_mode,
+        roles=parsed.roles,
     )
 
 
@@ -218,9 +271,16 @@ def patch_project_segment(
 
 
 @router.delete("/v1/projects/{project_id}")
-def delete_project(project_id: str) -> dict[str, str]:
+def delete_project(
+    project_id: str,
+    delete_files: bool = Query(default=False),
+) -> dict[str, object]:
     try:
-        return get_project_store().delete_terminal(project_id)
+        return get_project_store().delete_terminal(
+            project_id,
+            delete_files=delete_files,
+            output_dir=get_settings().output_dir if delete_files else None,
+        )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=f"Unknown project: {project_id}") from exc
     except RuntimeError as exc:
@@ -246,7 +306,16 @@ def update_project(project_id: str, payload: BatchProjectUpdate) -> BatchProject
     updates = payload.model_dump(exclude_unset=True)
     effective_model = updates.get("model", existing.model)
     effective_cfg = updates.get("cfg", existing.cfg)
-    _validate_project_model_parameters(effective_model, effective_cfg)
+    effective_voice_prompt = updates.get("voice_prompt", existing.voice_prompt)
+    effective_pitch = updates.get("pitch", existing.pitch)
+    effective_format = updates.get("response_format", existing.response_format)
+    _validate_project_model_parameters(
+        effective_model,
+        effective_cfg,
+        voice_prompt=effective_voice_prompt,
+        pitch=effective_pitch,
+        response_format=effective_format,
+    )
     try:
         return get_project_store().update(project_id, payload)
     except KeyError:
@@ -256,9 +325,16 @@ def update_project(project_id: str, payload: BatchProjectUpdate) -> BatchProject
 
 
 @router.post("/v1/projects/{project_id}/run", response_model=BatchProject)
-def run_project(project_id: str) -> BatchProject:
+def run_project(
+    project_id: str,
+    payload: BatchProjectRunRequest | None = Body(default=None),
+) -> BatchProject:
     try:
-        return get_project_runner().enqueue(project_id)
+        return get_project_runner().enqueue(
+            project_id,
+            chapter_indices=payload.chapter_indices if payload else None,
+            segment_ids=payload.segment_ids if payload else None,
+        )
     except KeyError:
         raise HTTPException(status_code=404, detail=f"Unknown project: {project_id}")
     except RuntimeError as exc:

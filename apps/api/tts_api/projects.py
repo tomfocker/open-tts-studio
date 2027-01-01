@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import queue
+import shutil
 import threading
 import time
 from datetime import datetime, timezone
@@ -35,6 +36,7 @@ _SYNTHESIS_PARAM_FIELDS = (
     "reference_audio",
     "reference_text",
     "emotion",
+    "voice_prompt",
     "voice",
     "pitch",
     "response_format",
@@ -112,6 +114,7 @@ def build_project_summary(project: BatchProject) -> BatchProjectSummary:
         reference_audio=project.reference_audio,
         reference_text=project.reference_text,
         emotion=project.emotion,
+        voice_prompt=project.voice_prompt,
         voice=project.voice,
         pitch=project.pitch,
         response_format=project.response_format,
@@ -181,7 +184,171 @@ def _summarize_segment_consistencies(
 class BatchProjectStore:
     def __init__(self, projects_file: Path):
         self.projects_file = projects_file
+        self.index_file = projects_file.with_name(f"{projects_file.stem}-index.json")
+        self.projects_dir = projects_file.parent / projects_file.stem
         self._lock = threading.RLock()
+
+    def _atomic_write_json(self, path: Path, payload: object) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        serialized = json.dumps(payload, ensure_ascii=False, indent=2)
+        tmp_path = path.with_name(f".{path.name}.{threading.get_ident()}.{uuid4().hex[:6]}.tmp")
+        try:
+            tmp_path.write_text(serialized, encoding="utf-8")
+            last_exc: OSError | None = None
+            for attempt in range(5):
+                try:
+                    tmp_path.replace(path)
+                    last_exc = None
+                    break
+                except PermissionError as exc:
+                    last_exc = exc
+                    time.sleep(0.02 * (attempt + 1))
+            if last_exc is not None:
+                raise last_exc
+        finally:
+            tmp_path.unlink(missing_ok=True)
+
+    @staticmethod
+    def _backup_corrupt_file(path: Path) -> Path | None:
+        if not path.exists():
+            return None
+        target = path.with_name(f"{path.name}.corrupt")
+        if target.exists():
+            target = path.with_name(f"{path.name}.{int(time.time())}.{uuid4().hex[:4]}.corrupt")
+        try:
+            path.replace(target)
+            return target
+        except OSError:
+            try:
+                shutil.copy2(path, target)
+                return target
+            except OSError:
+                return None
+
+    def _project_path(self, project_id: str) -> Path:
+        safe_id = Path(project_id).name
+        return self.projects_dir / f"{safe_id}.json"
+
+    def _ensure_migrated(self) -> None:
+        if not self.projects_file.exists():
+            return
+        try:
+            raw_text = self.projects_file.read_text(encoding="utf-8")
+            payload = json.loads(raw_text)
+        except json.JSONDecodeError:
+            self._backup_corrupt_file(self.projects_file)
+            return
+        except OSError:
+            return
+
+        raw_projects = payload.get("projects", []) if isinstance(payload, dict) else []
+        existing_index = self._read_index_file_raw()
+        self.projects_dir.mkdir(parents=True, exist_ok=True)
+        for raw in raw_projects:
+            try:
+                project = BatchProject.model_validate(raw)
+            except Exception:
+                continue
+            target = self._project_path(project.id)
+            if not target.exists():
+                self._atomic_write_json(target, project.model_dump(mode="json"))
+            existing_index.setdefault(project.id, build_project_summary(project))
+        self._write_index(existing_index)
+        migrated_path = self.projects_file.with_name(f"{self.projects_file.name}.migrated")
+        try:
+            self.projects_file.replace(migrated_path)
+        except OSError:
+            pass
+
+    def _read_index_file_raw(self) -> dict[str, BatchProjectSummary]:
+        if not self.index_file.exists():
+            return {}
+        try:
+            payload = json.loads(self.index_file.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            self._backup_corrupt_file(self.index_file)
+            return {}
+        except OSError:
+            return {}
+        entries = payload.get("projects", {}) if isinstance(payload, dict) else {}
+        summaries: dict[str, BatchProjectSummary] = {}
+        if isinstance(entries, dict):
+            for pid, raw in entries.items():
+                try:
+                    summary = BatchProjectSummary.model_validate(raw)
+                    summaries[summary.id] = summary
+                except Exception:
+                    continue
+        return summaries
+
+    def _write_index(self, summaries: dict[str, BatchProjectSummary]) -> None:
+        self._atomic_write_json(
+            self.index_file,
+            {
+                "version": 2,
+                "projects": {pid: summary.model_dump(mode="json") for pid, summary in summaries.items()},
+            },
+        )
+
+    def _rebuild_index_from_dir(self) -> dict[str, BatchProjectSummary]:
+        summaries: dict[str, BatchProjectSummary] = {}
+        if not self.projects_dir.is_dir():
+            return summaries
+        for file_path in sorted(self.projects_dir.glob("*.json")):
+            if file_path.name.startswith("."):
+                continue
+            try:
+                raw = json.loads(file_path.read_text(encoding="utf-8"))
+                project = BatchProject.model_validate(raw)
+                summaries[project.id] = build_project_summary(project)
+            except json.JSONDecodeError:
+                self._backup_corrupt_file(file_path)
+            except Exception:
+                continue
+        if summaries:
+            self._write_index(summaries)
+        return summaries
+
+    def _load_index(self) -> dict[str, BatchProjectSummary]:
+        self._ensure_migrated()
+        if self.index_file.exists():
+            summaries = self._read_index_file_raw()
+            if summaries or not self.projects_dir.is_dir():
+                return summaries
+        return self._rebuild_index_from_dir()
+
+    def _load_one(self, project_id: str) -> BatchProject | None:
+        self._ensure_migrated()
+        path = self._project_path(project_id)
+        if not path.is_file():
+            return None
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            return BatchProject.model_validate(raw)
+        except json.JSONDecodeError:
+            self._backup_corrupt_file(path)
+            summaries = self._read_index_file_raw()
+            if project_id in summaries:
+                summaries.pop(project_id, None)
+                self._write_index(summaries)
+            return None
+        except Exception:
+            return None
+
+    def _save_one(self, project: BatchProject) -> None:
+        self._ensure_migrated()
+        self._atomic_write_json(self._project_path(project.id), project.model_dump(mode="json"))
+        summaries = self._read_index_file_raw() if self.index_file.exists() else self._rebuild_index_from_dir()
+        summaries[project.id] = build_project_summary(project)
+        self._write_index(summaries)
+
+    def _delete_one(self, project_id: str) -> None:
+        self._ensure_migrated()
+        self._project_path(project_id).unlink(missing_ok=True)
+        summaries = self._read_index_file_raw()
+        if project_id in summaries:
+            summaries.pop(project_id, None)
+            self._write_index(summaries)
 
     def list(self) -> list[BatchProject]:
         with self._lock:
@@ -189,16 +356,19 @@ class BatchProjectStore:
 
     def list_summaries(self) -> list[BatchProjectSummary]:
         with self._lock:
-            projects = sorted(self._load().values(), key=lambda project: project.updated_at, reverse=True)
-            return [build_project_summary(project) for project in projects]
+            summaries = list(self._load_index().values())
+            return sorted(summaries, key=lambda summary: summary.updated_at, reverse=True)
 
     def get(self, project_id: str) -> BatchProject | None:
         with self._lock:
-            return self._load().get(project_id)
+            return self._load_one(project_id)
 
     def get_summary(self, project_id: str) -> BatchProjectSummary | None:
         with self._lock:
-            project = self._load().get(project_id)
+            summary = self._load_index().get(project_id)
+            if summary is not None:
+                return summary
+            project = self._load_one(project_id)
             return build_project_summary(project) if project is not None else None
 
     def query_segments(
@@ -213,7 +383,7 @@ class BatchProjectStore:
         limit: int = 30,
     ) -> BatchSegmentPageResponse:
         with self._lock:
-            project = self._load().get(project_id)
+            project = self._load_one(project_id)
             if project is None:
                 raise KeyError(project_id)
             chapters = build_chapter_summaries(project)
@@ -261,6 +431,7 @@ class BatchProjectStore:
                 reference_audio=payload.reference_audio,
                 reference_text=payload.reference_text,
                 emotion=payload.emotion,
+                voice_prompt=payload.voice_prompt,
                 voice=payload.voice,
                 pitch=payload.pitch,
                 response_format=payload.response_format,
@@ -280,9 +451,7 @@ class BatchProjectStore:
                 max_drift_rerolls=payload.max_drift_rerolls,
                 max_retries=payload.max_retries,
             )
-            projects = self._load()
-            projects[project.id] = project
-            self._save(projects)
+            self._save_one(project)
             return project
 
     @staticmethod
@@ -313,8 +482,7 @@ class BatchProjectStore:
 
     def update(self, project_id: str, values: BatchProjectUpdate) -> BatchProject:
         with self._lock:
-            projects = self._load()
-            project = self._require_editable(projects, project_id)
+            project = self._require_editable_one(project_id)
             payload = values.model_dump(exclude_unset=True)
             params_changed = any(
                 field in payload and payload[field] != getattr(project, field)
@@ -380,8 +548,7 @@ class BatchProjectStore:
                     )
             payload["updated_at"] = utc_now()
             updated = project.model_copy(update=payload)
-            projects[project_id] = updated
-            self._save(projects)
+            self._save_one(updated)
             return updated
 
     def update_single_segment_text(
@@ -399,8 +566,7 @@ class BatchProjectStore:
         if not clean_text:
             raise ValueError("段落正文不能为空。")
         with self._lock:
-            projects = self._load()
-            project = self._require_editable(projects, project_id)
+            project = self._require_editable_one(project_id)
             next_segments: list[BatchSegment] = []
             updated_segment: BatchSegment | None = None
             needs_resynth = False
@@ -451,8 +617,7 @@ class BatchProjectStore:
                         ),
                     }
                 )
-            projects[project_id] = project.model_copy(update=proj_patch)
-            self._save(projects)
+            self._save_one(project.model_copy(update=proj_patch))
             return updated_segment
 
     def reset_segments(self, project_id: str, segment_ids: list[str]) -> BatchProject:
@@ -461,8 +626,7 @@ class BatchProjectStore:
         if not target_ids:
             raise RuntimeError("请至少选择一个需要重新生成的段落。")
         with self._lock:
-            projects = self._load()
-            project = self._require_editable(projects, project_id)
+            project = self._require_editable_one(project_id)
             matched = 0
             next_segments: list[BatchSegment] = []
             for segment in project.segments:
@@ -491,8 +655,7 @@ class BatchProjectStore:
                     "updated_at": utc_now(),
                 }
             )
-            projects[project_id] = updated
-            self._save(projects)
+            self._save_one(updated)
             return updated
 
     def save_consistency_results(
@@ -502,8 +665,7 @@ class BatchProjectStore:
         summary: BatchConsistencySummary,
     ) -> BatchProject:
         with self._lock:
-            projects = self._load()
-            project = projects.get(project_id)
+            project = self._load_one(project_id)
             if project is None:
                 raise KeyError(project_id)
             next_segments = [
@@ -517,15 +679,13 @@ class BatchProjectStore:
                     "updated_at": utc_now(),
                 }
             )
-            projects[project_id] = updated
-            self._save(projects)
+            self._save_one(updated)
             return updated
 
     def remove_segment_result_history(self, project_id: str, segment_id: str) -> BatchProject:
         """Forget one batch result after its entity file was removed manually."""
         with self._lock:
-            projects = self._load()
-            project = projects.get(project_id)
+            project = self._load_one(project_id)
             if project is None:
                 raise KeyError(project_id)
             if project.status in {BatchProjectStatus.queued, BatchProjectStatus.running, BatchProjectStatus.cancelling}:
@@ -540,27 +700,49 @@ class BatchProjectStore:
                 for item in project.segments
             ]
             updated = project.model_copy(update={"segments": updated_segments, "updated_at": utc_now()})
-            projects[project_id] = updated
-            self._save(projects)
+            self._save_one(updated)
             return updated
 
-    def delete_terminal(self, project_id: str) -> dict[str, str]:
-        """Remove one finished batch project record without deleting generated audio files."""
+    def delete_terminal(
+        self,
+        project_id: str,
+        *,
+        delete_files: bool = False,
+        output_dir: Path | None = None,
+    ) -> dict[str, object]:
+        """Remove one finished batch project record, optionally cleaning managed output audio files."""
         with self._lock:
-            projects = self._load()
-            project = projects.get(project_id)
+            project = self._load_one(project_id)
             if project is None:
                 raise KeyError(project_id)
             if project.status in {BatchProjectStatus.queued, BatchProjectStatus.running, BatchProjectStatus.cancelling}:
                 raise RuntimeError("进行中的批量项目不能删除记录。")
-            projects.pop(project_id, None)
-            self._save(projects)
-            return {"project_id": project_id}
+            deleted_files = 0
+            if delete_files and output_dir is not None:
+                root = output_dir.expanduser().resolve()
+                seen_paths: set[Path] = set()
+                for seg in project.segments:
+                    if seg.result is None or not seg.result.file_path:
+                        continue
+                    try:
+                        cand = Path(seg.result.file_path).expanduser().resolve()
+                        cand.relative_to(root)
+                    except (OSError, ValueError):
+                        continue
+                    if cand in seen_paths or not cand.is_file():
+                        continue
+                    seen_paths.add(cand)
+                    try:
+                        cand.unlink(missing_ok=True)
+                        deleted_files += 1
+                    except OSError:
+                        pass
+            self._delete_one(project_id)
+            return {"project_id": project_id, "deleted_files": deleted_files}
 
     def queue(self, project_id: str) -> BatchProject:
         with self._lock:
-            projects = self._load()
-            project = projects.get(project_id)
+            project = self._load_one(project_id)
             if project is None:
                 raise KeyError(project_id)
             if project.status == BatchProjectStatus.queued:
@@ -579,14 +761,12 @@ class BatchProjectStore:
                     "completed_at": None,
                 }
             )
-            projects[project_id] = queued
-            self._save(projects)
+            self._save_one(queued)
             return queued
 
     def reset_failed(self, project_id: str) -> BatchProject:
         with self._lock:
-            projects = self._load()
-            project = self._require_editable(projects, project_id)
+            project = self._require_editable_one(project_id)
             if project.status != BatchProjectStatus.failed:
                 raise RuntimeError("只有包含失败片段的项目可以重试。")
             segments = [
@@ -604,14 +784,12 @@ class BatchProjectStore:
                     "updated_at": utc_now(),
                 }
             )
-            projects[project_id] = updated
-            self._save(projects)
+            self._save_one(updated)
             return updated
 
     def cancel(self, project_id: str) -> BatchProject:
         with self._lock:
-            projects = self._load()
-            project = projects.get(project_id)
+            project = self._load_one(project_id)
             if project is None:
                 raise KeyError(project_id)
             if project.status in {BatchProjectStatus.cancelling, BatchProjectStatus.cancelled}:
@@ -633,15 +811,13 @@ class BatchProjectStore:
                 )
             else:
                 raise RuntimeError("当前项目不在可停止状态。")
-            projects[project_id] = cancelled
-            self._save(projects)
+            self._save_one(cancelled)
             return cancelled
 
     def pause_with_reason(self, project_id: str, reason: str) -> BatchProject:
         """Pause a running project cleanly (e.g. cloud circuit breaker) while preserving progress."""
         with self._lock:
-            projects = self._load()
-            project = projects.get(project_id)
+            project = self._load_one(project_id)
             if project is None:
                 raise KeyError(project_id)
             segments = [
@@ -659,14 +835,12 @@ class BatchProjectStore:
                     "updated_at": utc_now(),
                 }
             )
-            projects[project_id] = paused
-            self._save(projects)
+            self._save_one(paused)
             return paused
 
     def resume(self, project_id: str) -> BatchProject:
         with self._lock:
-            projects = self._load()
-            project = projects.get(project_id)
+            project = self._load_one(project_id)
             if project is None:
                 raise KeyError(project_id)
             if project.status != BatchProjectStatus.cancelled:
@@ -687,14 +861,12 @@ class BatchProjectStore:
                     "updated_at": utc_now(),
                 }
             )
-            projects[project_id] = resumed
-            self._save(projects)
+            self._save_one(resumed)
             return resumed
 
     def mark_running(self, project_id: str) -> BatchProject:
         with self._lock:
-            projects = self._load()
-            project = projects.get(project_id)
+            project = self._load_one(project_id)
             if project is None:
                 raise KeyError(project_id)
             if project.status != BatchProjectStatus.queued:
@@ -708,14 +880,12 @@ class BatchProjectStore:
                     "updated_at": utc_now(),
                 }
             )
-            projects[project_id] = running
-            self._save(projects)
+            self._save_one(running)
             return running
 
     def mark_segment_running(self, project_id: str, segment_id: str) -> BatchProject | None:
         with self._lock:
-            projects = self._load()
-            project = projects.get(project_id)
+            project = self._load_one(project_id)
             if project is None:
                 raise KeyError(project_id)
             if project.status != BatchProjectStatus.running:
@@ -744,8 +914,9 @@ class BatchProjectStore:
         extra_attempts: int = 0,
     ) -> BatchProject:
         with self._lock:
-            projects = self._load()
-            project = projects[project_id]
+            project = self._load_one(project_id)
+            if project is None:
+                raise KeyError(project_id)
             segments: list[BatchSegment] = []
             found = False
             for segment in project.segments:
@@ -770,8 +941,7 @@ class BatchProjectStore:
                     segments, reference_checked=reference_checked
                 )
             updated = project.model_copy(update=proj_patch)
-            projects[project_id] = updated
-            self._save(projects)
+            self._save_one(updated)
             return updated
 
     def mark_segment_failed(
@@ -783,8 +953,9 @@ class BatchProjectStore:
         extra_attempts: int = 0,
     ) -> BatchProject:
         with self._lock:
-            projects = self._load()
-            project = projects[project_id]
+            project = self._load_one(project_id)
+            if project is None:
+                raise KeyError(project_id)
             segments: list[BatchSegment] = []
             found = False
             for segment in project.segments:
@@ -804,26 +975,36 @@ class BatchProjectStore:
             if not found:
                 raise KeyError(segment_id)
             updated = project.model_copy(update={"segments": segments, "updated_at": utc_now()})
-            projects[project_id] = updated
-            self._save(projects)
+            self._save_one(updated)
             return updated
 
-    def mark_finished(self, project_id: str) -> BatchProject:
+    def mark_finished(self, project_id: str, *, partial_scope: bool = False) -> BatchProject:
         with self._lock:
-            projects = self._load()
-            project = projects[project_id]
+            project = self._load_one(project_id)
+            if project is None:
+                raise KeyError(project_id)
             if project.status == BatchProjectStatus.cancelled:
                 return project
-            status = (
-                BatchProjectStatus.cancelled
-                if project.status == BatchProjectStatus.cancelling
-                else BatchProjectStatus.failed
-                if any(segment.status == BatchSegmentStatus.failed for segment in project.segments)
-                else BatchProjectStatus.completed
+            has_failed = any(segment.status == BatchSegmentStatus.failed for segment in project.segments)
+            all_succeeded = bool(project.segments) and all(
+                segment.status == BatchSegmentStatus.succeeded for segment in project.segments
             )
-            finished = project.model_copy(update={"status": status, "completed_at": utc_now(), "updated_at": utc_now()})
-            projects[project_id] = finished
-            self._save(projects)
+            if project.status == BatchProjectStatus.cancelling:
+                status = BatchProjectStatus.cancelled
+                completed_at = utc_now()
+            elif has_failed:
+                status = BatchProjectStatus.failed
+                completed_at = utc_now()
+            elif partial_scope and not all_succeeded:
+                status = BatchProjectStatus.draft
+                completed_at = None
+            else:
+                status = BatchProjectStatus.completed
+                completed_at = utc_now()
+            finished = project.model_copy(
+                update={"status": status, "completed_at": completed_at, "updated_at": utc_now()}
+            )
+            self._save_one(finished)
             return finished
 
     def recover_after_restart(self) -> list[str]:
@@ -831,7 +1012,6 @@ class BatchProjectStore:
         with self._lock:
             projects = self._load()
             queued_project_ids: list[str] = []
-            changed = False
             for project in projects.values():
                 if project.status == BatchProjectStatus.queued:
                     queued_project_ids.append(project.id)
@@ -852,25 +1032,23 @@ class BatchProjectStore:
                         "updated_at": utc_now(),
                     }
                 )
-                projects[recovered.id] = recovered
-                changed = True
-            if changed:
-                self._save(projects)
+                self._save_one(recovered)
             return sorted(queued_project_ids, key=lambda project_id: projects[project_id].created_at)
 
     def _update_project(self, project_id: str, values: dict) -> BatchProject:
         with self._lock:
-            projects = self._load()
-            project = projects[project_id]
+            project = self._load_one(project_id)
+            if project is None:
+                raise KeyError(project_id)
             updated = project.model_copy(update={**values, "updated_at": utc_now()})
-            projects[project_id] = updated
-            self._save(projects)
+            self._save_one(updated)
             return updated
 
     def _update_segment(self, project_id: str, segment_id: str, values: dict) -> BatchProject:
         with self._lock:
-            projects = self._load()
-            project = projects[project_id]
+            project = self._load_one(project_id)
+            if project is None:
+                raise KeyError(project_id)
             segments: list[BatchSegment] = []
             found = False
             for segment in project.segments:
@@ -885,12 +1063,11 @@ class BatchProjectStore:
             if not found:
                 raise KeyError(segment_id)
             updated = project.model_copy(update={"segments": segments, "updated_at": utc_now()})
-            projects[project_id] = updated
-            self._save(projects)
+            self._save_one(updated)
             return updated
 
-    def _require_editable(self, projects: dict[str, BatchProject], project_id: str) -> BatchProject:
-        project = projects.get(project_id)
+    def _require_editable_one(self, project_id: str) -> BatchProject:
+        project = self._load_one(project_id)
         if project is None:
             raise KeyError(project_id)
         if project.status in {BatchProjectStatus.queued, BatchProjectStatus.running, BatchProjectStatus.cancelling}:
@@ -1001,35 +1178,27 @@ class BatchProjectStore:
         return merged
 
     def _load(self) -> dict[str, BatchProject]:
-        if not self.projects_file.exists():
-            return {}
-        try:
-            payload = json.loads(self.projects_file.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return {}
-        raw_projects = payload.get("projects", []) if isinstance(payload, dict) else []
+        summaries = self._load_index()
         projects: dict[str, BatchProject] = {}
-        for raw in raw_projects:
-            try:
-                project = BatchProject.model_validate(raw)
-            except Exception:
-                continue
-            projects[project.id] = project
+        for pid in list(summaries.keys()):
+            project = self._load_one(pid)
+            if project is not None:
+                projects[project.id] = project
         return projects
 
     def _save(self, projects: dict[str, BatchProject]) -> None:
-        self.projects_file.parent.mkdir(parents=True, exist_ok=True)
-        serialized = json.dumps(
-            {"projects": [project.model_dump(mode="json") for project in projects.values()]},
-            ensure_ascii=False,
-            indent=2,
-        )
-        tmp_path = self.projects_file.with_name(f".{self.projects_file.name}.{threading.get_ident()}.tmp")
-        try:
-            tmp_path.write_text(serialized, encoding="utf-8")
-            tmp_path.replace(self.projects_file)
-        finally:
-            tmp_path.unlink(missing_ok=True)
+        self._ensure_migrated()
+        self.projects_dir.mkdir(parents=True, exist_ok=True)
+        summaries: dict[str, BatchProjectSummary] = {}
+        for pid, project in projects.items():
+            self._atomic_write_json(self._project_path(pid), project.model_dump(mode="json"))
+            summaries[pid] = build_project_summary(project)
+        self._write_index(summaries)
+
+
+def _is_cloud_model(model_id: str | None) -> bool:
+    cleaned = (model_id or "").strip().casefold()
+    return cleaned == "doubao-web" or cleaned.startswith("cloud-")
 
 
 def _is_cloud_auth_error(error_text: str) -> bool:
@@ -1070,36 +1239,85 @@ class BatchProjectRunner:
         self.store = store
         self.synthesize = synthesize
         self.retry_backoff_seconds = retry_backoff_seconds
-        self._queue: queue.Queue[str] = queue.Queue()
+        self._local_queue: queue.Queue[str] = queue.Queue()
+        self._cloud_queue: queue.Queue[str] = queue.Queue()
+        self._queue = self._local_queue
         self._lock = threading.Lock()
-        self._worker: threading.Thread | None = None
+        self._local_worker: threading.Thread | None = None
+        self._cloud_worker: threading.Thread | None = None
+        self._run_scopes: dict[str, tuple[set[int] | None, set[str] | None]] = {}
         for project_id in self.store.recover_after_restart():
-            self._queue.put(project_id)
-        if not self._queue.empty():
-            self._start_worker_if_needed()
+            proj = self.store.get(project_id)
+            if proj is not None and _is_cloud_model(proj.model):
+                self._cloud_queue.put(project_id)
+            else:
+                self._local_queue.put(project_id)
+        if not self._local_queue.empty():
+            self._start_worker_if_needed(is_cloud=False)
+        if not self._cloud_queue.empty():
+            self._start_worker_if_needed(is_cloud=True)
 
-    def enqueue(self, project_id: str) -> BatchProject:
+    def enqueue(
+        self,
+        project_id: str,
+        *,
+        chapter_indices: list[int] | None = None,
+        segment_ids: list[str] | None = None,
+    ) -> BatchProject:
         project = self.store.queue(project_id)
-        self._queue.put(project_id)
-        self._start_worker_if_needed()
-
+        with self._lock:
+            if chapter_indices is not None or segment_ids is not None:
+                self._run_scopes[project_id] = (
+                    {int(idx) for idx in chapter_indices} if chapter_indices is not None else None,
+                    {str(sid) for sid in segment_ids if sid} if segment_ids is not None else None,
+                )
+            else:
+                self._run_scopes.pop(project_id, None)
+        is_cloud = _is_cloud_model(project.model)
+        if is_cloud:
+            self._cloud_queue.put(project_id)
+        else:
+            self._local_queue.put(project_id)
+        self._start_worker_if_needed(is_cloud=is_cloud)
         return project
 
     def cancel(self, project_id: str) -> BatchProject:
+        with self._lock:
+            self._run_scopes.pop(project_id, None)
         return self.store.cancel(project_id)
 
     def resume(self, project_id: str) -> BatchProject:
         project = self.store.resume(project_id)
-        self._queue.put(project_id)
-        self._start_worker_if_needed()
-
+        with self._lock:
+            self._run_scopes.pop(project_id, None)
+        is_cloud = _is_cloud_model(project.model)
+        if is_cloud:
+            self._cloud_queue.put(project_id)
+        else:
+            self._local_queue.put(project_id)
+        self._start_worker_if_needed(is_cloud=is_cloud)
         return project
 
-    def _start_worker_if_needed(self) -> None:
+    def _start_worker_if_needed(self, *, is_cloud: bool = False) -> None:
         with self._lock:
-            if self._worker is None or not self._worker.is_alive():
-                self._worker = threading.Thread(target=self._drain, name="open-tts-batch-runner", daemon=True)
-                self._worker.start()
+            if is_cloud:
+                if self._cloud_worker is None or not self._cloud_worker.is_alive():
+                    self._cloud_worker = threading.Thread(
+                        target=self._drain,
+                        args=(self._cloud_queue,),
+                        name="open-tts-batch-cloud-runner",
+                        daemon=True,
+                    )
+                    self._cloud_worker.start()
+            else:
+                if self._local_worker is None or not self._local_worker.is_alive():
+                    self._local_worker = threading.Thread(
+                        target=self._drain,
+                        args=(self._local_queue,),
+                        name="open-tts-batch-local-runner",
+                        daemon=True,
+                    )
+                    self._local_worker.start()
 
     def _sleep_interruptible(self, project_id: str, seconds: float) -> bool:
         if seconds <= 0:
@@ -1114,7 +1332,27 @@ class BatchProjectRunner:
         cur = self.store.get(project_id)
         return cur is not None and cur.status == BatchProjectStatus.running
 
-    def run_project(self, project_id: str) -> BatchProject:
+    def run_project(
+        self,
+        project_id: str,
+        *,
+        chapter_indices: list[int] | None = None,
+        segment_ids: list[str] | None = None,
+    ) -> BatchProject:
+        with self._lock:
+            queued_scope = self._run_scopes.pop(project_id, None)
+        target_chapters: set[int] | None = (
+            {int(idx) for idx in chapter_indices}
+            if chapter_indices is not None
+            else (queued_scope[0] if queued_scope else None)
+        )
+        target_seg_ids: set[str] | None = (
+            {str(sid) for sid in segment_ids if sid}
+            if segment_ids is not None
+            else (queued_scope[1] if queued_scope else None)
+        )
+        partial_scope = bool(target_chapters is not None or target_seg_ids is not None)
+
         project = self.store.mark_running(project_id)
         if project.status != BatchProjectStatus.running:
             return project
@@ -1186,6 +1424,10 @@ class BatchProjectRunner:
         for segment in project.segments:
             if segment.status == BatchSegmentStatus.succeeded:
                 continue
+            if target_chapters is not None and int(segment.chapter_index or 0) not in target_chapters:
+                continue
+            if target_seg_ids is not None and segment.id not in target_seg_ids:
+                continue
             if self.store.mark_segment_running(project_id, segment.id) is None:
                 break
 
@@ -1229,6 +1471,7 @@ class BatchProjectRunner:
                 reference_audio=eff_ref_audio,
                 reference_text=eff_ref_text,
                 emotion=eff_emotion,
+                voice_prompt=project.voice_prompt,
                 voice=eff_voice,
                 pitch=eff_pitch,
                 response_format=project.response_format,
@@ -1374,7 +1617,7 @@ class BatchProjectRunner:
         if paused_by_circuit_breaker:
             finished = self.store.get(project_id) or project
         else:
-            finished = self.store.mark_finished(project_id)
+            finished = self.store.mark_finished(project_id, partial_scope=partial_scope)
 
         succeeded_total = sum(1 for seg in finished.segments if seg.status == BatchSegmentStatus.succeeded)
         if 0 < succeeded_total <= 400:
@@ -1386,16 +1629,17 @@ class BatchProjectRunner:
                 pass
         return finished
 
-    def _drain(self) -> None:
+    def _drain(self, target_queue: queue.Queue[str] | None = None) -> None:
+        q = target_queue or self._local_queue
         while True:
             try:
-                project_id = self._queue.get_nowait()
+                project_id = q.get_nowait()
             except queue.Empty:
                 return
             try:
                 self.run_project(project_id)
             finally:
-                self._queue.task_done()
+                q.task_done()
 
 
 _project_stores: dict[str, BatchProjectStore] = {}

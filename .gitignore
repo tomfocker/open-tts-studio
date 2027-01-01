@@ -32,6 +32,12 @@ data/config/netease-session.json
 data/config/douyin-bgm-sync.json
 data/bgm/
 data/config/projects.json
+data/config/projects.json.*
+data/config/projects-index.json
+data/config/projects-index.json.*
+data/config/projects/
+data/config/lexicon.json
+data/config/realtime-sessions.json
 data/config/model-packages.json
 data/config/model-provisions.json
 data/config/tasks.json

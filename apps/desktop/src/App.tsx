@@ -142,8 +142,11 @@ import { DoubaoWorkspace } from "./DoubaoWorkspace";
 import { EnhancementWorkspace } from "./EnhancementWorkspace";
 import { MediaSamplerWorkspace, type MediaSamplerVoiceSample } from "./MediaSamplerWorkspace";
 import { LiveOscilloscope } from "./components/LiveOscilloscope";
+import { AssetCenterWorkspace } from "./components/AssetCenterWorkspace";
 import { SettingsCenterModal } from "./components/SettingsCenterModal";
+import { TaskCenterDrawer } from "./components/TaskCenterDrawer";
 import { VinylStageHero } from "./components/VinylStageHero";
+import { VoiceManagerModal } from "./components/VoiceManagerModal";
 import { SeparationWorkspace } from "./SeparationWorkspace";
 import { RealtimeWorkspace } from "./RealtimeWorkspace";
 import { TranscriptionWorkspace } from "./TranscriptionWorkspace";
@@ -6166,321 +6169,6 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [generationStartedAt, loading]);
 
-  function renderAssetCenterWorkspace() {
-    const selected = selectedTaskResult;
-    const selectedIsAudio = selected ? ["audio", "enhancement", "separation"].includes(selected.kind) : false;
-    const selectedIsVideo = selected?.kind === "video";
-    const assetFiltersActive = Boolean(taskCenterSearch || taskCenterResultFilter !== "all" || taskCenterSourceFilter !== "all");
-    const typeFilters = [
-      { id: "all", label: "全部成果", count: taskCenterResults.length, icon: <Library size={16} strokeWidth={1.9} /> },
-      { id: "audio_family", label: "语音音频", count: taskCenterResults.filter((result) => ["audio", "enhancement", "separation"].includes(result.kind)).length, icon: <Volume2 size={16} strokeWidth={1.9} /> },
-      { id: "documents", label: "文字与字幕", count: taskCenterResults.filter((result) => ["transcript", "subtitle", "alignment"].includes(result.kind)).length, icon: <FileText size={16} strokeWidth={1.9} /> },
-      { id: "video", label: "视频素材", count: taskCenterResults.filter((result) => result.kind === "video").length, icon: <Film size={16} strokeWidth={1.9} /> },
-      { id: "ebook", label: "电子书", count: taskCenterResults.filter((result) => result.kind === "ebook").length, icon: <BookOpen size={16} strokeWidth={1.9} /> },
-      { id: "orphan", label: "本地输出文件", count: orphanTaskResultCount, icon: <FolderOpen size={16} strokeWidth={1.9} /> }
-    ];
-
-    function selectAssetResult(resultId: string) {
-      setSelectedTaskResultId(resultId);
-      if (window.matchMedia("(max-width: 640px)").matches) {
-        window.setTimeout(() => {
-          assetInspectorRef.current?.scrollIntoView({
-            // The inspector lives below a nested, auto-height workspace on
-            // narrow windows.  An immediate scroll is more reliable here
-            // than a smooth scroll that can be interrupted by the workspace
-            // transition or a second click.
-            behavior: "auto",
-            block: "start"
-          });
-        }, 0);
-      }
-    }
-
-    function returnToAssetList() {
-      assetListPanelRef.current?.scrollIntoView({
-        behavior: "auto",
-        block: "start"
-      });
-    }
-
-    return (
-      <section className="assetCenterWorkspace" aria-label="成果中心">
-        <header className="assetCenterHeader">
-          <div className="assetCenterHeading">
-            <span className="assetCenterHeadingIcon"><Library size={21} strokeWidth={1.9} /></span>
-            <div>
-              <h1>成果中心</h1>
-              <p>清理任务记录不会影响此处文件</p>
-            </div>
-          </div>
-          <div className="assetCenterHeaderActions">
-            <button type="button" className="pathPickButton" disabled={taskCenterAction !== null || taskCenterRefreshing || audioLibraryLoading} onClick={() => void refreshTaskCenter()}>
-              <RefreshCw className={taskCenterRefreshing ? "spin" : undefined} size={16} strokeWidth={1.9} />
-              <span>刷新</span>
-            </button>
-            <button type="button" className={failedTaskCount > 0 ? "assetCenterQueueButton attention" : "assetCenterQueueButton"} title={activeTaskCount + failedTaskCount > 0 ? `${activeTaskCount} 项进行中，${failedTaskCount} 项失败` : "打开任务中心"} onClick={() => {
-              setTaskCenterError(null);
-              setTaskCenterMessage(null);
-              setTaskHistoryClearConfirmOpen(false);
-              void refreshTaskCenter();
-              setTaskCenterOpen(true);
-            }}>
-              <Gauge size={16} strokeWidth={1.9} />
-              <span>任务中心</span>
-              {activeTaskCount + failedTaskCount > 0 && <em>{activeTaskCount + failedTaskCount}</em>}
-            </button>
-            <button type="button" className="assetCenterReturnButton" onClick={() => selectWorkspace("creation")}>
-              <ChevronLeft size={16} strokeWidth={1.9} />
-              <span>返回合成</span>
-            </button>
-          </div>
-        </header>
-
-        {(taskCenterError || taskCenterMessage) && (
-          <div role={taskCenterError ? "alert" : "status"} aria-live={taskCenterError ? "assertive" : "polite"} className={taskCenterError ? "assetCenterFeedback error" : "assetCenterFeedback"}>
-            {taskCenterError ? <AlertCircle size={15} strokeWidth={1.9} /> : <CheckCircle2 size={15} strokeWidth={1.9} />}
-            <span>{taskCenterError ?? taskCenterMessage}</span>
-          </div>
-        )}
-
-        <div className="assetCenterSummary" aria-label="成果概览">
-          <button type="button" className={taskCenterResultFilter === "all" ? "active" : ""} aria-pressed={taskCenterResultFilter === "all"} onClick={() => setTaskCenterResultFilter("all")}>
-            <span>全部成果</span><strong>{taskCenterResults.length}</strong>
-          </button>
-          <button type="button" className={taskCenterResultFilter === "audio_family" ? "active" : ""} aria-pressed={taskCenterResultFilter === "audio_family"} onClick={() => setTaskCenterResultFilter("audio_family")}>
-            <span>语音音频</span><strong>{taskCenterResults.filter((result) => ["audio", "enhancement", "separation"].includes(result.kind)).length}</strong>
-          </button>
-          <button type="button" className={taskCenterResultFilter === "documents" ? "active" : ""} aria-pressed={taskCenterResultFilter === "documents"} onClick={() => setTaskCenterResultFilter("documents")}>
-            <span>文字与字幕</span><strong>{taskCenterResults.filter((result) => ["transcript", "subtitle", "alignment"].includes(result.kind)).length}</strong>
-          </button>
-          <button type="button" className={taskCenterResultFilter === "media_ebooks" ? "active" : ""} aria-pressed={taskCenterResultFilter === "media_ebooks"} onClick={() => setTaskCenterResultFilter("media_ebooks")}>
-            <span>视频与电子书</span><strong>{taskCenterResults.filter((result) => ["video", "ebook"].includes(result.kind)).length}</strong>
-          </button>
-        </div>
-
-        <div className="assetCenterLayout">
-          <aside className={assetFiltersOpen ? "assetCenterFilters isOpen" : "assetCenterFilters"} aria-label="成果筛选">
-            <div className="assetFilterHeading">
-              <strong>筛选成果</strong>
-              <div className="assetFilterHeadingActions">
-                {assetFiltersActive && <span className="assetFilterActiveHint">已启用</span>}
-                <button className="assetFilterToggle" type="button" aria-expanded={assetFiltersOpen} onClick={() => setAssetFiltersOpen((open) => !open)}>
-                  <SlidersHorizontal size={14} strokeWidth={1.9} />
-                  <span>{assetFiltersOpen ? "收起筛选" : "展开筛选"}</span>
-                </button>
-                {assetFiltersActive && (
-                  <button type="button" onClick={() => {
-                    setTaskCenterSearch("");
-                    setTaskCenterResultFilter("all");
-                    setTaskCenterSourceFilter("all");
-                  }}>重置</button>
-                )}
-              </div>
-            </div>
-            <div className="assetCenterSearch">
-              <Search size={16} strokeWidth={1.9} />
-              <input value={taskCenterSearch} placeholder="搜索文件、原文或模型" aria-label="搜索成果" onChange={(event) => setTaskCenterSearch(event.target.value)} />
-              {taskCenterSearch && (
-                <button type="button" className="assetCenterSearchClear" aria-label="清除成果搜索" title="清除搜索" onClick={() => setTaskCenterSearch("")}>
-                  <X size={14} strokeWidth={2} />
-                </button>
-              )}
-            </div>
-            <div className="assetFilterGroup" role="group" aria-label="成果类型">
-              <span>内容类型</span>
-              {typeFilters.map((filter) => (
-                <button key={filter.id} type="button" className={taskCenterResultFilter === filter.id ? "active" : ""} aria-pressed={taskCenterResultFilter === filter.id} onClick={() => setTaskCenterResultFilter(filter.id)}>
-                  {filter.icon}<strong>{filter.label}</strong><em>{filter.count}</em>
-                </button>
-              ))}
-            </div>
-            <div className="assetFilterGroup" role="group" aria-label="成果来源">
-              <span>来源</span>
-              <button type="button" className={taskCenterSourceFilter === "all" ? "active" : ""} aria-pressed={taskCenterSourceFilter === "all"} onClick={() => setTaskCenterSourceFilter("all")}>
-                <Library size={16} strokeWidth={1.9} /><strong>全部来源</strong><em>{taskCenterResults.length}</em>
-              </button>
-              {taskResultSources.map(({ source, count }) => (
-                <button key={source} type="button" className={taskCenterSourceFilter === source ? "active" : ""} aria-pressed={taskCenterSourceFilter === source} onClick={() => setTaskCenterSourceFilter(source)}>
-                  <span className={`assetSourceDot source-${source}`} aria-hidden="true" /><strong>{taskSourceLabel(source)}</strong><em>{count}</em>
-                </button>
-              ))}
-            </div>
-          </aside>
-
-          <section ref={assetListPanelRef} className="assetCenterListPanel" aria-label="成果列表">
-            <header className="assetCenterListHeader">
-              <div><strong>{taskCenterSearch || taskCenterResultFilter !== "all" || taskCenterSourceFilter !== "all" ? "筛选结果" : "最近成果"}</strong><span>{visibleTaskCenterResults.length} 项文件</span></div>
-              <label className="assetListSelectAll"><input type="checkbox" aria-label="全选当前成果" checked={allVisibleTaskResultsSelected} onChange={toggleAllVisibleTaskResults} /><span>全选</span></label>
-            </header>
-            {selectedTaskResults.length > 0 && (
-              <div className="assetCenterBatchBar">
-                <span>已选择 {selectedTaskResults.length} 项</span>
-                <button type="button" className="pathPickButton" disabled={taskCenterAction !== null} onClick={() => void onBatchDownloadTaskResults()}><Download size={15} strokeWidth={1.9} /><span>导出</span></button>
-                <button type="button" className="pathPickButton audioAssetDeleteButton" disabled={taskCenterAction !== null} onClick={() => void onBatchDeleteTaskResults()}><Trash2 size={15} strokeWidth={1.9} /><span>清理</span></button>
-                <button type="button" className="assetCenterTextButton" disabled={taskCenterAction !== null} onClick={() => setSelectedTaskResultIds([])}>取消</button>
-              </div>
-            )}
-            <div className="assetCenterRows">
-              {audioLibraryLoading && taskCenterResults.length === 0 ? (
-                <div className="assetCenterLoading" aria-label="正在读取成果"><span /><span /><span /></div>
-              ) : visibleTaskCenterResults.length === 0 ? (
-                <div className="assetCenterEmpty"><Library size={26} strokeWidth={1.7} /><strong>{taskCenterResults.length === 0 ? "暂无成果" : "无匹配结果"}</strong><span>{taskCenterResults.length === 0 ? "生成、转写或取样后的文件会保存在此" : "可调整筛选条件或关键词"}</span></div>
-              ) : visibleTaskCenterResultGroups.map((group) => {
-                const collapsed = collapsedResultDateGroups.has(group.key);
-                return (
-                  <section key={group.key} className={`assetDateGroup ${collapsed ? "collapsed" : ""}`}>
-                    <button className="assetDateGroupHeader" type="button" onClick={() => setCollapsedResultDateGroups((current) => {
-                      const next = new Set(current);
-                      if (next.has(group.key)) next.delete(group.key); else next.add(group.key);
-                      return next;
-                    })} aria-expanded={!collapsed}>
-                      <ChevronDown size={16} strokeWidth={2} />
-                      <strong>{group.label}</strong>
-                      <span>{group.results.length} 项成果</span>
-                    </button>
-                    {!collapsed && group.results.map((result) => {
-                      const selectedForBatch = selectedTaskResultIds.includes(result.id);
-                      const current = selected?.id === result.id;
-                      const opening = taskCenterAction === `open-result-${result.id}`;
-                      const downloading = taskCenterAction === `download-result-${result.id}`;
-                      const rowIsAudio = ["audio", "enhancement", "separation"].includes(result.kind) && Boolean(result.url) && result.exists;
-                      const rowPlaying = rowIsAudio && assetCenterPlayingId === result.id;
-                      const canOpen = Boolean(result.summary_only || result.file_path || result.url || result.bilibili_history_id);
-                      return (
-                        <article key={result.id} className={`assetCenterRow ${current ? "current" : ""} ${rowPlaying ? "playing" : ""} ${result.exists ? "" : "missing"} ${result.summary_only ? "summary" : ""}`}>
-                          <label className="assetRowCheckbox" title={result.summary_only ? "电子书章节汇总不可批量处理" : `选择 ${result.file_name}`}><input type="checkbox" disabled={result.summary_only} checked={selectedForBatch} onChange={() => toggleTaskResultSelection(result.id)} /><span className="srOnly">选择 {result.file_name}</span></label>
-                          <button className="assetCenterRowMain" type="button" onClick={() => selectAssetResult(result.id)}>
-                            <span className={`assetResultKindIcon kind-${result.kind}`}>{taskResultIcon(result.kind)}</span>
-                            <span><strong title={result.file_name}>{result.file_name}</strong><small>{taskResultContextLabel(result)}</small></span>
-                          </button>
-                          <div className="assetCenterRowTags"><span className={`taskSourceTag source-${result.source}`}>{taskSourceLabel(result.source)}</span><span className={`taskResultKindTag kind-${result.kind}`}>{taskResultKindLabel(result.kind)}</span>{result.relation === "orphan" && <span className={`taskResultRelationTag relation-${result.relation}`}>{taskResultRelationLabel(result.relation)}</span>}</div>
-                          <div className="assetCenterRowMeta"><span>{modelIdentifierLabel(result.model)}</span><time>{formatHistoryTime(result.created_at)}</time></div>
-                          <div className="assetRowActions">
-                            {rowIsAudio && (
-                              <button
-                                type="button"
-                                className={rowPlaying ? "assetRowPlayButton playing" : "assetRowPlayButton"}
-                                title={rowPlaying ? "暂停试听" : "软件内直接试听"}
-                                aria-label={rowPlaying ? `暂停 ${result.file_name}` : `试听 ${result.file_name}`}
-                                onClick={() => void onToggleAssetResultPlayback(result)}
-                              >
-                                {rowPlaying ? <Pause size={14} fill="currentColor" strokeWidth={1.9} /> : <Play size={14} fill="currentColor" strokeWidth={1.9} />}
-                              </button>
-                            )}
-                            <button type="button" className="assetRowOpenButton" title={result.summary_only ? "查看章节成果" : result.bilibili_history_id ? "打开媒体采样" : result.file_path ? "所在目录" : "导出文件"} aria-label={result.summary_only ? "查看章节成果" : result.bilibili_history_id ? "打开媒体采样" : result.file_path ? "所在目录" : "导出文件"} disabled={taskCenterAction !== null || !result.exists || !canOpen} onClick={() => void (result.file_path && rowIsAudio ? onRevealTaskResult(result) : onOpenTaskResult(result))}>
-                              {opening || downloading ? <Loader2 className="spin" size={15} /> : result.file_path || result.bilibili_history_id ? <FolderOpen size={15} strokeWidth={1.9} /> : <Download size={15} strokeWidth={1.9} />}<span className="srOnly">定位或导出成果</span>
-                            </button>
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </section>
-                );
-              })}
-            </div>
-          </section>
-
-          <aside ref={assetInspectorRef} className="assetCenterInspector" aria-label="成果详情">
-            {selected ? (
-              <>
-                <header className="assetInspectorHeader"><div><span className={`assetResultKindIcon kind-${selected.kind}`}>{taskResultIcon(selected.kind)}</span><div><span>{taskResultKindLabel(selected.kind)} · {taskSourceLabel(selected.source)}</span><strong title={selected.file_name}>{selected.file_name}</strong></div></div><div className="assetInspectorHeaderActions"><button type="button" className="assetInspectorBackButton" onClick={returnToAssetList}><ChevronLeft size={14} strokeWidth={1.9} /><span>返回列表</span></button>{selected.summary_only ? <em>章节汇总</em> : !selected.exists && <em>文件缺失</em>}</div></header>
-                <div className="assetInspectorPreview">
-                  {selected.summary_only ? (
-                    <div className="ebookInspectorPreview">
-                      {ebookInspectorLoading ? <div className="assetInspectorPreviewEmpty"><Loader2 className="spin" size={24} /><span>正在读取章节成果…</span></div> : ebookInspectorError ? <div className="assetInspectorPreviewEmpty"><AlertCircle size={24} /><span>{ebookInspectorError}</span></div> : ebookInspectorSummary ? <>
-                        <div className="ebookInspectorBook"><BookOpen size={22} strokeWidth={1.8} /><div><strong>{ebookInspectorSummary.bookName}</strong><span>{ebookInspectorSummary.chapters.length} 个章节 · 已生成 {ebookInspectorSummary.chapters.reduce((total, chapter) => total + chapter.segments.filter((segment) => segment.exists).length, 0)} 段音频</span></div></div>
-                        <div className="ebookInspectorChapterList" aria-label="电子书章节">
-                          {ebookInspectorSummary.chapters.map((chapter) => <button type="button" key={chapter.chapterId} className={chapter.chapterId === selectedEbookChapter?.chapterId ? "active" : ""} onClick={() => setEbookInspectorChapterId(chapter.chapterId)}><span>第 {chapter.chapterIndex + 1} 章</span><strong title={chapter.chapterTitle}>{chapter.chapterTitle}</strong><em>{chapter.segments.filter((segment) => segment.exists).length}/{chapter.segments.length || chapter.totalSegments || 0}</em></button>)}
-                        </div>
-                        {selectedEbookChapter ? <div className="ebookInspectorChapterDetail"><header><div><strong>{selectedEbookChapter.chapterTitle}</strong><span>{ebookChapterStatusLabel(selectedEbookChapter.status)} · {selectedEbookChapter.segments.length} 段</span></div><button type="button" className="pathPickButton" disabled={taskCenterAction !== null} onClick={() => void onOpenEbookDirectory(selectedEbookChapter?.directoryPath, "本章")}><FolderOpen size={14} strokeWidth={1.9} />本章目录</button></header>{selectedEbookChapter.segments.length ? <div ref={ebookInspectorSegmentsRef} className="ebookInspectorSegments">{selectedEbookChapter.segments.map((segment, index) => <article key={segment.segmentId || index}><div><span>段落 {index + 1}</span><p>{segment.text || "（无文本）"}</p></div>{segment.exists && segment.audioUrl ? <audio controls preload="none" src={resolveTaskResultUrl(segment.audioUrl)} /> : <small>{segment.error || "音频尚未生成"}</small>}</article>)}</div> : <div className="assetInspectorPreviewEmpty"><FileText size={21} /><span>这个章节还没有可预览的分段成果。</span></div>}</div> : null}
-                      </> : null}
-                    </div>
-                  ) : selectedIsAudio && selected.url && selected.exists ? (
-                    <div className="assetInspectorAudioPlayer">
-                      <div className="assetInspectorAudioHead">
-                        <button
-                          type="button"
-                          className={assetCenterPlayingId === selected.id ? "assetInspectorPlayToggle playing" : "assetInspectorPlayToggle"}
-                          onClick={() => void onToggleAssetResultPlayback(selected)}
-                        >
-                          {assetCenterPlayingId === selected.id ? <Pause size={14} fill="currentColor" strokeWidth={1.9} /> : <Play size={14} fill="currentColor" strokeWidth={1.9} />}
-                          <span>{assetCenterPlayingId === selected.id ? "暂停试听" : "软件内试听"}</span>
-                        </button>
-                        <span className="assetInspectorAudioHint">
-                          {selected.duration_seconds ? formatDuration(selected.duration_seconds) : selected.size_bytes ? formatAssetSize(selected.size_bytes) : ""}
-                        </span>
-                      </div>
-                      <audio
-                        key={selected.id}
-                        ref={assetCenterAudioRef}
-                        controls
-                        preload="metadata"
-                        src={resolveTaskResultUrl(selected.url)}
-                        onPlay={() => {
-                          setAssetCenterAudioError(null);
-                          setAssetCenterPlayingId(selected.id);
-                        }}
-                        onPause={() => setAssetCenterPlayingId((current) => (current === selected.id ? null : current))}
-                        onEnded={() => setAssetCenterPlayingId((current) => (current === selected.id ? null : current))}
-                        onError={() => {
-                          setAssetCenterPlayingId((current) => (current === selected.id ? null : current));
-                          setAssetCenterAudioError("音频加载失败，文件可能已被移动、删除或格式不受支持。");
-                        }}
-                      />
-                      {assetCenterAudioError && (
-                        <div className="assetInspectorAudioError" role="alert">
-                          <AlertCircle size={14} strokeWidth={1.9} />
-                          <span>{assetCenterAudioError}</span>
-                        </div>
-                      )}
-                    </div>
-                  ) : selectedIsVideo && selected.url && selected.exists ? (
-                    <video key={selected.id} controls preload="metadata" src={resolveTaskResultUrl(selected.url)} />
-                  ) : (
-                    <div className="assetInspectorPreviewEmpty">{taskResultIcon(selected.kind)}<span>{selected.exists ? "文本结果见下方" : "原始文件已不存在"}</span></div>
-                  )}
-                </div>
-                {selected.text && <p className="assetInspectorText">{selected.text}</p>}
-                <dl className="assetInspectorMeta">
-                  <div><dt>来源</dt><dd>{taskSourceLabel(selected.source)}</dd></div>
-                  <div><dt>存储关系</dt><dd>{selected.summary_only ? (ebookInspectorSummary ? `已读取 ${ebookInspectorSummary.chapters.length} 个章节` : "按章节任务管理") : !selected.exists ? "文件缺失" : taskResultRelationLabel(selected.relation)}</dd></div>
-                  <div><dt>关联任务</dt><dd title={selected.task_title}>{selected.relation === "orphan" ? "独立文件（任务记录已清理）" : displayTaskTitle(selected.task_title)}</dd></div>
-                  <div><dt>模型</dt><dd>{modelIdentifierLabel(selected.model)}</dd></div>
-                  <div><dt>文件信息</dt><dd>{selected.summary_only ? `${ebookInspectorSummary?.chapters.length ?? "-"} 个章节音频集合` : selected.duration_seconds ? formatDuration(selected.duration_seconds) : selected.size_bytes !== null && selected.size_bytes !== undefined ? formatAssetSize(selected.size_bytes) : "可导出结果"}</dd></div>
-                  <div><dt>创建时间</dt><dd>{formatHistoryTime(selected.created_at)}</dd></div>
-                </dl>
-                <div className="assetInspectorActions">
-                  {selected.summary_only ? <>
-                    <button type="button" className="primaryAction" disabled={taskCenterAction !== null || !ebookInspectorSummary?.bookDirectoryPath} onClick={() => void onOpenEbookDirectory(ebookInspectorSummary?.bookDirectoryPath, "整本电子书")}><FolderOpen size={16} strokeWidth={1.9} /><span>打开整本目录</span></button>
-                    <button type="button" className="secondaryAction" disabled={taskCenterAction !== null || !selectedEbookChapter?.directoryPath} onClick={() => void onOpenEbookDirectory(selectedEbookChapter?.directoryPath, "本章")}><FolderOpen size={16} strokeWidth={1.9} /><span>打开本章目录</span></button>
-                    <button type="button" className="secondaryAction" disabled={taskCenterAction !== null} onClick={() => setTaskCenterOpen(true)}><BookOpen size={16} strokeWidth={1.9} /><span>前往任务中心</span></button>
-                  </> : selectedIsAudio && selected.url && selected.exists ? <>
-                    <button type="button" className="primaryAction" onClick={() => void onToggleAssetResultPlayback(selected)}>{assetCenterPlayingId === selected.id ? <Pause size={16} strokeWidth={1.9} /> : <Play size={16} strokeWidth={1.9} />}<span>{assetCenterPlayingId === selected.id ? "暂停试听" : "软件内试听"}</span></button>
-                    <button type="button" className="secondaryAction" onClick={() => openGlobalBgmMix({ title: selected.file_name, audioUrl: selected.url!, filePath: selected.file_path ?? undefined })}><Music size={15} strokeWidth={1.9} /><span>配乐混音</span></button>
-                    <button type="button" className="secondaryAction" onClick={() => handoffToWorkspace("enhancement", { fileName: selected.file_name, audioUrl: selected.url!, filePath: selected.file_path ?? undefined })}><Sparkles size={15} strokeWidth={1.9} /><span>送去增强</span></button>
-                    <button type="button" className="secondaryAction" onClick={() => handoffToWorkspace("separation", { fileName: selected.file_name, audioUrl: selected.url!, filePath: selected.file_path ?? undefined })}><Waves size={15} strokeWidth={1.9} /><span>送去分轨</span></button>
-                    <button type="button" className="secondaryAction" onClick={() => handoffToWorkspace("transcription", { fileName: selected.file_name, audioUrl: selected.url!, filePath: selected.file_path ?? undefined })}><FileText size={15} strokeWidth={1.9} /><span>送去转写</span></button>
-                    {selected.text && <button type="button" className="secondaryAction" onClick={() => handoffTextToWorkspace("creation", selected.text!)}><Wand2 size={15} strokeWidth={1.9} /><span>复用文案重合成</span></button>}
-                    {selected.file_path && <button type="button" className="secondaryAction" disabled={taskCenterAction !== null} onClick={() => void onRevealTaskResult(selected)}><FolderOpen size={16} strokeWidth={1.9} /><span>所在目录</span></button>}
-                    {selected.file_path && <button type="button" className="secondaryAction" disabled={taskCenterAction !== null} onClick={() => void onOpenTaskResult(selected)}><FolderOpen size={16} strokeWidth={1.9} /><span>外部程序打开</span></button>}
-                  </> : <>
-                    <button type="button" className="primaryAction" disabled={taskCenterAction !== null || !selected.exists || !Boolean(selected.file_path || selected.url || selected.bilibili_history_id)} onClick={() => void onOpenTaskResult(selected)}>{selected.bilibili_history_id ? <Film size={16} strokeWidth={1.9} /> : <Download size={16} strokeWidth={1.9} />}<span>{selected.bilibili_history_id ? "进入媒体采样" : selected.file_path ? "打开文件" : "导出文件"}</span></button>
-                    {selected.text && !selectedIsVideo && <button type="button" className="secondaryAction" onClick={() => void onCopyTaskResultText(selected)}><Copy size={16} strokeWidth={1.9} /><span>复制文本</span></button>}
-                    {selected.text && !selectedIsVideo && <button type="button" className="secondaryAction" onClick={() => handoffTextToWorkspace("creation", selected.text!)}><Wand2 size={15} strokeWidth={1.9} /><span>送到本地 TTS</span></button>}
-                    {selected.text && !selectedIsVideo && <button type="button" className="secondaryAction" onClick={() => handoffTextToWorkspace("batch", selected.text!)}><Layers size={15} strokeWidth={1.9} /><span>送到批量配音</span></button>}
-                    {selected.file_path && <button type="button" className="secondaryAction" disabled={taskCenterAction !== null || !selected.exists} onClick={() => void onRevealTaskResult(selected)}><FolderOpen size={16} strokeWidth={1.9} /><span>所在目录</span></button>}
-                  </>}
-                  {selected.asset && <button type="button" className="secondaryAction" disabled={taskCenterAction !== null} onClick={() => onAddAudioAssetToVoiceLibrary(selected.asset!)}><Save size={16} strokeWidth={1.9} /><span>加入音色库</span></button>}
-                  {(!selected.summary_only && (selected.asset || selected.bilibili_history_id || ["transcript", "subtitle", "alignment"].includes(selected.kind))) && <button type="button" className="secondaryAction assetInspectorDelete" disabled={taskCenterAction !== null} onClick={() => void onDeleteTaskResult(selected)}><Trash2 size={16} strokeWidth={1.9} /><span>{selected.asset ? "删除文件" : "移除记录"}</span></button>}
-                </div>
-              </>
-            ) : <div className="assetInspectorEmpty"><Library size={28} strokeWidth={1.7} /><strong>未选择文件</strong></div>}
-          </aside>
-        </div>
-      </section>
-    );
-  }
-
   function toggleTheme(event: ReactMouseEvent<HTMLButtonElement>) {
     if (themeTransitioning) {
       return;
@@ -7674,7 +7362,73 @@ export function App() {
                   onSendToSeparation={(payload) => handoffToWorkspace("separation", payload)}
                 />
               ) : activeWorkspace === "assets" ? (
-                renderAssetCenterWorkspace()
+                <AssetCenterWorkspace
+                  theme={theme}
+                  selectedTaskResult={selectedTaskResult}
+                  setSelectedTaskResultId={setSelectedTaskResultId}
+                  taskCenterResults={taskCenterResults}
+                  visibleTaskCenterResults={visibleTaskCenterResults}
+                  visibleTaskCenterResultGroups={visibleTaskCenterResultGroups}
+                  orphanTaskResultCount={orphanTaskResultCount}
+                  taskResultSources={taskResultSources}
+                  taskCenterSearch={taskCenterSearch}
+                  setTaskCenterSearch={setTaskCenterSearch}
+                  taskCenterResultFilter={taskCenterResultFilter}
+                  setTaskCenterResultFilter={setTaskCenterResultFilter}
+                  taskCenterSourceFilter={taskCenterSourceFilter}
+                  setTaskCenterSourceFilter={setTaskCenterSourceFilter}
+                  assetFiltersOpen={assetFiltersOpen}
+                  setAssetFiltersOpen={setAssetFiltersOpen}
+                  selectedTaskResultIds={selectedTaskResultIds}
+                  setSelectedTaskResultIds={setSelectedTaskResultIds}
+                  selectedTaskResults={selectedTaskResults}
+                  allVisibleTaskResultsSelected={allVisibleTaskResultsSelected}
+                  toggleAllVisibleTaskResults={toggleAllVisibleTaskResults}
+                  toggleTaskResultSelection={toggleTaskResultSelection}
+                  collapsedResultDateGroups={collapsedResultDateGroups}
+                  setCollapsedResultDateGroups={setCollapsedResultDateGroups}
+                  taskCenterAction={taskCenterAction}
+                  taskCenterRefreshing={taskCenterRefreshing}
+                  audioLibraryLoading={audioLibraryLoading}
+                  taskCenterError={taskCenterError}
+                  taskCenterMessage={taskCenterMessage}
+                  activeTaskCount={activeTaskCount}
+                  failedTaskCount={failedTaskCount}
+                  assetCenterPlayingId={assetCenterPlayingId}
+                  setAssetCenterPlayingId={setAssetCenterPlayingId}
+                  assetCenterAudioError={assetCenterAudioError}
+                  setAssetCenterAudioError={setAssetCenterAudioError}
+                  assetCenterAudioRef={assetCenterAudioRef}
+                  assetListPanelRef={assetListPanelRef}
+                  assetInspectorRef={assetInspectorRef}
+                  ebookInspectorSegmentsRef={ebookInspectorSegmentsRef}
+                  ebookInspectorLoading={ebookInspectorLoading}
+                  ebookInspectorError={ebookInspectorError}
+                  ebookInspectorSummary={ebookInspectorSummary}
+                  selectedEbookChapter={selectedEbookChapter}
+                  setEbookInspectorChapterId={setEbookInspectorChapterId}
+                  refreshTaskCenter={refreshTaskCenter}
+                  openTaskCenterDrawer={() => {
+                    setTaskCenterError(null);
+                    setTaskCenterMessage(null);
+                    setTaskHistoryClearConfirmOpen(false);
+                    void refreshTaskCenter();
+                    setTaskCenterOpen(true);
+                  }}
+                  selectWorkspace={selectWorkspace}
+                  onBatchDownloadTaskResults={onBatchDownloadTaskResults}
+                  onBatchDeleteTaskResults={onBatchDeleteTaskResults}
+                  onToggleAssetResultPlayback={onToggleAssetResultPlayback}
+                  onRevealTaskResult={onRevealTaskResult}
+                  onOpenTaskResult={onOpenTaskResult}
+                  onOpenEbookDirectory={onOpenEbookDirectory}
+                  onCopyTaskResultText={onCopyTaskResultText}
+                  onAddAudioAssetToVoiceLibrary={onAddAudioAssetToVoiceLibrary}
+                  onDeleteTaskResult={onDeleteTaskResult}
+                  openGlobalBgmMix={openGlobalBgmMix}
+                  handoffToWorkspace={handoffToWorkspace}
+                  handoffTextToWorkspace={handoffTextToWorkspace}
+                />
               ) : (
                 <SeparationWorkspace
                   onClose={() => selectWorkspace("creation")}
@@ -7854,625 +7608,75 @@ export function App() {
       )}
 
       {voiceManagerOpen && (
-        <div className="settingsOverlay voiceManagerOverlay" role="dialog" aria-modal="true" aria-label="角色音色库">
-          <section className="settingsDialog voiceManagerDialog">
-            <header className="settingsHeader voiceManagerHeader">
-              <div className="voiceManagerHeaderTitle">
-                <strong>角色音色库</strong>
-                <span className="voiceCountBadge">{visibleManagedVoices.length}</span>
-              </div>
-              <button type="button" className="modalClose" title="关闭角色音色库" aria-label="关闭角色音色库" onClick={closeVoiceManager}>
-                <X size={18} strokeWidth={2} />
-              </button>
-            </header>
-            <div className="settingsBody voiceManagerBody">
-              {visibleManagedVoices.length === 0 ? (
-                <div className="voiceManagerEmpty">
-                  <Library size={24} strokeWidth={1.7} />
-                  <strong>还没有已保存的角色</strong>
-                  <span>可从左侧导入参考音频、B 站取样，或将生成结果加入音色库。</span>
-                </div>
-              ) : (
-                <div className="voiceManagerLayout">
-                  <aside className="voiceManagerList" aria-label="角色列表">
-                    <div className="voiceManagerSearch">
-                      <Search size={15} strokeWidth={1.9} />
-                      <input value={voiceManagerQuery} onChange={(event) => setVoiceManagerQuery(event.target.value)} placeholder="搜索角色或片段" aria-label="搜索角色或片段" />
-                      {voiceManagerQuery && (
-                        <button
-                          type="button"
-                          className="voiceManagerSearchClear"
-                          aria-label="清除角色搜索"
-                          title="清除搜索"
-                          onClick={() => setVoiceManagerQuery("")}
-                        >
-                          <X size={14} strokeWidth={2} />
-                        </button>
-                      )}
-                    </div>
-                    <div className="voiceManagerQuickFilters" role="group" aria-label="角色筛选">
-                      <button type="button" className={voiceManagerFilter === "all" ? "active" : ""} aria-pressed={voiceManagerFilter === "all"} onClick={() => setVoiceManagerFilter("all")}>
-                        <Library size={13} strokeWidth={1.9} />
-                        <span>全部</span>
-                        <em>{visibleManagedVoices.length}</em>
-                      </button>
-                      <button type="button" className={voiceManagerFilter === "favorites" ? "active" : ""} aria-pressed={voiceManagerFilter === "favorites"} onClick={() => setVoiceManagerFilter("favorites")}>
-                        <Star size={13} strokeWidth={1.9} />
-                        <span>收藏</span>
-                        <em>{visibleFavoriteVoiceCount}</em>
-                      </button>
-                    </div>
-                    <div className="voiceManagerListItems">
-                      {filteredManagedVoices.map((voice) => (
-                        <button
-                          key={voice.id}
-                          type="button"
-                          className={voice.id === managedVoice?.id ? "voiceManagerListItem active" : "voiceManagerListItem"}
-                          aria-current={voice.id === managedVoice?.id ? "true" : undefined}
-                          onClick={() => void selectManagedVoice(voice)}
-                        >
-                          <span className="voiceAvatar hasImage" style={{ "--avatar-bg": voice.background, ...voiceAvatarStyle(voice, voiceAvatars) } as CSSProperties} aria-hidden="true" />
-                          <span className="voiceManagerListCopy">
-                            <strong>{voice.name}</strong>
-                            <small>{voice.modelBinding ? "专属权重" : `${voice.references.length} 片段`}</small>
-                          </span>
-                          {voice.id === managedVoice?.id && <CheckCircle2 className="voiceManagerListCheck" size={15} strokeWidth={2.1} />}
-                        </button>
-                      ))}
-                      {filteredManagedVoices.length === 0 && (
-                        <div className="voiceManagerListNoResults">
-                          <Search size={18} strokeWidth={1.7} />
-                          <span>{voiceManagerFilter === "favorites" ? "还没有收藏的角色" : "没有匹配的角色"}</span>
-                        </div>
-                      )}
-                    </div>
-                  </aside>
-
-                  {managedVoice && (() => {
-                    const roleNameDirty = voiceManagerDraft.name.trim() !== managedVoice.name && voiceManagerDraft.name.trim().length > 0;
-                    const toggleAvatarPicker = () => {
-                      setAvatarPickerOpen((open) => {
-                        if (!open && managedVoice) {
-                          const saved = voiceAvatars[managedVoice.id];
-                          setAvatarPickerPackId(saved?.kind === "pack" ? (saved.packId ?? "studio") : "studio");
-                        }
-                        return !open;
-                      });
-                    };
-                    const inspectorFileName = formatReadableReferenceFileName(managedReference?.referenceAudio);
-                    return (
-                    <section className="voiceManagerDetail">
-                      <div className="voiceManagerRoleHeading">
-                        <div className="voiceManagerRoleIdentity">
-                          <button
-                            type="button"
-                            className={avatarPickerOpen ? "voiceAvatarTrigger active" : "voiceAvatarTrigger"}
-                            title={avatarPickerOpen ? "收起头像选择" : "点击更换角色头像"}
-                            aria-label={avatarPickerOpen ? "收起头像选择" : "更换角色头像"}
-                            aria-expanded={avatarPickerOpen}
-                            onClick={toggleAvatarPicker}
-                          >
-                            <span className="voiceAvatar voiceAvatarRole hasImage" style={{ "--avatar-bg": managedVoice.background, ...voiceAvatarStyle(managedVoice, voiceAvatars) } as CSSProperties} aria-hidden="true" />
-                            <span className="voiceAvatarTriggerBadge" aria-hidden="true">
-                              <Palette size={11} strokeWidth={2.2} />
-                            </span>
-                          </button>
-
-                          <div className="voiceManagerRoleNameBlock">
-                            <div className="voiceRoleNameRow">
-                              <div className={roleNameDirty ? "voiceRoleNameInputWrap dirty" : "voiceRoleNameInputWrap"}>
-                                <input
-                                  type="text"
-                                  className="voiceRoleNameInput"
-                                  value={voiceManagerDraft.name}
-                                  disabled={voiceManagerAction !== null}
-                                  placeholder="输入角色名称"
-                                  aria-label="角色名称"
-                                  title="点击直接修改角色名称，按 Enter 保存"
-                                  onChange={(event) => setVoiceManagerDraft((draft) => ({ ...draft, name: event.target.value }))}
-                                  onKeyDown={(event) => {
-                                    if (event.key === "Enter" && voiceManagerDraft.name.trim() && voiceManagerDirty) {
-                                      event.preventDefault();
-                                      void onSaveVoiceManagerDetails();
-                                    } else if (event.key === "Escape") {
-                                      event.preventDefault();
-                                      setVoiceManagerDraft((draft) => ({ ...draft, name: managedVoice.name }));
-                                      event.currentTarget.blur();
-                                    }
-                                  }}
-                                />
-                                <Pencil className="voiceRoleNamePencil" size={13} strokeWidth={2} aria-hidden="true" />
-                              </div>
-                              {roleNameDirty && (
-                                <button
-                                  type="button"
-                                  className="primaryAction voiceRoleRenameConfirm"
-                                  disabled={voiceManagerAction !== null}
-                                  onClick={() => void onSaveVoiceManagerDetails()}
-                                >
-                                  {voiceManagerAction === "save" ? <Loader2 className="spin" size={13} /> : <CheckCircle2 size={13} strokeWidth={2.2} />}
-                                  <span>保存改名</span>
-                                </button>
-                              )}
-                            </div>
-                            <div className="voiceRoleSubMeta">
-                              <span className={managedVoice.activeReferenceId ? "voiceRoleStatusPill ready" : "voiceRoleStatusPill"}>
-                                <i aria-hidden="true" />
-                                {managedVoice.modelBinding ? "模型专属权重" : managedVoice.activeReferenceId ? "就绪" : "待添加片段"}
-                              </span>
-                              {!managedVoice.modelBinding && (
-                                <span className="voiceManagerRoleMeta">{managedVoice.references.length} 个参考片段</span>
-                              )}
-                              <button
-                                type="button"
-                                className="voiceInlineAvatarLink"
-                                onClick={toggleAvatarPicker}
-                              >
-                                <Palette size={12} strokeWidth={2} />
-                                <span>{avatarPickerOpen ? "收起头像" : "更换头像"}</span>
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="voiceManagerRoleActions">
-                          <button
-                            className="secondaryAction voiceUseNowButton"
-                            type="button"
-                            disabled={voiceManagerAction !== null}
-                            onClick={() => void onUseManagedVoiceAndClose()}
-                            title="选用此角色并返回创作台"
-                          >
-                            <CheckCircle2 size={15} strokeWidth={1.9} />
-                            <span>选用</span>
-                          </button>
-                          <button
-                            className={voiceFavoriteIds.includes(managedVoice.id) ? "pathPickButton voiceFavoriteButton active" : "pathPickButton voiceFavoriteButton"}
-                            type="button"
-                            aria-pressed={voiceFavoriteIds.includes(managedVoice.id)}
-                            title={voiceFavoriteIds.includes(managedVoice.id) ? "取消收藏" : "收藏角色"}
-                            onClick={() => toggleVoiceFavorite(managedVoice.id)}
-                          >
-                            <Star size={15} strokeWidth={1.9} fill={voiceFavoriteIds.includes(managedVoice.id) ? "currentColor" : "none"} />
-                            <span>{voiceFavoriteIds.includes(managedVoice.id) ? "已收藏" : "收藏"}</span>
-                          </button>
-                          {!managedVoice.modelBinding && (
-                            <button className="pathPickButton" type="button" disabled={voiceManagerAction !== null} onClick={() => void onAddVoiceReference()} title="为该角色追加一条参考片段">
-                              {voiceManagerAction === "add-reference" ? <Loader2 className="spin" size={15} /> : <Plus size={15} strokeWidth={1.9} />}
-                              <span>添加片段</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {avatarPickerOpen && (() => {
-                        const activeAvatarPack = resolveVoiceAvatarPack(avatarPickerPackId);
-                        const currentAvatar = voiceAvatarFor(managedVoice, voiceAvatars);
-                        return (
-                          <section className="voiceAvatarPickerDrawer" aria-label="选择角色头像">
-                            <div className="voiceAvatarPickerTop">
-                              <div className="voiceAvatarPackTabs" role="tablist" aria-label="内置头像包">
-                                {VOICE_AVATAR_PACKS.map((pack) => {
-                                  const active = pack.id === activeAvatarPack.id;
-                                  return (
-                                    <button
-                                      key={pack.id}
-                                      type="button"
-                                      role="tab"
-                                      aria-selected={active}
-                                      className={active ? "voiceAvatarPackTab active" : "voiceAvatarPackTab"}
-                                      onClick={() => setAvatarPickerPackId(pack.id)}
-                                    >
-                                      <span>{pack.label}</span>
-                                      <small>{pack.count}</small>
-                                      {pack.badge && <em className="voiceAvatarPackBadge">{pack.badge}</em>}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                              <div className="voiceAvatarPickerTopActions">
-                                <button className="secondaryAction voiceAvatarUploadBtn" type="button" onClick={() => avatarFileInputRef.current?.click()}>
-                                  <Upload size={14} strokeWidth={1.9} />
-                                  <span>自定义图片</span>
-                                </button>
-                                <input ref={avatarFileInputRef} type="file" accept="image/*" aria-label="上传自定义头像" hidden onChange={onCustomAvatarSelected} />
-                              </div>
-                            </div>
-                            <div
-                              className={activeAvatarPack.id === "studio" ? "voiceAvatarPickerGrid studioPack" : "voiceAvatarPickerGrid"}
-                              role="list"
-                              aria-label={activeAvatarPack.label}
-                            >
-                              {Array.from({ length: activeAvatarPack.count }, (_, index) => {
-                                const currentPackId = currentAvatar.kind === "pack" ? (currentAvatar.packId ?? "classic") : null;
-                                const selected = currentPackId === activeAvatarPack.id && currentAvatar.kind === "pack" && currentAvatar.index === index;
-                                const optionLabel = activeAvatarPack.names?.[index] ?? `${activeAvatarPack.label} ${index + 1}`;
-                                return (
-                                  <button
-                                    key={`${activeAvatarPack.id}-${index}`}
-                                    className={selected ? "voiceAvatarOption selected" : "voiceAvatarOption"}
-                                    type="button"
-                                    title={optionLabel}
-                                    aria-label={optionLabel}
-                                    aria-pressed={selected}
-                                    onClick={() => selectVoiceAvatar(index, activeAvatarPack.id)}
-                                    style={voiceAvatarPackStyle(activeAvatarPack.id, index)}
-                                  >
-                                    {selected && <CheckCircle2 size={16} strokeWidth={2.4} />}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </section>
-                        );
-                      })()}
-
-                      <div className="voiceManagerWorkspaceGrid">
-                        {managedVoice.references.length > 0 ? (
-                          <section className="voiceReferenceSection" aria-label="参考片段">
-                            <div className="voiceReferenceHeading">
-                              <strong>参考片段</strong>
-                              <small>{managedVoice.references.length} / 24</small>
-                            </div>
-                            <div className="voiceReferenceList">
-                              {managedVoice.references.map((reference) => {
-                                const isSelected = reference.id === managedReference?.id;
-                                const isActive = reference.id === managedVoice.activeReferenceId;
-                                const isPreviewing = reference.id === voiceManagerPreviewId;
-                                const readableFileName = formatReadableReferenceFileName(reference.referenceAudio);
-                                return (
-                                  <article
-                                    key={reference.id}
-                                    className={isSelected ? "voiceReferenceCard selected" : "voiceReferenceCard"}
-                                    role="group"
-                                    tabIndex={0}
-                                    aria-label={`参考片段：${reference.name}${isSelected ? "，当前选中" : ""}`}
-                                    onClick={() => void selectManagedReference(reference.id)}
-                                    onKeyDown={(event) => {
-                                      if (event.target !== event.currentTarget) {
-                                        return;
-                                      }
-                                      if (event.key === "Enter" || event.key === " ") {
-                                        event.preventDefault();
-                                        void selectManagedReference(reference.id);
-                                      }
-                                    }}
-                                  >
-                                    <div className="voiceReferenceCardTopline">
-                                      <div className="voiceReferenceCardIdentity">
-                                        <button
-                                          className={isPreviewing && voiceManagerPreviewPlaying ? "voiceReferencePlay isPlaying" : "voiceReferencePlay"}
-                                          type="button"
-                                          disabled={voiceManagerAction !== null || voiceManagerPreviewLoading}
-                                          title={isPreviewing && voiceManagerPreviewPlaying ? "暂停试听" : "试听片段"}
-                                          aria-label={isPreviewing && voiceManagerPreviewPlaying ? `暂停试听 ${reference.name}` : `试听 ${reference.name}`}
-                                          onClick={(event) => {
-                                            event.stopPropagation();
-                                            void toggleVoiceManagerPreview(reference);
-                                          }}
-                                        >
-                                          {isPreviewing && voiceManagerPreviewPlaying ? <Pause size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" />}
-                                        </button>
-                                        <div className="voiceReferenceCardTitle">
-                                          <strong>{reference.name}</strong>
-                                          {readableFileName && (
-                                            <span className="voiceReferenceFile" title={reference.referenceAudio}>{readableFileName}</span>
-                                          )}
-                                        </div>
-                                      </div>
-                                      {isActive && <span className="voiceReferenceBadge">当前</span>}
-                                    </div>
-                                    <div className="voiceReferenceWaveformWrap">
-                                      {isSelected ? (
-                                        <AudioWaveform
-                                          className="voiceReferenceWaveform"
-                                          peaks={voiceManagerPreviewPeaks}
-                                          status={voiceManagerPreviewWaveformStatus}
-                                          theme={theme}
-                                          progressRatio={voiceManagerPreviewDuration > 0 ? voiceManagerPreviewTime / voiceManagerPreviewDuration : 0}
-                                          ariaLabel="试听参考片段波形"
-                                        />
-                                      ) : (
-                                        <div className="voiceReferenceWaveformPlaceholder"><Waves size={13} strokeWidth={1.8} /><span>点击选中查看波形</span></div>
-                                      )}
-                                    </div>
-                                    {(!isActive || managedVoice.references.length > 1) && (
-                                      <div className="voiceReferenceCardActions">
-                                        {!isActive && (
-                                          <button
-                                            className="secondaryAction voiceReferenceCardAction"
-                                            type="button"
-                                            disabled={voiceManagerAction !== null}
-                                            onClick={(event) => {
-                                              event.stopPropagation();
-                                              void onActivateManagedReference(reference.id);
-                                            }}
-                                          >
-                                            <span>设为当前</span>
-                                          </button>
-                                        )}
-                                        {managedVoice.references.length > 1 && (
-                                          <button
-                                            className="voiceReferenceDelete"
-                                            type="button"
-                                            title={`删除参考片段 ${reference.name}`}
-                                            disabled={voiceManagerAction !== null}
-                                            onClick={(event) => {
-                                              event.stopPropagation();
-                                              void onDeleteManagedReference(reference.id);
-                                            }}
-                                          >
-                                            <Trash2 size={14} strokeWidth={1.9} />
-                                          </button>
-                                        )}
-                                      </div>
-                                    )}
-                                  </article>
-                                );
-                              })}
-                            </div>
-                          </section>
-                        ) : (
-                          <section className="voiceReferenceSection voiceReferenceEmptySection">
-                            <div className="voiceReferenceEmptyIcon"><Waves size={20} strokeWidth={1.7} /></div>
-                            <strong>暂无参考片段</strong>
-                            <span>点击上方“添加片段”导入音频后即可试听。</span>
-                          </section>
-                        )}
-
-                        <aside className="voiceManagerInspector" aria-label="片段详情">
-                          <div className="voiceInspectorHeading">
-                            <div className="voiceInspectorTitle">
-                              <strong>{managedReference?.name ?? "模型权重角色"}</strong>
-                              {inspectorFileName && <span title={managedReference?.referenceAudio}>{inspectorFileName}</span>}
-                            </div>
-                            {managedReference && managedVoice.activeReferenceId === managedReference.id && (
-                              <span className="voiceInspectorActiveBadge"><CheckCircle2 size={13} strokeWidth={2} />当前生成</span>
-                            )}
-                          </div>
-
-                          {managedReference ? (
-                            <>
-                              <div className="voiceInspectorPlayer">
-                                <button className="voiceInspectorPlay" type="button" disabled={voiceManagerAction !== null || voiceManagerPreviewLoading} onClick={() => void toggleVoiceManagerPreview(managedReference)} title={voiceManagerPreviewPlaying ? "暂停试听" : "播放试听"}>
-                                  {voiceManagerPreviewLoading ? <Loader2 className="spin" size={16} /> : voiceManagerPreviewPlaying ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
-                                </button>
-                                <div>
-                                  <strong>{voiceManagerPreviewPlaying ? "正在试听" : "试听当前片段"}</strong>
-                                  <span>
-                                    {voiceManagerPreviewId === managedReference.id && voiceManagerPreviewDuration > 0
-                                      ? `${formatDuration(voiceManagerPreviewTime)} / ${formatDuration(voiceManagerPreviewDuration)}`
-                                      : managedReferenceQuality?.duration_seconds
-                                        ? formatDuration(managedReferenceQuality.duration_seconds)
-                                        : "点击播放"}
-                                  </span>
-                                </div>
-                              </div>
-                              <div className={`voiceInspectorQualityCard status-${managedReferenceQuality?.status ?? "unknown"}`}>
-                                <div className="voiceInspectorQualityHeader">
-                                  <strong>
-                                    <Gauge size={14} strokeWidth={2} />质量体检
-                                  </strong>
-                                  <span className={`voiceInspectorQualityBadge status-${managedReferenceQuality?.status ?? "unknown"}`}>
-                                    {managedReferenceQualityLoading
-                                      ? "检查中…"
-                                      : managedReferenceQuality
-                                        ? voiceQualityLabel(managedReferenceQuality)
-                                        : "未检测"}
-                                  </span>
-                                </div>
-                                {managedReferenceQuality && managedReferenceQuality.exists && (
-                                  <div className="voiceInspectorQualityStats">
-                                    {managedReferenceQuality.duration_seconds !== null && managedReferenceQuality.duration_seconds !== undefined && (
-                                      <span>{managedReferenceQuality.duration_seconds.toFixed(1)}s</span>
-                                    )}
-                                    {managedReferenceQuality.sample_rate ? (
-                                      <span>{(managedReferenceQuality.sample_rate / 1000).toFixed(1).replace(/\.0$/, "")} kHz</span>
-                                    ) : null}
-                                    {managedReferenceQuality.channels ? (
-                                      <span>{managedReferenceQuality.channels === 1 ? "单声道" : `${managedReferenceQuality.channels} 声道`}</span>
-                                    ) : null}
-                                    {managedReferenceQuality.silence_ratio !== null && managedReferenceQuality.silence_ratio !== undefined && (
-                                      <span>静音 {Math.round(managedReferenceQuality.silence_ratio * 100)}%</span>
-                                    )}
-                                  </div>
-                                )}
-                                {managedReferenceQuality && managedReferenceQuality.warnings.length > 0 && (
-                                  <ul className="voiceInspectorQualityWarnings">
-                                    {managedReferenceQuality.warnings.map((warning) => (
-                                      <li key={warning}>{warning}</li>
-                                    ))}
-                                  </ul>
-                                )}
-                              </div>
-                              <div className="voiceInspectorActionRow">
-                                <button className="pathPickButton" type="button" disabled={voiceManagerAction !== null || recognizingVoiceIds.includes(managedReferenceRecognitionKey)} onClick={() => void onReplaceVoiceReference()}>
-                                  {voiceManagerAction === "replace-audio" ? <Loader2 className="spin" size={14} /> : <Upload size={14} strokeWidth={1.9} />}
-                                  <span>替换片段</span>
-                                </button>
-                                <button
-                                  className="secondaryAction voiceReferenceTrimButton"
-                                  type="button"
-                                  title={managedReference.referenceAudioManaged ? "在应用内试听并重新裁切此片段" : "外部路径请先替换或重新导入后再裁切"}
-                                  disabled={voiceManagerAction !== null || !managedReference.referenceAudioManaged || recognizingVoiceIds.includes(managedReferenceRecognitionKey)}
-                                  onClick={() => void onTrimManagedVoiceReference()}
-                                >
-                                  {voiceManagerAction === "trim-reference" ? <Loader2 className="spin" size={14} /> : <Waves size={14} strokeWidth={1.9} />}
-                                  <span>裁切片段</span>
-                                </button>
-                              </div>
-                              <div className="voiceInspectorActionRow">
-                                <button
-                                  className={voiceCleanPanelOpen ? "pathPickButton active" : "pathPickButton"}
-                                  type="button"
-                                  disabled={voiceManagerAction !== null || !managedReference.referenceAudio}
-                                  onClick={() => setVoiceCleanPanelOpen((open) => !open)}
-                                >
-                                  {voiceManagerAction === "clean-vocal" ? <Loader2 className="spin" size={14} /> : <Sparkles size={14} strokeWidth={1.9} />}
-                                  <span>{voiceManagerAction === "clean-vocal" ? "正在净化" : "提取干净人声"}</span>
-                                </button>
-                                <button
-                                  className="secondaryAction voiceReferenceTrimButton"
-                                  type="button"
-                                  title="在资源管理器中显示音频文件"
-                                  disabled={voiceManagerAction !== null || !managedReference.referenceAudio || !window.desktopFiles?.revealInFolder}
-                                  onClick={() => void onRevealManagedReferenceFolder()}
-                                >
-                                  <FolderOpen size={14} strokeWidth={1.9} />
-                                  <span>打开位置</span>
-                                </button>
-                              </div>
-                              {voiceCleanPanelOpen && (
-                                <div className="voiceInspectorCleanPanel">
-                                  <label className="settingsField">
-                                    <span>净化模式</span>
-                                    <select
-                                      disabled={voiceManagerAction !== null}
-                                      value={voiceCleanMode}
-                                      onChange={(event) => setVoiceCleanMode(event.target.value as VocalCleanMode)}
-                                    >
-                                      <option value="separate_and_denoise" disabled={!voiceCleanCapabilities?.separation_ready}>
-                                        去 BGM + 降噪（推荐）{!voiceCleanCapabilities?.separation_ready ? " [未装分轨模型]" : ""}
-                                      </option>
-                                      <option value="separate_vocals" disabled={!voiceCleanCapabilities?.separation_ready}>
-                                        仅去 BGM（MDX-Net）{!voiceCleanCapabilities?.separation_ready ? " [未装分轨模型]" : ""}
-                                      </option>
-                                      <option value="denoise">
-                                        仅轻量降噪（{voiceCleanCapabilities?.native_deepfilter_ready ? "DeepFilterNet3 极速" : voiceCleanCapabilities?.enhancement_ready ? "本地降噪" : "FFmpeg 回退"}）
-                                      </option>
-                                      <option value="ffmpeg_basic">基础语音滤镜（FFmpeg）</option>
-                                    </select>
-                                  </label>
-                                  <label className="settingsField">
-                                    <span>保存方式</span>
-                                    <select
-                                      disabled={voiceManagerAction !== null}
-                                      value={voiceCleanApplyMode}
-                                      onChange={(event) => setVoiceCleanApplyMode(event.target.value as "append" | "replace")}
-                                    >
-                                      <option value="append">另存为新片段并设为当前（保留原音频）</option>
-                                      <option value="replace">直接替换当前参考片段</option>
-                                    </select>
-                                  </label>
-                                  <label className="voiceInspectorCleanCheck">
-                                    <input
-                                      type="checkbox"
-                                      checked={voiceCleanTrimSilence}
-                                      disabled={voiceManagerAction !== null}
-                                      onChange={(event) => setVoiceCleanTrimSilence(event.target.checked)}
-                                    />
-                                    <span>同时裁剪首尾静音空白</span>
-                                  </label>
-                                  {!voiceCleanCapabilities?.separation_ready && (
-                                    <button
-                                      type="button"
-                                      className="voiceInlineRecognizeBtn"
-                                      onClick={() => openSettings("tools")}
-                                    >
-                                      <Download size={12} strokeWidth={2} />
-                                      <span>前往语音工具安装分轨模型（解锁去 BGM）</span>
-                                    </button>
-                                  )}
-                                  <button
-                                    className="primaryAction voiceInspectorCleanRun"
-                                    type="button"
-                                    disabled={voiceManagerAction !== null}
-                                    onClick={() => void onCleanManagedVoiceReference()}
-                                  >
-                                    {voiceManagerAction === "clean-vocal" ? <Loader2 className="spin" size={14} /> : <Wand2 size={14} />}
-                                    <span>{voiceManagerAction === "clean-vocal" ? "正在提取干净人声…" : "开始提取干净人声"}</span>
-                                  </button>
-                                </div>
-                              )}
-                              <div className="voiceInspectorDivider" />
-                              <label className="settingsField">
-                                <span>片段名称</span>
-                                <input disabled={voiceManagerAction !== null} value={voiceManagerDraft.referenceName} onChange={(event) => setVoiceManagerDraft((draft) => ({ ...draft, referenceName: event.target.value }))} />
-                              </label>
-                              <label className="settingsField voiceManagerPromptField">
-                                <div className="voicePromptLabelRow">
-                                  <span>参考原文</span>
-                                  <button className="voiceInlineRecognizeBtn" type="button" disabled={voiceManagerAction !== null || !managedReference.referenceAudio || recognizingVoiceIds.includes(managedReferenceRecognitionKey)} onClick={() => void onRecognizeManagedVoiceReference()}>
-                                    {voiceManagerAction === "recognize" || recognizingVoiceIds.includes(managedReferenceRecognitionKey) ? <Loader2 className="spin" size={12} /> : <Wand2 size={12} strokeWidth={2} />}
-                                    <span>{recognizingVoiceIds.includes(managedReferenceRecognitionKey) ? "识别中…" : "自动识别"}</span>
-                                  </button>
-                                </div>
-                                <textarea
-                                  value={voiceManagerDraft.referenceText}
-                                  placeholder="填写这条参考音频实际说的内容"
-                                  disabled={voiceManagerAction !== null || recognizingVoiceIds.includes(managedReferenceRecognitionKey)}
-                                  onChange={(event) => setVoiceManagerDraft((draft) => ({ ...draft, referenceText: event.target.value }))}
-                                />
-                              </label>
-                              <button
-                                className="voiceRepairButton"
-                                type="button"
-                                title="将当前托管参考音频转换为单声道 PCM 16-bit WAV，不会改动原始生成文件"
-                                disabled={voiceManagerAction !== null || !managedReference.referenceAudioManaged || !managedReference.referenceAudio}
-                                onClick={() => void onRepairManagedVoiceAudio()}
-                              >
-                                {voiceManagerAction === "repair-audio" ? <Loader2 className="spin" size={14} /> : <Gauge size={14} strokeWidth={1.9} />}
-                                <span>{voiceManagerAction === "repair-audio" ? "正在修复" : "修复音频格式"}</span>
-                              </button>
-                            </>
-                          ) : (
-                            <div className="voiceInspectorModelCard"><Cpu size={18} strokeWidth={1.7} /><div><strong>模型专属权重</strong><span>此角色由模型权重直接驱动。</span></div></div>
-                          )}
-
-                          <div className="voiceManagerMetadata">
-                            <span>{voiceSourceLabel(managedVoice.sourceType)}</span>
-                            {managedVoice.modelBinding && <span>{modelIdentifierLabel(managedVoice.modelBinding.modelId)}</span>}
-                            <span>{voiceAuthorizationLabel(managedVoice.authorizationStatus)}</span>
-                          </div>
-                        </aside>
-                      </div>
-                    </section>
-                    );
-                  })()}
-                </div>
-              )}
-
-              {(voiceManagerError || voiceManagerMessage) && (
-                <div role={voiceManagerError ? "alert" : "status"} aria-live={voiceManagerError ? "assertive" : "polite"} className={voiceManagerError ? "settingsFeedback error" : "settingsFeedback"}>
-                  {voiceManagerError ? <AlertCircle size={16} strokeWidth={1.9} /> : <CheckCircle2 size={16} strokeWidth={1.9} />}
-                  <span>{voiceManagerError ?? voiceManagerMessage}</span>
-                </div>
-              )}
-            </div>
-
-            <footer className="settingsFooter voiceManagerFooter">
-              {managedVoice && (
-                <button className="secondaryAction voiceManagerDelete" type="button" disabled={voiceManagerAction !== null} onClick={() => void onDeleteManagedVoice()}>
-                  {voiceManagerAction === "delete" ? <Loader2 className="spin" size={16} /> : <Trash2 size={16} strokeWidth={1.9} />}
-                  <span>删除档案</span>
-                </button>
-              )}
-              <div className={voiceManagerDirty ? "voiceManagerSaveState dirty" : "voiceManagerSaveState"}>
-                <span className="voiceManagerSaveDot" />
-                <span>{voiceManagerDirty ? "有未保存修改" : "已保存"}</span>
-              </div>
-              <span className="settingsFooterSpacer" />
-              <button className="secondaryAction settingsAction" type="button" disabled={voiceManagerAction !== null || voiceImporting} onClick={() => void onImportVoice()}>
-                {voiceImporting ? <Loader2 className="spin" size={16} /> : <Plus size={16} strokeWidth={1.9} />}
-                <span>导入本地音频</span>
-              </button>
-              <button className="secondaryAction settingsAction" type="button" disabled={voiceManagerAction !== null} onClick={() => void onImportVoicePackage()}>
-                {voiceManagerAction === "import" ? <Loader2 className="spin" size={16} /> : <Download size={16} strokeWidth={1.9} />}
-                <span>导入音色包</span>
-              </button>
-              {managedVoice && (
-                <button className="secondaryAction settingsAction" type="button" title={managedVoice.modelBinding ? "模型专属权重不能导出为普通音色包" : undefined} disabled={voiceManagerAction !== null || Boolean(managedVoice.modelBinding)} onClick={() => void onExportVoicePackage()}>
-                  {voiceManagerAction === "export" ? <Loader2 className="spin" size={16} /> : <Upload size={16} strokeWidth={1.9} />}
-                  <span>导出音色包</span>
-                </button>
-              )}
-              <button className="primaryAction settingsAction" type="button" disabled={!managedVoice || voiceManagerAction !== null || !voiceManagerDirty} onClick={() => void onSaveVoiceManagerDetails()}>
-                {voiceManagerAction === "save" ? <Loader2 className="spin" size={16} /> : <Save size={16} strokeWidth={1.9} />}
-                <span>{voiceManagerAction === "save" ? "正在保存" : voiceManagerDirty ? "保存修改" : "已保存"}</span>
-              </button>
-            </footer>
-          </section>
-        </div>
+        <VoiceManagerModal
+          theme={theme}
+          visibleManagedVoices={visibleManagedVoices}
+          filteredManagedVoices={filteredManagedVoices}
+          visibleFavoriteVoiceCount={visibleFavoriteVoiceCount}
+          managedVoice={managedVoice}
+          managedReference={managedReference}
+          managedReferenceRecognitionKey={managedReferenceRecognitionKey}
+          managedReferenceQuality={managedReferenceQuality}
+          managedReferenceQualityLoading={managedReferenceQualityLoading}
+          voiceAvatars={voiceAvatars}
+          voiceFavoriteIds={voiceFavoriteIds}
+          voiceManagerQuery={voiceManagerQuery}
+          setVoiceManagerQuery={setVoiceManagerQuery}
+          voiceManagerFilter={voiceManagerFilter}
+          setVoiceManagerFilter={setVoiceManagerFilter}
+          voiceManagerDraft={voiceManagerDraft}
+          setVoiceManagerDraft={setVoiceManagerDraft}
+          voiceManagerDirty={voiceManagerDirty}
+          voiceManagerAction={voiceManagerAction}
+          voiceManagerError={voiceManagerError}
+          voiceManagerMessage={voiceManagerMessage}
+          voiceImporting={voiceImporting}
+          recognizingVoiceIds={recognizingVoiceIds}
+          avatarPickerOpen={avatarPickerOpen}
+          setAvatarPickerOpen={setAvatarPickerOpen}
+          avatarPickerPackId={avatarPickerPackId}
+          setAvatarPickerPackId={setAvatarPickerPackId}
+          avatarFileInputRef={avatarFileInputRef}
+          voiceManagerPreviewId={voiceManagerPreviewId}
+          voiceManagerPreviewPlaying={voiceManagerPreviewPlaying}
+          voiceManagerPreviewLoading={voiceManagerPreviewLoading}
+          voiceManagerPreviewPeaks={voiceManagerPreviewPeaks}
+          voiceManagerPreviewWaveformStatus={voiceManagerPreviewWaveformStatus}
+          voiceManagerPreviewDuration={voiceManagerPreviewDuration}
+          voiceManagerPreviewTime={voiceManagerPreviewTime}
+          voiceCleanPanelOpen={voiceCleanPanelOpen}
+          setVoiceCleanPanelOpen={setVoiceCleanPanelOpen}
+          voiceCleanMode={voiceCleanMode}
+          setVoiceCleanMode={setVoiceCleanMode}
+          voiceCleanApplyMode={voiceCleanApplyMode}
+          setVoiceCleanApplyMode={setVoiceCleanApplyMode}
+          voiceCleanTrimSilence={voiceCleanTrimSilence}
+          setVoiceCleanTrimSilence={setVoiceCleanTrimSilence}
+          voiceCleanCapabilities={voiceCleanCapabilities}
+          closeVoiceManager={closeVoiceManager}
+          selectManagedVoice={selectManagedVoice}
+          selectManagedReference={selectManagedReference}
+          toggleVoiceFavorite={toggleVoiceFavorite}
+          selectVoiceAvatar={selectVoiceAvatar}
+          onCustomAvatarSelected={onCustomAvatarSelected}
+          onSaveVoiceManagerDetails={onSaveVoiceManagerDetails}
+          onUseManagedVoiceAndClose={onUseManagedVoiceAndClose}
+          onAddVoiceReference={onAddVoiceReference}
+          toggleVoiceManagerPreview={toggleVoiceManagerPreview}
+          onActivateManagedReference={onActivateManagedReference}
+          onDeleteManagedReference={onDeleteManagedReference}
+          onReplaceVoiceReference={onReplaceVoiceReference}
+          onTrimManagedVoiceReference={onTrimManagedVoiceReference}
+          onRevealManagedReferenceFolder={onRevealManagedReferenceFolder}
+          onCleanManagedVoiceReference={onCleanManagedVoiceReference}
+          onRecognizeManagedVoiceReference={onRecognizeManagedVoiceReference}
+          onRepairManagedVoiceAudio={onRepairManagedVoiceAudio}
+          onDeleteManagedVoice={onDeleteManagedVoice}
+          onImportVoice={onImportVoice}
+          onImportVoicePackage={onImportVoicePackage}
+          onExportVoicePackage={onExportVoicePackage}
+          openSettings={openSettings}
+        />
       )}
 
       {referenceAudioEditor && (
@@ -8679,104 +7883,48 @@ export function App() {
       )}
 
       {taskCenterOpen && (
-        <div className="taskQueueOverlay" role="dialog" aria-modal="true" aria-label="任务队列" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) {
-            closeTaskCenter();
-          }
-        }}>
-          <aside className="taskQueueDrawer taskCenterDrawer">
-            <header className="taskQueueHeader">
-              <div>
-                <strong>任务中心</strong>
-                <span>{taskCenterTasks.length > 0 ? `共 ${taskCenterTasks.length} 条记录 · 清理记录不影响已生成文件` : "清理记录不影响已生成文件"}</span>
-              </div>
-              <button type="button" className="modalClose" title="关闭任务中心" aria-label="关闭任务中心" onClick={closeTaskCenter}><X size={18} strokeWidth={2} /></button>
-            </header>
-            <div className="taskCenterDashboardSummary" aria-label="任务统计">
-              <button type="button" className={taskCenterStatusFilter === "all" ? "active" : ""} aria-pressed={taskCenterStatusFilter === "all"} onClick={() => setTaskCenterStatusFilter("all")}><span>全部</span><strong>{taskCenterTasks.length}</strong></button>
-              <button type="button" className={taskCenterStatusFilter === "active" ? "active" : ""} aria-pressed={taskCenterStatusFilter === "active"} onClick={() => setTaskCenterStatusFilter("active")}><span>进行中</span><strong>{activeTaskCount}</strong></button>
-              <button type="button" className={taskCenterStatusFilter === "completed" ? "active" : ""} aria-pressed={taskCenterStatusFilter === "completed"} onClick={() => setTaskCenterStatusFilter("completed")}><span>已完成</span><strong>{completedTaskCount}</strong></button>
-              <button type="button" className={taskCenterStatusFilter === "failed" ? "attention active" : failedTaskCount > 0 ? "attention" : ""} aria-pressed={taskCenterStatusFilter === "failed"} onClick={() => setTaskCenterStatusFilter("failed")}><span>失败</span><strong>{failedTaskCount}</strong></button>
-              <button type="button" className={taskCenterStatusFilter === "cancelled" ? "active" : ""} aria-pressed={taskCenterStatusFilter === "cancelled"} onClick={() => setTaskCenterStatusFilter("cancelled")}><span>已取消</span><strong>{cancelledTaskCount}</strong></button>
-              <button type="button" className={taskCenterStatusFilter === "attention" ? "attention active" : retryableTaskCount > 0 ? "attention" : ""} aria-pressed={taskCenterStatusFilter === "attention"} onClick={() => setTaskCenterStatusFilter("attention")}><span>可重试</span><strong>{retryableTaskCount}</strong></button>
-              <button type="button" className="taskCenterSummaryLink" onClick={() => { closeTaskCenter(); openAudioLibrary(); }}>打开成果中心<ChevronRight size={15} strokeWidth={1.9} /></button>
-            </div>
-            <div className="taskCenterFilterBar" aria-label="任务筛选">
-              <div className="taskCenterTaskSearch"><Search size={15} strokeWidth={1.9} /><input value={taskCenterTaskSearch} aria-label="搜索任务、错误或最近事件" placeholder="搜索任务、错误或最近事件" onChange={(event) => setTaskCenterTaskSearch(event.target.value)} />{taskCenterTaskSearch && <button type="button" className="taskCenterSearchClear" aria-label="清除任务搜索" title="清除搜索" onClick={() => setTaskCenterTaskSearch("")}><X size={14} strokeWidth={2} /></button>}</div>
-              <select value={taskCenterStatusFilter} onChange={(event) => setTaskCenterStatusFilter(event.target.value)} aria-label="任务状态">
-                <option value="all">全部状态</option>
-                <option value="active">进行中</option>
-                <option value="completed">已完成</option>
-                <option value="failed">失败</option>
-                <option value="attention">待处理 / 可重试</option>
-                <option value="cancelled">已取消</option>
-                <option value="missing">文件缺失</option>
-              </select>
-              <select value={taskCenterTaskSourceFilter} onChange={(event) => setTaskCenterTaskSourceFilter(event.target.value)} aria-label="任务类型">
-                <option value="all">全部功能</option>
-                <option value="batch">批量任务（旁白 / 电子书）</option>
-                {taskCenterSources.map(({ source, count }) => <option key={source} value={source}>{taskSourceLabel(source)}（{count}）</option>)}
-              </select>
-               <button type="button" className="pathPickButton" aria-label={taskCenterRefreshing ? "正在刷新任务" : "刷新任务"} disabled={taskCenterAction !== null || taskCenterRefreshing} onClick={() => void refreshTaskCenter()}><RefreshCw className={taskCenterRefreshing ? "spin" : undefined} size={15} strokeWidth={1.9} /><span>{taskCenterRefreshing ? "刷新中" : "刷新"}</span></button>
-            </div>
-            <div className="taskCenterFilterMeta"><span>显示 {visibleTaskCenterTasks.length} / {taskCenterTasks.length} 项任务</span>{taskCenterFiltersActive && <button className="taskQueueLink taskCenterClearFilters" type="button" onClick={() => { setTaskCenterTaskSearch(""); setTaskCenterStatusFilter("all"); setTaskCenterTaskSourceFilter("all"); }}>清除筛选</button>}</div>
-            <div className="taskQueueBody">
-              {taskHistoryClearConfirmOpen && (
-                <div className="taskHistoryClearConfirm taskCenterInlineConfirm" role="alertdialog" aria-label="确认清理生成历史">
-                  <Trash2 size={19} strokeWidth={1.8} />
-                  <div><strong>清理{taskHistoryClearTargetLabel} {taskHistoryClearTargetIds.length} 条已结束任务记录？</strong><span>覆盖全部已结束任务类型（配音、转写、对齐、增强、分轨、批量与电子书）；只删除任务流水与日志，成果中心里的音频与文件会完整保留。</span></div>
-                   <span className="taskHistoryClearActions"><button type="button" className="pathPickButton" disabled={taskCenterAction !== null} onClick={closeTaskHistoryClearConfirm}>取消</button><button type="button" className="pathPickButton runtimeStopButton" disabled={taskCenterAction !== null} onClick={() => void onClearSpeechHistory()}>{taskCenterAction === "clear-history" ? <Loader2 className="spin" size={15} /> : <Trash2 size={15} strokeWidth={1.9} />}<span>确认清理</span></button></span>
-                </div>
-              )}
-              {(taskCenterError || taskCenterMessage) && <div role={taskCenterError ? "alert" : "status"} aria-live={taskCenterError ? "assertive" : "polite"} className={taskCenterError ? "settingsFeedback error" : "settingsFeedback"}>{taskCenterError ? <AlertCircle size={15} strokeWidth={1.9} /> : <CheckCircle2 size={15} strokeWidth={1.9} />}<span>{taskCenterError ?? taskCenterMessage}</span></div>}
-              {taskSummariesLoading && taskCenterTasks.length === 0 ? (
-                <div className="taskQueueEmpty"><Loader2 className="spin" size={25} strokeWidth={1.8} /><strong>正在读取任务记录</strong></div>
-              ) : visibleTaskCenterTasks.length === 0 ? (
-                <div className="taskQueueEmpty"><CheckCircle2 size={25} strokeWidth={1.8} /><strong>{taskCenterTasks.length === 0 ? (taskCenterError ? "任务记录读取失败" : "暂无任务记录") : "无匹配任务"}</strong>{taskCenterTasks.length === 0 && taskCenterError ? <span>原有记录未受影响，请点击刷新重试。</span> : taskCenterTasks.length > 0 ? <span>可调整筛选条件或关键词</span> : null}{taskCenterFiltersActive && <button className="taskQueueLink" type="button" onClick={() => { setTaskCenterTaskSearch(""); setTaskCenterStatusFilter("all"); setTaskCenterTaskSourceFilter("all"); }}>清除筛选</button>}</div>
-              ) : (
-                visibleTaskCenterTasks.map((task) => {
-                  const latestEvent = task.events[task.events.length - 1];
-                  const isCancelling = taskCenterAction === `cancel-${task.id}`;
-                  const isRetrying = taskCenterAction === `retry-${task.id}`;
-                  const missingResultCount = (task.results ?? []).filter((result) => !result.exists).length;
-                  const existingResults = (task.results ?? []).filter((result) => result.exists);
-                  const firstExistingResult = existingResults[0] ?? null;
-                  const firstIsAudio = firstExistingResult ? ["audio", "enhancement", "separation"].includes(firstExistingResult.kind) : false;
-                  const canClearMissing = missingResultCount > 0 && task.source === "batch_project" && task.id.startsWith("project:") && (task.results ?? []).some((result) => !result.exists && result.id.includes(":segment:"));
-                  const isClearingMissing = taskCenterAction === `clear-missing-${task.id}`;
-                  const taskIsActive = ["queued", "running", "cancelling", "processing", "pending"].includes(task.status);
-                  const canDeleteHistory = isTaskDeletable(task);
-                  const isDeletingHistory = taskCenterAction === `delete-history-${task.id}`;
-                  const retryLabel = task.source === "batch_project" && task.status === "cancelled" ? "继续" : "重试";
-                  return (
-                    <article key={task.id} className={`taskQueueItem source-${task.source} ${task.status}`}>
-                      <header><div><span className={`taskSourceTag source-${task.source}`}>{taskSourceLabel(task.source)}</span><strong title={task.title}>{displayTaskTitle(task.title)}</strong></div><em className={task.status}>{taskStatusLabel(task.status)}</em></header>
-                      {taskIsActive ? <div className="taskQueueProgress"><span style={{ width: `${task.progress_percent}%` }} /></div> : <div className={`taskQueueStateLine ${task.status}`}><span>{task.status === "failed" || task.status === "partial" ? "任务没有全部完成" : task.status === "cancelled" ? "任务已停止，可按需继续" : task.status === "paused" ? "任务已暂停，可继续预制" : firstExistingResult ? "产物已归入成果中心" : missingResultCount > 0 ? "输出文件已从成果中心删除" : "任务已完成"}</span><strong>{task.status === "succeeded" || task.status === "completed" ? "100%" : task.status === "failed" || task.status === "partial" ? "待处理" : task.status === "paused" ? "暂停" : "已取消"}</strong></div>}
-                      <div className="taskQueueMeta"><span>{task.error ?? latestEvent?.message ?? "等待任务事件"}</span><strong>{taskIsActive ? `${task.progress_percent}%` : formatHistoryTime(task.updated_at)}</strong></div>
-                      {task.error && <div className="taskQueueError"><AlertCircle size={14} strokeWidth={1.9} /><span>{task.error}</span></div>}
-                      {task.events.length > 0 && (
-                        <details className="taskQueueEventDisclosure" open={taskIsActive || task.status === "failed" || task.status === "partial"}>
-                          <summary><span>最近事件</span><em>{Math.min(task.events.length, 3)} 条</em><ChevronDown size={14} strokeWidth={1.9} /></summary>
-                          <div className="taskQueueEvents">{task.events.slice(-3).reverse().map((event, index) => <div key={`${event.occurred_at}-${index}`} className={event.level === "error" ? "error" : ""}><time>{formatHistoryTime(event.occurred_at)}</time><strong>{taskEventStageLabel(event.stage)}</strong><span>{event.message}</span></div>)}</div>
-                        </details>
-                      )}
-                      <div className="taskQueueActions">
-                        {firstExistingResult && <button type="button" className="taskQueueLink" onClick={() => { closeTaskCenter(); openAudioLibrary(firstExistingResult.id, firstIsAudio); }}>{firstIsAudio ? "去成果中心试听" : "去成果中心查看"} <ChevronRight size={14} strokeWidth={1.9} /></button>}
-                        <button type="button" className="pathPickButton" disabled={taskCenterAction !== null} onClick={() => void copyTaskDiagnostics(task)}><Copy size={15} strokeWidth={1.9} /><span>复制诊断</span></button>
-                        {task.log_file && <button type="button" className="pathPickButton" disabled={taskCenterAction !== null} onClick={() => void openTaskLog(task)}><FileText size={15} strokeWidth={1.9} /><span>打开日志</span></button>}
-                        {task.cancelable && <button type="button" className="pathPickButton runtimeStopButton" disabled={taskCenterAction !== null} onClick={() => void onCancelTask(task)}>{isCancelling ? <Loader2 className="spin" size={15} /> : <Pause size={15} strokeWidth={1.9} />}<span>{isCancelling ? "取消中" : "取消"}</span></button>}
-                        {task.retryable && <button type="button" className="pathPickButton" disabled={taskCenterAction !== null} onClick={() => void onRetryTask(task)}>{isRetrying ? <Loader2 className="spin" size={15} /> : <RefreshCw size={15} strokeWidth={1.9} />}<span>{isRetrying ? `${retryLabel}中` : retryLabel}</span></button>}
-                        {canClearMissing && <button type="button" className="pathPickButton taskQueueMissingAction" title={`清理 ${missingResultCount} 条已删分段记录`} disabled={taskCenterAction !== null} onClick={() => void onClearMissingTaskRecords(task)}>{isClearingMissing ? <Loader2 className="spin" size={15} /> : <Trash2 size={15} strokeWidth={1.9} />}<span>{isClearingMissing ? "清理中" : "清理缺失分段"}</span></button>}
-                        {canDeleteHistory && <button type="button" className="pathPickButton taskQueueDeleteAction" title="仅删除任务记录，保留成果中心的音频与文件" disabled={taskCenterAction !== null} onClick={() => void onDeleteTaskHistoryRecord(task)}>{isDeletingHistory ? <Loader2 className="spin" size={15} /> : <Trash2 size={15} strokeWidth={1.9} />}<span>{isDeletingHistory ? "删除中" : "删除记录"}</span></button>}
-                      </div>
-                    </article>
-                  );
-                })
-              )}
-            </div>
-            <footer className="taskCenterDrawerFooter"><button type="button" className="secondaryAction settingsAction" disabled={taskCenterAction !== null || taskHistoryClearCandidates.length === 0} onClick={openTaskHistoryClearConfirm}><Trash2 size={15} strokeWidth={1.9} /><span>{`清理${taskHistoryClearScopeLabel} ${taskHistoryClearCandidates.length} 项`}</span></button><button type="button" className="secondaryAction settingsAction" disabled={taskCenterAction !== null || retryableManageTaskCount === 0} onClick={() => void onRetryAllManageableTasks()}>{taskCenterAction === "retry-all" ? <Loader2 className="spin" size={15} /> : <RefreshCw size={15} strokeWidth={1.9} />}<span>{retryableManageTaskCount > 0 ? `批量重试 ${retryableManageTaskCount} 项` : "批量重试"}</span></button><span /><button type="button" className="secondaryAction settingsAction" onClick={() => { closeTaskCenter(); openAudioLibrary(); }}><Library size={15} strokeWidth={1.9} /><span>成果中心</span></button><button type="button" className="primaryAction settingsAction" onClick={closeTaskCenter}><X size={15} strokeWidth={1.9} /><span>关闭</span></button></footer>
-          </aside>
-        </div>
+        <TaskCenterDrawer
+          taskCenterTasks={taskCenterTasks}
+          visibleTaskCenterTasks={visibleTaskCenterTasks}
+          taskCenterSources={taskCenterSources}
+          taskCenterStatusFilter={taskCenterStatusFilter}
+          setTaskCenterStatusFilter={setTaskCenterStatusFilter}
+          taskCenterTaskSearch={taskCenterTaskSearch}
+          setTaskCenterTaskSearch={setTaskCenterTaskSearch}
+          taskCenterTaskSourceFilter={taskCenterTaskSourceFilter}
+          setTaskCenterTaskSourceFilter={setTaskCenterTaskSourceFilter}
+          taskCenterFiltersActive={taskCenterFiltersActive}
+          activeTaskCount={activeTaskCount}
+          completedTaskCount={completedTaskCount}
+          failedTaskCount={failedTaskCount}
+          cancelledTaskCount={cancelledTaskCount}
+          retryableTaskCount={retryableTaskCount}
+          retryableManageTaskCount={retryableManageTaskCount}
+          taskCenterAction={taskCenterAction}
+          taskCenterRefreshing={taskCenterRefreshing}
+          taskSummariesLoading={taskSummariesLoading}
+          taskCenterError={taskCenterError}
+          taskCenterMessage={taskCenterMessage}
+          taskHistoryClearConfirmOpen={taskHistoryClearConfirmOpen}
+          taskHistoryClearTargetLabel={taskHistoryClearTargetLabel}
+          taskHistoryClearTargetIds={taskHistoryClearTargetIds}
+          taskHistoryClearScopeLabel={taskHistoryClearScopeLabel}
+          taskHistoryClearCandidates={taskHistoryClearCandidates}
+          isTaskDeletable={isTaskDeletable}
+          closeTaskCenter={closeTaskCenter}
+          openAudioLibrary={openAudioLibrary}
+          refreshTaskCenter={refreshTaskCenter}
+          openTaskHistoryClearConfirm={openTaskHistoryClearConfirm}
+          closeTaskHistoryClearConfirm={closeTaskHistoryClearConfirm}
+          onClearSpeechHistory={onClearSpeechHistory}
+          copyTaskDiagnostics={copyTaskDiagnostics}
+          openTaskLog={openTaskLog}
+          onCancelTask={onCancelTask}
+          onRetryTask={onRetryTask}
+          onClearMissingTaskRecords={onClearMissingTaskRecords}
+          onDeleteTaskHistoryRecord={onDeleteTaskHistoryRecord}
+          onRetryAllManageableTasks={onRetryAllManageableTasks}
+        />
       )}
 
       {realtimeEntryConfirmOpen && (

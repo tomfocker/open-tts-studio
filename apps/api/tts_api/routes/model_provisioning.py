@@ -12,6 +12,7 @@ from tts_api.model_provisioner import (
     ProvisionError,
     ProvisionJobInfo,
     ProvisionJobRequest,
+    clean_model_provision_cache,
     detect_provision_environment,
     get_provision_runner,
     get_provision_store,
@@ -69,5 +70,15 @@ def retry_provision_job(job_id: str) -> ProvisionJobInfo:
         return get_provision_runner(get_settings()).retry(job_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=f"Unknown provision job: {job_id}") from exc
+    except ProvisionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/models/{model_id}/clean-cache")
+def clean_provision_model_cache(model_id: str) -> dict[str, object]:
+    try:
+        return clean_model_provision_cache(model_id, get_settings())
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=f"Unknown provision model: {model_id}") from exc
     except ProvisionError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc

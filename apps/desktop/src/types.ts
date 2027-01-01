@@ -1566,6 +1566,8 @@ export type ProvisionCatalogItem = {
   python_version?: string | null;
   recommended_vram_gb: number;
   estimated_disk_gb: number;
+  installed_size_bytes?: number | null;
+  cache_size_bytes?: number | null;
   modelscope_repo?: string | null;
   huggingface_repo?: string | null;
   default_target_dir?: string | null;
@@ -1574,6 +1576,46 @@ export type ProvisionCatalogItem = {
   legacy_pack_protected: boolean;
   requires_cuda?: boolean;
   note?: string | null;
+};
+
+export type TempCacheBucketInfo = {
+  file_count: number;
+  bytes: number;
+};
+
+export type TempCacheSummary = {
+  orphans_only: boolean;
+  file_count: number;
+  total_bytes: number;
+  buckets: Record<string, TempCacheBucketInfo>;
+};
+
+export type TempCacheCleanupResult = {
+  orphans_only: boolean;
+  deleted_files: number;
+  freed_bytes: number;
+  failed_files: number;
+};
+
+export type ProvisionCleanCacheResult = {
+  model_id: string;
+  target_dir: string;
+  removed_count: number;
+  freed_bytes: number;
+};
+
+export type BatchProjectRunOptions = {
+  chapter_indices?: number[];
+  segment_ids?: string[];
+};
+
+export type AudioAssetRenameResult = {
+  renamed: boolean;
+  old_asset_id?: string;
+  asset_id: string;
+  file_name: string;
+  file_path?: string;
+  audio_url: string;
 };
 
 export type ProvisionJobRequest = {

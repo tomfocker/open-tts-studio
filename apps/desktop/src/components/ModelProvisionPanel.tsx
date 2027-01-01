@@ -9,12 +9,14 @@ import {
   RotateCw,
   ShieldCheck,
   Sparkles,
-  Square
+  Square,
+  Trash2
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   cancelModelProvision,
+  cleanProvisionModelCache,
   fetchProvisionCatalog,
   fetchProvisionEnvironment,
   fetchProvisionJobs,
@@ -89,6 +91,13 @@ function formatEstimatedDisk(gb: number): string {
   return `${gb} GB`;
 }
 
+function formatBytesSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
 export function ModelProvisionPanel({
   categories,
   title,
@@ -106,6 +115,7 @@ export function ModelProvisionPanel({
   const [loading, setLoading] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const notifiedCompletedRef = useRef<Set<string>>(new Set());
 
   const categoriesKey = categories?.join(",") ?? "";
@@ -240,6 +250,25 @@ export function ModelProvisionPanel({
     }
   };
 
+  const handleCleanModelCache = async (item: ProvisionCatalogItem) => {
+    setBusyAction(`clean-${item.model_id}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await cleanProvisionModelCache(item.model_id);
+      setNotice(
+        result.removed_count > 0
+          ? `已清理 ${item.display_name} 的 ${result.removed_count} 项下载缓存，释放 ${formatBytesSize(result.freed_bytes)}。`
+          : `${item.display_name} 当前没有可清理的临时缓存。`
+      );
+      await loadAll(false);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "清理模型缓存失败。");
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   return (
     <div className="provisionPanel" data-settings-section="assets">
       <div className="provisionPanelHeader">
@@ -362,6 +391,12 @@ export function ModelProvisionPanel({
           <span>{error}</span>
         </div>
       )}
+      {notice && (
+        <div className="settingsFeedback" role="status" style={{ marginBottom: "8px" }}>
+          <CheckCircle2 size={15} strokeWidth={1.9} />
+          <span>{notice}</span>
+        </div>
+      )}
 
       <div className="provisionCatalogList">
         {visibleCatalog.map((item) => {
@@ -383,6 +418,9 @@ export function ModelProvisionPanel({
                   </div>
                   <span className="provisionCardMeta">
                     预计体积 {formatEstimatedDisk(item.estimated_disk_gb)}
+                    {item.installed_size_bytes != null && item.installed_size_bytes > 0
+                      ? ` · 实占 ${formatBytesSize(item.installed_size_bytes)}`
+                      : ""}
                     {item.recommended_vram_gb > 0 ? ` · 建议显存 ${item.recommended_vram_gb} GB` : " · 零显存 / CPU 直跑"}
                     {item.python_version ? ` · Python ${item.python_version}` : " · 免 Python 运行时"}
                     {item.requires_cuda ? " · 仅 NVIDIA CUDA" : ""}
@@ -475,6 +513,18 @@ export function ModelProvisionPanel({
                   >
                     <RotateCw size={14} strokeWidth={1.9} />
                     <span>断点重试</span>
+                  </button>
+                )}
+                {item.installed && !item.legacy_pack_protected && !item.bundled && (item.cache_size_bytes ?? 0) > 0 && !jobRunning && (
+                  <button
+                    type="button"
+                    className="pathPickButton"
+                    disabled={actionBusy}
+                    title="安全清理下载临时文件与 .cache 缓存，不会删除模型权重"
+                    onClick={() => void handleCleanModelCache(item)}
+                  >
+                    {busyAction === `clean-${item.model_id}` ? <Loader2 className="spin" size={14} /> : <Trash2 size={14} strokeWidth={1.9} />}
+                    <span>清理缓存（{formatBytesSize(item.cache_size_bytes ?? 0)}）</span>
                   </button>
                 )}
               </div>

@@ -6,6 +6,7 @@ import type {
   AudioSeparationJob,
   AudioSeparationJobRequest,
   AudioAsset,
+  AudioAssetRenameResult,
   AppSettings,
   AppSettingsUpdate,
   BatchProject,
@@ -15,6 +16,7 @@ import type {
   BatchProjectExportFolderResult,
   BatchProjectImportFileResult,
   BatchProjectMergeResult,
+  BatchProjectRunOptions,
   BatchProjectSummary,
   BatchProjectUpdate,
   BatchSegment,
@@ -62,6 +64,8 @@ import type {
   SpeechResult,
   SystemStatus,
   TaskSummary,
+  TempCacheCleanupResult,
+  TempCacheSummary,
   TranscriptionInputInfo,
   TranscriptionJob,
   TranscriptionJobRequest,
@@ -79,6 +83,7 @@ import type {
   LlmTextTransformResult,
   ProvisionCatalogItem,
   ProvisionCategory,
+  ProvisionCleanCacheResult,
   ProvisionEnvironment,
   ProvisionJob,
   ProvisionJobRequest,
@@ -638,6 +643,19 @@ export async function deleteAudioAsset(assetId: string): Promise<void> {
   }
 }
 
+export async function renameAudioAsset(assetId: string, newName: string): Promise<AudioAssetRenameResult> {
+  const response = await fetch(`${getApiBase()}/v1/audio-assets/rename`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ asset_id: assetId, new_name: newName })
+  });
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
+    throw new Error(payload?.detail ?? `重命名音频文件失败：${response.status}`);
+  }
+  return (await response.json()) as AudioAssetRenameResult;
+}
+
 async function projectRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${getApiBase()}${path}`, init);
   if (!response.ok) {
@@ -671,8 +689,17 @@ export function updateBatchProject(projectId: string, payload: BatchProjectUpdat
   });
 }
 
-export function runBatchProject(projectId: string): Promise<BatchProject> {
-  return projectRequest<BatchProject>(`/v1/projects/${projectId}/run`, { method: "POST" });
+export function runBatchProject(projectId: string, options?: BatchProjectRunOptions): Promise<BatchProject> {
+  const hasBody = Boolean(options && ((options.chapter_indices?.length ?? 0) > 0 || (options.segment_ids?.length ?? 0) > 0));
+  return projectRequest<BatchProject>(`/v1/projects/${projectId}/run`, {
+    method: "POST",
+    ...(hasBody
+      ? {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(options)
+        }
+      : {})
+  });
 }
 
 export function retryBatchProject(projectId: string): Promise<BatchProject> {
@@ -691,8 +718,14 @@ export function fetchBatchProjectExport(projectId: string): Promise<BatchProject
   return projectRequest<BatchProjectExport>(`/v1/projects/${projectId}/export`);
 }
 
-export function deleteBatchProject(projectId: string): Promise<{ project_id: string }> {
-  return projectRequest<{ project_id: string }>(`/v1/projects/${projectId}`, { method: "DELETE" });
+export function deleteBatchProject(
+  projectId: string,
+  deleteFiles = false
+): Promise<{ project_id: string; deleted_files?: number }> {
+  const query = deleteFiles ? "?delete_files=true" : "";
+  return projectRequest<{ project_id: string; deleted_files?: number }>(`/v1/projects/${projectId}${query}`, {
+    method: "DELETE"
+  });
 }
 
 export function regenerateBatchSegment(projectId: string, segmentId: string): Promise<BatchProject> {
@@ -1726,6 +1759,22 @@ export function cancelModelProvision(jobId: string): Promise<ProvisionJob> {
 
 export function retryModelProvision(jobId: string): Promise<ProvisionJob> {
   return provisionJson(`/v1/model-provisioning/jobs/${encodeURIComponent(jobId)}/retry`, {
+    method: "POST"
+  });
+}
+
+export function cleanProvisionModelCache(modelId: string): Promise<ProvisionCleanCacheResult> {
+  return provisionJson(`/v1/model-provisioning/models/${encodeURIComponent(modelId)}/clean-cache`, {
+    method: "POST"
+  });
+}
+
+export function fetchTempCacheSummary(orphansOnly = false): Promise<TempCacheSummary> {
+  return provisionJson(`/v1/system/temp-cache?orphans_only=${orphansOnly ? "true" : "false"}`);
+}
+
+export function cleanupTempCache(orphansOnly = false): Promise<TempCacheCleanupResult> {
+  return provisionJson(`/v1/system/temp-cache/cleanup?orphans_only=${orphansOnly ? "true" : "false"}`, {
     method: "POST"
   });
 }

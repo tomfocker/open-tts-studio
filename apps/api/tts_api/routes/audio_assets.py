@@ -1,9 +1,11 @@
 from datetime import datetime, timezone
 from pathlib import Path
+import re
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 
 from tts_api.config import get_settings
 from tts_api.jobs import get_job_store
@@ -198,3 +200,45 @@ def delete_audio_asset(asset_id: str = Query(min_length=1, max_length=2048)) -> 
     except OSError as exc:
         raise HTTPException(status_code=500, detail="删除本地音频文件失败") from exc
     return {"deleted": True, "asset_id": asset_id}
+
+
+class RenameAudioAssetRequest(BaseModel):
+    asset_id: str = Field(min_length=1, max_length=2048)
+    new_name: str = Field(min_length=1, max_length=180)
+
+
+_INVALID_FILENAME_CHARS_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+@router.post("/v1/audio-assets/rename")
+def rename_audio_asset(payload: RenameAudioAssetRequest) -> dict:
+    root = _output_root()
+    src = _resolve_asset_path(payload.asset_id)
+    cleaned = _INVALID_FILENAME_CHARS_RE.sub("", payload.new_name.strip()).strip(" .")
+    if not cleaned or cleaned in {".", ".."}:
+        raise HTTPException(status_code=422, detail="文件名不合法。")
+    if Path(cleaned).suffix.lower() not in SUPPORTED_OUTPUT_SUFFIXES:
+        cleaned = f"{cleaned}{src.suffix.lower()}"
+    dst = (src.parent / cleaned).resolve()
+    try:
+        dst.relative_to(root)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="目标路径越界。") from exc
+    if dst == src:
+        new_id = _asset_id(root, dst)
+        return {"renamed": True, "asset_id": new_id, "file_name": dst.name, "audio_url": _asset_audio_url(new_id)}
+    if dst.exists():
+        raise HTTPException(status_code=409, detail=f"同名文件已存在：{dst.name}")
+    try:
+        src.rename(dst)
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail=f"重命名音频文件失败：{exc}") from exc
+    new_id = _asset_id(root, dst)
+    return {
+        "renamed": True,
+        "old_asset_id": payload.asset_id,
+        "asset_id": new_id,
+        "file_name": dst.name,
+        "file_path": str(dst),
+        "audio_url": _asset_audio_url(new_id),
+    }

@@ -241,6 +241,8 @@ class ProvisionCatalogItem(BaseModel):
     python_version: str | None = None
     recommended_vram_gb: int = 0
     estimated_disk_gb: float = 0.0
+    installed_size_bytes: int | None = None
+    cache_size_bytes: int | None = None
     modelscope_repo: str | None = None
     huggingface_repo: str | None = None
     default_target_dir: str | None = None
@@ -1183,6 +1185,121 @@ def _inspect_tool_recipe_status(recipe: ProvisionRecipe, settings: Settings) -> 
     )
 
 
+_SAFE_CACHE_DIR_NAMES = {".cache", "pip-cache", "__pycache__", "tmp", "temp"}
+_SAFE_CACHE_SUFFIXES = {".part", ".tmp", ".download", ".incomplete"}
+
+
+def _compute_dir_size_bytes(root: Path, *, max_entries: int = 30000) -> int:
+    if not root.exists():
+        return 0
+    if root.is_file():
+        try:
+            return root.stat().st_size
+        except OSError:
+            return 0
+    total = 0
+    seen = 0
+    stack: list[Path] = [root]
+    while stack and seen < max_entries:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as it:
+                for entry in it:
+                    seen += 1
+                    if seen > max_entries:
+                        break
+                    try:
+                        if entry.is_symlink():
+                            continue
+                        if entry.is_file(follow_symlinks=False):
+                            total += entry.stat(follow_symlinks=False).st_size
+                        elif entry.is_dir(follow_symlinks=False):
+                            stack.append(Path(entry.path))
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return total
+
+
+def _collect_safe_cache_targets(target_dir: Path) -> tuple[int, list[Path]]:
+    if not target_dir.is_dir():
+        return 0, []
+    total = 0
+    targets: list[Path] = []
+    try:
+        for entry in target_dir.iterdir():
+            name_lower = entry.name.casefold()
+            if entry.is_dir() and name_lower in _SAFE_CACHE_DIR_NAMES:
+                size = _compute_dir_size_bytes(entry, max_entries=10000)
+                total += size
+                targets.append(entry)
+            elif entry.is_file() and entry.suffix.casefold() in _SAFE_CACHE_SUFFIXES:
+                try:
+                    total += entry.stat().st_size
+                except OSError:
+                    pass
+                targets.append(entry)
+    except OSError:
+        return 0, []
+    return total, targets
+
+
+def clean_model_provision_cache(model_id: str, settings: Settings | None = None) -> dict[str, object]:
+    """Safely remove temporary download/cache folders inside a managed model directory."""
+    active_settings = settings or get_settings()
+    recipe = PROVISION_RECIPES.get(model_id)
+    if recipe is None:
+        raise KeyError(model_id)
+    default_dir, legacy_protected = resolve_default_target_dir(recipe, active_settings)
+    target_dir = default_dir
+    layout_mode = "missing"
+    if recipe.category == "tts":
+        try:
+            instance = get_model_instance(recipe.model_id, settings=active_settings)
+            if instance.root_path is not None:
+                target_dir = instance.root_path
+            if recipe.model_id == "voxcpm2" and instance.root_path is not None:
+                layout_mode = resolve_voxcpm2_layout(instance.root_path).mode
+            elif recipe.model_id == "indextts2" and instance.root_path is not None:
+                layout_mode = resolve_indextts2_layout(instance.root_path).mode
+            elif recipe.model_id == "breeze_tts2" and instance.root_path is not None:
+                layout_mode = resolve_breeze_tts2_layout(instance.root_path).mode
+        except KeyError:
+            pass
+    else:
+        tool_status = _inspect_tool_recipe_status(recipe, active_settings)
+        target_dir = tool_status.target_dir
+        layout_mode = tool_status.layout_mode
+
+    if layout_mode == "legacy_lazy_pack" or legacy_protected:
+        raise ProvisionError("旧版懒人包受冻结保护，不能执行自动缓存清理。")
+    store_root = _resolve_model_store_root(active_settings).expanduser().resolve()
+    resolved_target = target_dir.expanduser().resolve()
+    try:
+        resolved_target.relative_to(store_root)
+    except ValueError as exc:
+        raise ProvisionError("该模型目录位于统一托管模型库外部，已跳过清理。") from exc
+
+    freed_bytes, targets = _collect_safe_cache_targets(resolved_target)
+    removed_count = 0
+    for item in targets:
+        try:
+            if item.is_dir():
+                shutil.rmtree(item, ignore_errors=True)
+            else:
+                item.unlink(missing_ok=True)
+            removed_count += 1
+        except OSError:
+            pass
+    return {
+        "model_id": model_id,
+        "target_dir": str(resolved_target),
+        "removed_count": removed_count,
+        "freed_bytes": freed_bytes,
+    }
+
+
 def list_provision_catalog(
     settings: Settings | None = None,
     category: ProvisionCategory | str | None = None,
@@ -1237,6 +1354,15 @@ def list_provision_catalog(
             missing_items = list(tool_status.missing_items)
             resolved_target_dir = tool_status.target_dir
 
+        installed_size_bytes: int | None = None
+        cache_size_bytes: int | None = None
+        if installed and resolved_target_dir is not None and resolved_target_dir.exists():
+            installed_size_bytes = _compute_dir_size_bytes(resolved_target_dir)
+            if layout_mode != "legacy_lazy_pack" and not legacy_protected:
+                cache_size_bytes, _ = _collect_safe_cache_targets(resolved_target_dir)
+            else:
+                cache_size_bytes = 0
+
         items.append(
             ProvisionCatalogItem(
                 model_id=recipe.model_id,
@@ -1254,6 +1380,8 @@ def list_provision_catalog(
                 python_version=recipe.python_version,
                 recommended_vram_gb=recipe.recommended_vram_gb,
                 estimated_disk_gb=recipe.estimated_disk_gb,
+                installed_size_bytes=installed_size_bytes,
+                cache_size_bytes=cache_size_bytes,
                 modelscope_repo=recipe.modelscope_repo,
                 huggingface_repo=recipe.huggingface_repo,
                 default_target_dir=str(default_dir),
